@@ -14,7 +14,8 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname.startsWith("/projects/") ||
     pathname === "/pull-requests" ||
     pathname === "/issues" ||
-    pathname === "/workflows"
+    pathname === "/workflows" ||
+    pathname === "/jtao"
   );
 }
 
@@ -86,6 +87,11 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     unsubscribeLoad();
     unsubscribeResolved();
   };
+}
+
+/** The href Settings or Usage opened over, used to preserve sidebar mode while a modal is open. */
+export function getAppModalReturnHref() {
+  return appModalReturnHref;
 }
 
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */

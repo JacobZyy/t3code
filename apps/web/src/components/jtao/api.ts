@@ -1,0 +1,307 @@
+import * as Schema from "effect/Schema";
+
+import { readDesktopPrimaryBearerToken } from "../../environments/primary/desktopAuth";
+import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
+import type {
+  JtaoBackendStatus,
+  OverviewSnapshot,
+  PushWorktreeResult,
+  ScanResponse,
+  SyncFromT3Response,
+  WorkItemActionKind,
+  WorkItemLogResponse,
+  WorkItemProgress,
+} from "./types";
+
+const API_PREFIX = "/api/jtao";
+
+function isSameOriginBrowserPrimary(): boolean {
+  if (
+    typeof window === "undefined" ||
+    window.desktopBridge !== undefined ||
+    !window.location.origin.startsWith("http")
+  ) {
+    return false;
+  }
+  return new URL(resolvePrimaryEnvironmentHttpUrl("/")).origin === window.location.origin;
+}
+
+async function buildAuthRequestInit(init?: RequestInit): Promise<{
+  readonly credentials: RequestCredentials;
+  readonly headers: Headers;
+}> {
+  const headers = new Headers(init?.headers);
+  if (isSameOriginBrowserPrimary()) {
+    return { credentials: "include", headers };
+  }
+  const bearerToken = await readDesktopPrimaryBearerToken();
+  if (bearerToken) {
+    headers.set("Authorization", `Bearer ${bearerToken}`);
+  }
+  return { credentials: "omit", headers };
+}
+
+const JtaoBackendStatusSchema = Schema.Struct({
+  available: Schema.Boolean,
+  running: Schema.Boolean,
+  mode: Schema.Literals(["managed", "external", "unavailable"]),
+  binaryPath: Schema.NullOr(Schema.String),
+  backendUrl: Schema.NullOr(Schema.String),
+  reason: Schema.optional(
+    Schema.Literals([
+      "binary_missing",
+      "ui_subcommand_unsupported",
+      "invalid_external_url",
+      "start_failed",
+    ]),
+  ),
+  error: Schema.optional(Schema.String),
+  hint: Schema.optional(Schema.String),
+});
+
+export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiError", {
+  detail: Schema.String,
+  status: Schema.Number,
+  backendStatus: Schema.optional(JtaoBackendStatusSchema),
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export const isJtaoApiError = Schema.is(JtaoApiError);
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}${path}`);
+  const { credentials, headers } = await buildAuthRequestInit(init);
+  const response = await fetch(url, {
+    ...init,
+    credentials,
+    headers,
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const obj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+    const message =
+      obj && typeof obj.error === "string" && obj.error.trim().length > 0
+        ? obj.error
+        : `请求失败 (${response.status})`;
+    const backendStatus =
+      obj && obj.status && typeof obj.status === "object"
+        ? (obj.status as JtaoBackendStatus)
+        : undefined;
+    throw new JtaoApiError({
+      detail: message,
+      status: response.status,
+      ...(backendStatus !== undefined ? { backendStatus } : {}),
+    });
+  }
+  return payload as T;
+}
+
+export function fetchJtaoStatus(options?: { readonly start?: boolean }): Promise<JtaoBackendStatus> {
+  return requestJson<JtaoBackendStatus>(options?.start ? "/status?start=1" : "/status");
+}
+
+export function restartJtaoBackend(): Promise<JtaoBackendStatus> {
+  return requestJson<JtaoBackendStatus>("/restart", { method: "POST" });
+}
+
+export function fetchJtaoOverview(): Promise<OverviewSnapshot> {
+  return requestJson<OverviewSnapshot>("/overview");
+}
+
+export function fetchWorkItemLog(
+  workspacePath: string,
+  workItemId: string,
+  tailBytes = 32_768,
+): Promise<WorkItemLogResponse> {
+  const params = new URLSearchParams({
+    workspace: workspacePath,
+    workItemId,
+    tailBytes: String(tailBytes),
+  });
+  return requestJson<WorkItemLogResponse>(`/workitems/log?${params.toString()}`);
+}
+
+export function scanJtaoWorkspaces(rootDir: string, maxDepth?: number): Promise<ScanResponse> {
+  return requestJson<ScanResponse>("/workspaces/scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      rootDir,
+      ...(maxDepth !== undefined ? { maxDepth } : {}),
+    }),
+  });
+}
+
+export function syncJtaoWorkspacesFromT3(): Promise<SyncFromT3Response> {
+  return requestJson<SyncFromT3Response>("/workspaces/sync-from-t3", {
+    method: "POST",
+  });
+}
+
+export function performWorkItemAction(
+  item: WorkItemProgress,
+  action: WorkItemActionKind,
+): Promise<unknown> {
+  const post = <T = unknown>(endpoint: string, body: Record<string, unknown>) =>
+    requestJson<T>(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  switch (action) {
+    case "pause":
+      return post("/workitems/stop", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+        runId: item.runId,
+        reason: "ui-pause",
+        immediate: true,
+      });
+    case "start":
+      return post("/workitems/start", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+      });
+    case "start_now":
+      if (item.runId) {
+        return post("/workitems/resume", {
+          workspacePath: item.workspacePath,
+          workItemId: item.id,
+          runId: item.runId,
+          ignoreDependencies: true,
+        });
+      }
+      return post("/workitems/start", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+        ignoreDependencies: true,
+      });
+    case "cancel":
+      return post("/workitems/cancel", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+        runId: item.runId,
+        reason: "ui-cancelled",
+      });
+    case "push":
+      return post<PushWorktreeResult>("/workitems/push", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+      });
+    case "archive":
+    case "unarchive":
+      return post("/workitems/archive", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+        archived: action === "archive",
+      });
+    case "resume":
+    case "retry":
+      return post("/workitems/resume", {
+        workspacePath: item.workspacePath,
+        workItemId: item.id,
+        runId: item.runId,
+        force: action === "retry",
+      });
+  }
+}
+
+export interface StreamOverviewCallbacks {
+  readonly signal: AbortSignal;
+  readonly onOpen: () => void;
+  readonly onSnapshot: (snapshot: OverviewSnapshot) => void;
+}
+
+/**
+ * Connects to `/api/jtao/events` via `fetch` instead of `EventSource` so Electron
+ * renderer requests carry the desktop Bearer token cleanly.
+ */
+export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Promise<void> {
+  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}/events`);
+  const { credentials, headers } = await buildAuthRequestInit({
+    headers: { Accept: "text/event-stream" },
+  });
+  const response = await fetch(url, {
+    method: "GET",
+    credentials,
+    headers,
+    signal: callbacks.signal,
+  });
+
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    const obj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+    const message =
+      obj && typeof obj.error === "string" && obj.error.trim().length > 0
+        ? obj.error
+        : `SSE 连接失败 (${response.status})`;
+    const backendStatus =
+      obj && obj.status && typeof obj.status === "object"
+        ? (obj.status as JtaoBackendStatus)
+        : undefined;
+    throw new JtaoApiError({
+      detail: message,
+      status: response.status,
+      ...(backendStatus !== undefined ? { backendStatus } : {}),
+    });
+  }
+
+  if (!response.body) {
+    throw new Error("SSE response body is missing");
+  }
+
+  callbacks.onOpen();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const flushEventBlock = (block: string) => {
+    const lines = block.split("\n");
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      if (line.length === 0 || line.startsWith(":")) continue;
+      if (line.startsWith("event:")) {
+        eventName = line.slice("event:".length).trim();
+      } else if (line.startsWith("data:")) {
+        const value = line.slice("data:".length);
+        dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
+      }
+    }
+    if (dataLines.length === 0) return;
+    if (eventName !== "overview" && eventName !== "message") return;
+    try {
+      const parsed = JSON.parse(dataLines.join("\n")) as OverviewSnapshot;
+      if (parsed && Array.isArray(parsed.items)) {
+        callbacks.onSnapshot(parsed);
+      }
+    } catch {
+      // Ignore malformed chunk and wait for the next digest snapshot.
+    }
+  };
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const normalized = buffer.replace(/\r\n/g, "\n");
+      let boundary = normalized.indexOf("\n\n");
+      let consumed = 0;
+      while (boundary !== -1) {
+        const block = normalized.slice(consumed, boundary);
+        if (block.trim().length > 0) flushEventBlock(block);
+        consumed = boundary + 2;
+        boundary = normalized.indexOf("\n\n", consumed);
+      }
+      buffer = normalized.slice(consumed);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}

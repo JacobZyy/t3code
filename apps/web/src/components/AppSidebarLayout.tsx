@@ -42,7 +42,9 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { JtaoSidebar } from "./jtao/JtaoSidebar";
+import { AppNavigationRail, useAppSidebarMode } from "./sidebar/AppNavigationRail";
+import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -427,7 +429,12 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+  const sidebarMode = useAppSidebarMode();
+  const sidebarArea = workspaceAreaProps(
+    "sidebar",
+    0,
+    sidebarMode === "jtao" ? "jtao 工单" : gt`Threads`,
+  );
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -490,7 +497,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt`Threads`}
+              aria-label={sidebarMode === "jtao" ? "jtao 工单" : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -503,7 +510,15 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              <SidebarChromeHeader isElectron={isElectron} />
+              <div className="flex min-h-0 flex-1 overflow-hidden">
+                <AppNavigationRail mode={sidebarMode} />
+                {sidebarMode === "jtao" ? (
+                  <JtaoSidebar />
+                ) : (
+                  <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />
+                )}
+              </div>
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

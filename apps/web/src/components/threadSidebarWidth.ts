@@ -1,7 +1,8 @@
+export const APP_NAVIGATION_RAIL_WIDTH = 48;
 export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "chat_thread_sidebar_width";
-const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
+const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16 + APP_NAVIGATION_RAIL_WIDTH;
 const THREAD_SIDEBAR_MIN_WIDTH_REM = 13;
-const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16;
+const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16 + APP_NAVIGATION_RAIL_WIDTH;
 export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 
 // The sidebar's rows and footer are sized in rem, so a larger interface font needs a wider minimum.
@@ -11,7 +12,7 @@ export function resolveThreadSidebarMinimumWidth(
 ): number {
   return Math.max(
     THREAD_SIDEBAR_MIN_WIDTH,
-    THREAD_SIDEBAR_MIN_WIDTH_REM * interfaceFontSize,
+    THREAD_SIDEBAR_MIN_WIDTH_REM * interfaceFontSize + APP_NAVIGATION_RAIL_WIDTH,
     Math.ceil(brandWidth),
   );
 }

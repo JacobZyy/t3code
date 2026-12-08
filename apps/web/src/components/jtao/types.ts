@@ -1,0 +1,223 @@
+export type ProgressState =
+  | "running"
+  | "waiting"
+  | "blocked"
+  | "merge_pending"
+  | "paused"
+  | "idle"
+  | "done"
+  | "cancelled";
+
+export type NodeStatus = "pending" | "active" | "done" | "failed" | "blocked" | "skipped";
+
+export type IntegrationBlockStatus = "conflict" | "dirty-primary" | "blocked";
+
+export type JtaoUnavailableReason =
+  | "binary_missing"
+  | "ui_subcommand_unsupported"
+  | "invalid_external_url"
+  | "start_failed";
+
+export interface JtaoBackendStatus {
+  readonly available: boolean;
+  readonly running: boolean;
+  readonly mode: "managed" | "external" | "unavailable";
+  readonly binaryPath: string | null;
+  readonly backendUrl: string | null;
+  readonly reason?: JtaoUnavailableReason | undefined;
+  readonly error?: string | undefined;
+  readonly hint?: string | undefined;
+}
+
+export interface WorkspaceSummary {
+  readonly path: string;
+  readonly label: string;
+  readonly workItemCount: number;
+  readonly error?: string;
+}
+
+export interface OverviewCounts {
+  readonly total: number;
+  readonly running: number;
+  readonly waiting: number;
+  readonly blocked: number;
+  readonly mergePending: number;
+  readonly paused: number;
+  readonly idle: number;
+  readonly done: number;
+  readonly cancelled: number;
+  readonly archived: number;
+}
+
+export interface WorkItemCommit {
+  readonly hash: string;
+  readonly shortHash: string;
+  readonly message?: string;
+  readonly branch?: string;
+  readonly integrated: boolean;
+  readonly pushed: boolean;
+}
+
+export interface WorkItemIntegration {
+  readonly status: IntegrationBlockStatus;
+  readonly summary: string;
+  readonly detail: string;
+  readonly conflictFiles?: readonly string[];
+  readonly dirtyFiles?: readonly string[];
+  readonly targetBranch?: string;
+  readonly commitHash?: string;
+  readonly worktreePath?: string;
+}
+
+export interface WorkItemEdge {
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+}
+
+export interface WorkItemDepProgress {
+  readonly workspacePath: string;
+  readonly projectPath: string;
+  readonly projectLabel: string;
+  readonly workItemId: string;
+  readonly title?: string;
+  readonly require: "done" | "pushed" | string;
+  readonly status: string;
+  readonly satisfied: boolean;
+  readonly failed: boolean;
+  readonly pushed: boolean;
+  readonly reason?: string;
+}
+
+export interface NodeAttempt {
+  readonly attempt: number;
+  readonly iteration: number;
+  readonly phaseState: string;
+  readonly outcome?: string;
+  readonly failureClass?: string;
+  readonly failureLabel?: string;
+  readonly elapsedMs: number;
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly reason?: string;
+}
+
+export interface NodeProgress {
+  readonly id: string;
+  readonly title: string;
+  readonly role: string;
+  readonly nodeKind: string;
+  readonly status: NodeStatus;
+  readonly elapsedMs: number;
+  readonly startedAt?: string;
+  readonly retryCount: number;
+  readonly maxRetries: number;
+  readonly summary?: string;
+  readonly acceptance?: string;
+  readonly verifyCommand?: string;
+  readonly lastFailureLabel?: string;
+  readonly retryReason?: string;
+  readonly attempts?: readonly NodeAttempt[];
+}
+
+export interface WorkItemProgress {
+  readonly id: string;
+  readonly title: string;
+  readonly objective?: string;
+  readonly workspacePath: string;
+  readonly projectPath: string;
+  readonly projectLabel: string;
+  readonly originClient?: string;
+  readonly originSessionId?: string;
+  readonly originTranscriptPath?: string;
+  readonly archived?: boolean;
+  readonly archivedAt?: string;
+  readonly isGitRepo: boolean;
+  readonly canPush: boolean;
+  readonly primaryBranch?: string;
+  readonly primaryAhead?: number;
+  readonly workItemStatus: string;
+  readonly state: ProgressState;
+  readonly runId?: string;
+  readonly mode?: string;
+  readonly provider?: string;
+  readonly runStatus?: string;
+  readonly liveProcess: boolean;
+  readonly ownerPid?: number;
+  readonly worktreePath?: string;
+  readonly logPath?: string;
+  readonly currentIteration?: number;
+  readonly maxIterations?: number;
+  readonly doneNodes: number;
+  readonly totalNodes: number;
+  readonly activeNodeId?: string;
+  readonly activeStartedAt?: string;
+  readonly totalElapsedMs: number;
+  readonly statusLine: string;
+  readonly commit?: WorkItemCommit;
+  readonly integration?: WorkItemIntegration;
+  readonly integrationNodeId?: string;
+  readonly dependsOn?: readonly WorkItemDepProgress[];
+  readonly updatedAt: string;
+  readonly nodes: readonly NodeProgress[];
+  readonly edges?: readonly WorkItemEdge[];
+}
+
+export interface OverviewSnapshot {
+  readonly generatedAt: string;
+  readonly workspaces: readonly WorkspaceSummary[];
+  readonly counts: OverviewCounts;
+  readonly items: readonly WorkItemProgress[];
+}
+
+export interface WorkItemLogResponse {
+  readonly logPath?: string;
+  readonly content: string;
+  readonly byteSize: number;
+  readonly truncated: boolean;
+  readonly liveProcess: boolean;
+  readonly updatedAt?: string;
+}
+
+export interface PushWorktreeResult {
+  readonly branch: string;
+  readonly alreadyUpToDate?: boolean;
+}
+
+export interface ScanResponse {
+  readonly discovered: number;
+  readonly workspaces: readonly string[];
+}
+
+export interface SyncFromT3Response {
+  readonly checked: number;
+  readonly discovered: number;
+  readonly workspaces: readonly string[];
+}
+
+export type WorkItemActionKind =
+  | "pause"
+  | "resume"
+  | "retry"
+  | "start"
+  | "start_now"
+  | "cancel"
+  | "push"
+  | "archive"
+  | "unarchive";
+
+export type JtaoFilterKey =
+  | "all"
+  | "attention"
+  | "running"
+  | "waiting"
+  | "blocked"
+  | "merge_pending"
+  | "paused"
+  | "idle"
+  | "to_push"
+  | "pushed"
+  | "done"
+  | "cancelled"
+  | "archived";
+
+export type JtaoConnectionState = "idle" | "connecting" | "live" | "unavailable" | "error";
