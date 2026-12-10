@@ -35,11 +35,26 @@ export function isShellLessPage(pathname: string) {
 }
 
 let mainAppHref: string | null = null;
+let lastHomeThreadTarget: ThreadRouteTarget | null = null;
+const lastHomeThreadTargetListeners = new Set<() => void>();
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
 let initialHistoryIndex = 0;
 let appModalEntryKeys: string[] = [];
+
+function threadTargetsEqual(a: ThreadRouteTarget | null, b: ThreadRouteTarget | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === "draft" && b.kind === "draft") return a.draftId === b.draftId;
+  if (a.kind === "server" && b.kind === "server") {
+    return (
+      a.threadRef.environmentId === b.threadRef.environmentId &&
+      a.threadRef.threadId === b.threadRef.threadId
+    );
+  }
+  return false;
+}
 // Modal entries left as forward history when a modal closed on the document's first entry. Kept
 // in session storage because going Back past that entry and Forward again reloads the document.
 const DISMISSED_APP_MODAL_ENTRIES_KEY = "t3code:dismissed-app-modal-entries";
@@ -82,7 +97,15 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (!isSidebarUtilityPage(pathname)) {
+      mainAppHref = href;
+      if (!threadTargetsEqual(lastHomeThreadTarget, appModalReturnThreadTarget)) {
+        lastHomeThreadTarget = appModalReturnThreadTarget;
+        for (const listener of lastHomeThreadTargetListeners) {
+          listener();
+        }
+      }
+    }
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -107,6 +130,18 @@ export function getAppModalReturnHref() {
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
+}
+
+/** The last non-utility route's thread target (used by sidebar features linking to the active chat). */
+export function getLastHomeThreadTarget(): ThreadRouteTarget | null {
+  return lastHomeThreadTarget;
+}
+
+export function subscribeLastHomeThreadTarget(listener: () => void): () => void {
+  lastHomeThreadTargetListeners.add(listener);
+  return () => {
+    lastHomeThreadTargetListeners.delete(listener);
+  };
 }
 
 export function useNavigateToMainApp() {

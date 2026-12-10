@@ -71,8 +71,12 @@ export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiErr
 
 export const isJtaoApiError = Schema.is(JtaoApiError);
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}${path}`);
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  searchParams?: Record<string, string>,
+): Promise<T> {
+  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}${path}`, searchParams);
   const { credentials, headers } = await buildAuthRequestInit(init);
   const response = await fetch(url, {
     ...init,
@@ -81,7 +85,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const obj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+    const obj =
+      payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
     const message =
       obj && typeof obj.error === "string" && obj.error.trim().length > 0
         ? obj.error
@@ -99,8 +104,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export function fetchJtaoStatus(options?: { readonly start?: boolean }): Promise<JtaoBackendStatus> {
-  return requestJson<JtaoBackendStatus>(options?.start ? "/status?start=1" : "/status");
+export function fetchJtaoStatus(options?: {
+  readonly start?: boolean;
+}): Promise<JtaoBackendStatus> {
+  return requestJson<JtaoBackendStatus>(
+    "/status",
+    undefined,
+    options?.start ? { start: "1" } : undefined,
+  );
 }
 
 export function restartJtaoBackend(): Promise<JtaoBackendStatus> {
@@ -116,12 +127,11 @@ export function fetchWorkItemLog(
   workItemId: string,
   tailBytes = 32_768,
 ): Promise<WorkItemLogResponse> {
-  const params = new URLSearchParams({
+  return requestJson<WorkItemLogResponse>("/workitems/log", undefined, {
     workspace: workspacePath,
     workItemId,
     tailBytes: String(tailBytes),
   });
-  return requestJson<WorkItemLogResponse>(`/workitems/log?${params.toString()}`);
 }
 
 export function scanJtaoWorkspaces(rootDir: string, maxDepth?: number): Promise<ScanResponse> {
@@ -234,7 +244,8 @@ export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Pr
 
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
-    const obj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+    const obj =
+      payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
     const message =
       obj && typeof obj.error === "string" && obj.error.trim().length > 0
         ? obj.error

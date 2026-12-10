@@ -3,7 +3,7 @@ import {
   CheckIcon,
   FolderIcon,
   FolderSearchIcon,
-  GitForkIcon,
+  LayoutDashboardIcon,
   ListFilterIcon,
   Loader2Icon,
   RefreshCwIcon,
@@ -11,19 +11,12 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { memo, useCallback, useMemo, useState, type FormEvent } from "react";
+import { memo, useState, type FormEvent } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import {
-  Menu,
-  MenuItem,
-  MenuItemLabel,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   SidebarContent,
@@ -54,7 +47,9 @@ import {
   useJtaoOverview,
 } from "./jtaoStore";
 import { parseJtaoRouteSearch, type JtaoRouteSearch } from "./routeState";
+import { itemMatchesRepoScope, resolveActiveRepoScope } from "./t3Context";
 import type { JtaoFilterKey, WorkItemActionKind, WorkItemProgress } from "./types";
+import { useActiveSessionRepoContext } from "./useT3JtaoBridge";
 
 const FILTER_OPTIONS: ReadonlyArray<{
   readonly key: JtaoFilterKey;
@@ -82,7 +77,7 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
   const rawSearch = useLocation({
     select: (loc) => loc.search as Record<string, unknown>,
   });
-  const search = useMemo(() => parseJtaoRouteSearch(rawSearch), [rawSearch]);
+  const search = parseJtaoRouteSearch(rawSearch);
   const activeFilter: JtaoFilterKey = search.filter ?? "all";
   const activeProject = search.project ?? "all";
   const selectedKey =
@@ -107,52 +102,51 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
   const [activeExpanded, setActiveExpanded] = useState(true);
   const [pendingExpanded, setPendingExpanded] = useState(true);
 
-  const updateSearch = useCallback(
-    (patch: Partial<JtaoRouteSearch>, opts?: { readonly closeMobile?: boolean }) => {
-      const next: JtaoRouteSearch = {
-        ...search,
-        ...patch,
-      };
-      if (opts?.closeMobile && isMobile) {
-        setOpenMobile(false);
-      }
-      void navigate({
-        to: "/jtao",
-        search: parseJtaoRouteSearch(next as Record<string, unknown>),
-      });
-    },
-    [isMobile, navigate, search, setOpenMobile],
-  );
+  const updateSearch = (
+    patch: Partial<JtaoRouteSearch>,
+    opts?: { readonly closeMobile?: boolean },
+  ) => {
+    const next: JtaoRouteSearch = {
+      ...search,
+      ...patch,
+    };
+    if (opts?.closeMobile && isMobile) {
+      setOpenMobile(false);
+    }
+    void navigate({
+      to: "/jtao",
+      search: parseJtaoRouteSearch(next as Record<string, unknown>),
+    });
+  };
 
   const workspaces = snapshot?.workspaces ?? [];
   const allItems = snapshot?.items ?? [];
-  const filterCounts = useMemo(() => computeFilterCounts(allItems), [allItems]);
+  const sessionContext = useActiveSessionRepoContext(workspaces);
+  const repoScope = resolveActiveRepoScope({
+    manualProject: search.project,
+    scope: search.scope,
+    workspaces,
+    sessionProjectTitle: sessionContext.project?.title ?? null,
+    sessionWorkspacePaths: sessionContext.matchedWorkspacePaths,
+  });
+
+  const scopedItems = allItems.filter((item) =>
+    itemMatchesRepoScope(item, repoScope.workspacePaths),
+  );
+  const filterCounts = computeFilterCounts(scopedItems);
 
   const effectiveProject =
     activeProject !== "all" && workspaces.some((ws) => ws.path === activeProject)
       ? activeProject
       : "all";
 
-  const visibleItems = useMemo(() => {
-    return allItems.filter((item) => {
-      if (!matchesJtaoFilter(item, activeFilter)) return false;
-      if (effectiveProject !== "all" && (item.projectPath || item.workspacePath) !== effectiveProject) {
-        return false;
-      }
-      if (!matchesJtaoSearch(item, query)) return false;
-      return true;
-    });
-  }, [activeFilter, allItems, effectiveProject, query]);
+  const visibleItems = scopedItems.filter((item) => {
+    if (!matchesJtaoFilter(item, activeFilter)) return false;
+    if (!matchesJtaoSearch(item, query)) return false;
+    return true;
+  });
 
-  const depEdgeCount = useMemo(() => {
-    let count = 0;
-    for (const item of allItems) {
-      if (!item.archived) count += item.dependsOn?.length ?? 0;
-    }
-    return count;
-  }, [allItems]);
-
-  const groups = useMemo(() => partitionSidebarItems(visibleItems), [visibleItems]);
+  const groups = partitionSidebarItems(visibleItems);
   const hasOpenGroups =
     groups.attention.length > 0 || groups.active.length > 0 || groups.pending.length > 0;
   const showCompleted =
@@ -163,7 +157,7 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
       ? true
       : (completedExpanded ?? !hasOpenGroups);
 
-  const archivedGroups = useMemo(() => {
+  const archivedGroups = (() => {
     if (activeFilter !== "archived") return [];
     const byProject = new Map<string, { label: string; items: WorkItemProgress[] }>();
     for (const item of visibleItems) {
@@ -178,34 +172,32 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
     return Array.from(byProject.entries())
       .map(([projectKey, group]) => ({ projectKey, ...group }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [activeFilter, visibleItems]);
+  })();
 
-  const handleSelectItem = useCallback(
-    (item: WorkItemProgress) => {
-      updateSearch(
-        {
-          workspace: item.workspacePath,
-          workItem: item.id,
-          node: undefined,
-        },
-        { closeMobile: true },
-      );
-    },
-    [updateSearch],
-  );
+  const handleSelectItem = (item: WorkItemProgress) => {
+    updateSearch(
+      {
+        workspace: item.workspacePath,
+        workItem: item.id,
+        node: undefined,
+      },
+      { closeMobile: true },
+    );
+  };
 
-  const handleShowGraph = useCallback(() => {
+  const handleShowBoard = () => {
     updateSearch(
       {
         workspace: undefined,
         workItem: undefined,
         node: undefined,
+        view: undefined,
       },
       { closeMobile: true },
     );
-  }, [updateSearch]);
+  };
 
-  const handleAction = useCallback(async (item: WorkItemProgress, action: WorkItemActionKind) => {
+  const handleAction = async (item: WorkItemProgress, action: WorkItemActionKind) => {
     try {
       const message = await runJtaoWorkItemAction(item, action);
       toastManager.add({ type: "success", title: message });
@@ -215,9 +207,9 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
         title: err instanceof Error ? err.message : "操作失败",
       });
     }
-  }, []);
+  };
 
-  const handlePickAndScan = useCallback(async () => {
+  const handlePickAndScan = async () => {
     const picker = window.desktopBridge?.pickFolder;
     if (typeof picker === "function") {
       try {
@@ -238,7 +230,7 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
       }
     }
     setShowManualScan((prev) => !prev);
-  }, []);
+  };
 
   const handleManualScanSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -259,7 +251,7 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
     }
   };
 
-  const handleSyncFromT3 = useCallback(async () => {
+  const handleSyncFromT3 = async () => {
     try {
       const res = await runJtaoSyncFromT3();
       toastManager.add({
@@ -275,14 +267,31 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
         title: err instanceof Error ? err.message : "同步 T3 项目失败",
       });
     }
-  }, []);
+  };
 
   const activeFilterLabel =
     FILTER_OPTIONS.find((opt) => opt.key === activeFilter)?.label ?? activeFilter;
-  const activeProjectLabel =
-    effectiveProject === "all"
-      ? null
-      : (workspaces.find((ws) => ws.path === effectiveProject)?.label ?? effectiveProject);
+  const activeScopeChipLabel =
+    repoScope.mode === "session"
+      ? `会话 · ${repoScope.label ?? "当前项目"}`
+      : repoScope.mode === "manual"
+        ? repoScope.label
+        : null;
+  const hasSessionScopeOption =
+    sessionContext.project !== null && sessionContext.matchedWorkspacePaths.length > 0;
+
+  const boardBadge =
+    filterCounts.attention > 0
+      ? {
+          text: `${filterCounts.attention} 待处理`,
+          className: "bg-destructive/15 text-destructive-foreground",
+        }
+      : filterCounts.running > 0
+        ? {
+            text: `${filterCounts.running} 运行中`,
+            className: "bg-primary/15 text-primary",
+          }
+        : null;
 
   const renderSection = (
     title: string,
@@ -331,347 +340,387 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
       <SidebarContent
         className="min-h-full"
         fixedHeader={
-          <SidebarGroup className="z-[1] gap-1.5">
-            {/* Search & filters bar matching SidebarThreadHeader */}
-            <div className="flex items-center gap-1">
-              <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-                <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-                <SidebarInput
-                  nativeInput
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.currentTarget.value)}
-                  placeholder="搜索工单"
-                  aria-label="搜索 jtao 工单"
-                  className="min-w-0 flex-1"
-                />
-                {query ? (
-                  <Button
-                    type="button"
-                    size="icon-micro"
-                    variant="ghost-muted"
-                    aria-label="清空搜索"
-                    onClick={() => setQuery("")}
-                  >
-                    <XIcon className="size-3" />
-                  </Button>
-                ) : null}
-              </div>
+          <SidebarGroup className="z-1">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-1">
+                <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+                  <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+                  <SidebarInput
+                    nativeInput
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.currentTarget.value)}
+                    placeholder="搜索工单"
+                    aria-label="搜索 jtao 工单"
+                    className="min-w-0 flex-1"
+                  />
+                  {query ? (
+                    <Button
+                      type="button"
+                      size="icon-micro"
+                      variant="ghost-muted"
+                      aria-label="清空搜索"
+                      onClick={() => setQuery("")}
+                    >
+                      <XIcon className="size-3" />
+                    </Button>
+                  ) : null}
+                </div>
 
-              <div className="flex shrink-0 items-center">
-                {workspaces.length > 0 ? (
+                <div className="flex shrink-0 items-center">
+                  {workspaces.length > 0 ? (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <SidebarHeaderIconButton
+                            label={
+                              activeScopeChipLabel ? `仓库：${activeScopeChipLabel}` : "按仓库筛选"
+                            }
+                          />
+                        }
+                      >
+                        <FolderIcon className={cn(repoScope.mode !== "all" && "text-primary")} />
+                      </MenuTrigger>
+                      <MenuPopup align="end">
+                        {hasSessionScopeOption ? (
+                          <MenuItem
+                            onClick={() => updateSearch({ project: undefined, scope: undefined })}
+                          >
+                            <MenuItemLabel>
+                              <span className="flex w-full items-center justify-between gap-4">
+                                <span>跟随当前会话 · {sessionContext.project!.title}</span>
+                                {repoScope.mode === "session" ? (
+                                  <CheckIcon className="size-3.5 text-primary" />
+                                ) : null}
+                              </span>
+                            </MenuItemLabel>
+                          </MenuItem>
+                        ) : null}
+                        <MenuItem
+                          onClick={() => updateSearch({ project: undefined, scope: "all" })}
+                        >
+                          <MenuItemLabel>
+                            <span className="flex w-full items-center justify-between gap-4">
+                              <span>全部仓库</span>
+                              {repoScope.mode === "all" ? <CheckIcon className="size-3.5" /> : null}
+                            </span>
+                          </MenuItemLabel>
+                        </MenuItem>
+                        <MenuSeparator />
+                        {workspaces.map((ws) => (
+                          <MenuItem
+                            key={ws.path}
+                            onClick={() => updateSearch({ project: ws.path, scope: undefined })}
+                          >
+                            <MenuItemLabel>
+                              <span className="flex w-full items-center justify-between gap-4">
+                                <span className="truncate font-mono text-xs">{ws.label}</span>
+                                <span className="flex items-center gap-1.5 font-mono text-2xs tabular-nums text-muted-foreground">
+                                  <span>{ws.workItemCount}</span>
+                                  {repoScope.mode === "manual" && effectiveProject === ws.path ? (
+                                    <CheckIcon className="size-3.5 text-foreground" />
+                                  ) : null}
+                                </span>
+                              </span>
+                            </MenuItemLabel>
+                          </MenuItem>
+                        ))}
+                      </MenuPopup>
+                    </Menu>
+                  ) : null}
+
                   <Menu>
                     <MenuTrigger
                       render={
                         <SidebarHeaderIconButton
-                          label={activeProjectLabel ? `项目：${activeProjectLabel}` : "按项目筛选"}
-                          className={cn(effectiveProject !== "all" && "text-primary")}
+                          label={
+                            activeFilter === "all" ? "按状态筛选" : `状态：${activeFilterLabel}`
+                          }
                         />
                       }
                     >
-                      <FolderIcon />
+                      <ListFilterIcon className={cn(activeFilter !== "all" && "text-primary")} />
                     </MenuTrigger>
                     <MenuPopup align="end">
-                      <MenuItem onClick={() => updateSearch({ project: undefined })}>
-                        <MenuItemLabel className="flex items-center justify-between gap-4">
-                          <span>全部项目</span>
-                          {effectiveProject === "all" ? <CheckIcon className="size-3.5" /> : null}
-                        </MenuItemLabel>
-                      </MenuItem>
-                      <MenuSeparator />
-                      {workspaces.map((ws) => (
+                      {FILTER_OPTIONS.filter(
+                        (opt) =>
+                          opt.alwaysShow || filterCounts[opt.key] > 0 || activeFilter === opt.key,
+                      ).map((opt) => (
                         <MenuItem
-                          key={ws.path}
-                          onClick={() => updateSearch({ project: ws.path })}
+                          key={opt.key}
+                          onClick={() =>
+                            updateSearch({ filter: opt.key === "all" ? undefined : opt.key })
+                          }
                         >
-                          <MenuItemLabel className="flex items-center justify-between gap-4">
-                            <span className="truncate font-mono text-xs">{ws.label}</span>
-                            <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-                              <span>{ws.workItemCount}</span>
-                              {effectiveProject === ws.path ? <CheckIcon className="size-3.5 text-foreground" /> : null}
+                          <MenuItemLabel>
+                            <span className="flex w-full items-center justify-between gap-4">
+                              <span>{opt.label}</span>
+                              <span className="flex items-center gap-1.5 font-mono text-2xs tabular-nums text-muted-foreground">
+                                <span>{filterCounts[opt.key]}</span>
+                                {activeFilter === opt.key ? (
+                                  <CheckIcon className="size-3.5 text-foreground" />
+                                ) : null}
+                              </span>
                             </span>
                           </MenuItemLabel>
                         </MenuItem>
                       ))}
                     </MenuPopup>
                   </Menu>
-                ) : null}
 
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <SidebarHeaderIconButton
-                        label={activeFilter === "all" ? "按状态筛选" : `状态：${activeFilterLabel}`}
-                        className={cn(activeFilter !== "all" && "text-primary")}
-                      />
-                    }
-                  >
-                    <ListFilterIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {FILTER_OPTIONS.filter(
-                      (opt) => opt.alwaysShow || filterCounts[opt.key] > 0 || activeFilter === opt.key,
-                    ).map((opt) => (
-                      <MenuItem
-                        key={opt.key}
-                        onClick={() =>
-                          updateSearch({ filter: opt.key === "all" ? undefined : opt.key })
-                        }
-                      >
-                        <MenuItemLabel className="flex items-center justify-between gap-4">
-                          <span>{opt.label}</span>
-                          <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-                            <span>{filterCounts[opt.key]}</span>
-                            {activeFilter === opt.key ? (
-                              <CheckIcon className="size-3.5 text-foreground" />
-                            ) : null}
-                          </span>
-                        </MenuItemLabel>
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <SidebarHeaderIconButton
+                          label="扫描与同步仓库"
+                          disabled={scanning || syncingFromT3}
+                        />
+                      }
+                    >
+                      {scanning || syncingFromT3 ? (
+                        <Loader2Icon className="animate-spin" />
+                      ) : (
+                        <FolderSearchIcon />
+                      )}
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      <MenuItem onClick={() => void handlePickAndScan()}>
+                        <MenuItemLabel>扫描目录发现工单库…</MenuItemLabel>
                       </MenuItem>
-                    ))}
-                  </MenuPopup>
-                </Menu>
-
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <SidebarHeaderIconButton
-                        label="扫描与同步仓库"
-                        disabled={scanning || syncingFromT3}
-                      />
-                    }
-                  >
-                    {scanning || syncingFromT3 ? (
-                      <Loader2Icon className="animate-spin" />
-                    ) : (
-                      <FolderSearchIcon />
-                    )}
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <MenuItem onClick={() => void handlePickAndScan()}>
-                      <MenuItemLabel>扫描目录发现工单库…</MenuItemLabel>
-                    </MenuItem>
-                    <MenuItem onClick={() => setShowManualScan((prev) => !prev)}>
-                      <MenuItemLabel>手动输入路径扫描</MenuItemLabel>
-                    </MenuItem>
-                    <MenuItem onClick={() => void handleSyncFromT3()}>
-                      <MenuItemLabel>从 T3 已添加项目同步</MenuItemLabel>
-                    </MenuItem>
-                    <MenuSeparator />
-                    <MenuItem onClick={() => void refreshJtaoOverview()}>
-                      <MenuItemLabel>立即刷新</MenuItemLabel>
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
+                      <MenuItem onClick={() => setShowManualScan((prev) => !prev)}>
+                        <MenuItemLabel>手动输入路径扫描</MenuItemLabel>
+                      </MenuItem>
+                      <MenuItem onClick={() => void handleSyncFromT3()}>
+                        <MenuItemLabel>从 T3 已添加项目同步</MenuItemLabel>
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem onClick={() => void refreshJtaoOverview()}>
+                        <MenuItemLabel>立即刷新</MenuItemLabel>
+                      </MenuItem>
+                    </MenuPopup>
+                  </Menu>
+                </div>
               </div>
-            </div>
 
-            {showManualScan ? (
-              <form
-                onSubmit={(event) => void handleManualScanSubmit(event)}
-                className="flex items-center gap-1 rounded-md border border-sidebar-border bg-background/80 p-1"
-              >
-                <input
-                  type="text"
-                  value={scanPath}
-                  onChange={(event) => setScanPath(event.currentTarget.value)}
-                  placeholder="~/Documents/workspace"
-                  className="h-6 min-w-0 flex-1 bg-transparent px-1.5 font-mono text-xs text-foreground outline-none"
-                />
-                <Button type="submit" size="xs" disabled={scanning}>
-                  {scanning ? "扫描中" : "扫描"}
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost"
-                  aria-label="取消扫描"
-                  onClick={() => setShowManualScan(false)}
+              {showManualScan ? (
+                <form
+                  onSubmit={(event) => void handleManualScanSubmit(event)}
+                  className="flex items-center gap-1 rounded-md border border-sidebar-border bg-background/80 p-1"
                 >
-                  <XIcon className="size-3" />
-                </Button>
-              </form>
-            ) : null}
-
-            {/* Pinned overview entry: returns to cross-work-item dependency graph */}
-            <button
-              type="button"
-              data-testid="jtao-sidebar-graph-entry"
-              onClick={handleShowGraph}
-              aria-current={selectedKey === null ? "page" : undefined}
-              className={cn(
-                "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                selectedKey === null
-                  ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-                  : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-              )}
-            >
-              <GitForkIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color)" />
-              <span className="min-w-0 flex-1 truncate">工单依赖总图</span>
-              {depEdgeCount > 0 ? (
-                <span className="shrink-0 rounded bg-sidebar-control-surface px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-secondary-label">
-                  {depEdgeCount} 链路
-                </span>
+                  <input
+                    type="text"
+                    value={scanPath}
+                    onChange={(event) => setScanPath(event.currentTarget.value)}
+                    placeholder="~/Documents/workspace"
+                    className="h-6 min-w-0 flex-1 bg-transparent px-1.5 font-mono text-xs text-foreground outline-none"
+                  />
+                  <Button type="submit" size="xs" disabled={scanning}>
+                    {scanning ? "扫描中" : "扫描"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-micro"
+                    variant="ghost"
+                    aria-label="取消扫描"
+                    onClick={() => setShowManualScan(false)}
+                  >
+                    <XIcon className="size-3" />
+                  </Button>
+                </form>
               ) : null}
-            </button>
 
-            {activeFilter !== "all" || activeProjectLabel ? (
-              <div className="flex flex-wrap items-center gap-1 px-0.5 text-[11px]">
-                {activeProjectLabel ? (
-                  <button
-                    type="button"
-                    onClick={() => updateSearch({ project: undefined })}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-sidebar-control-surface px-1.5 py-0.5 font-mono text-sidebar-foreground hover:bg-accent"
+              <button
+                type="button"
+                data-testid="jtao-sidebar-board-entry"
+                onClick={handleShowBoard}
+                aria-current={selectedKey === null ? "page" : undefined}
+                className={cn(
+                  "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  selectedKey === null
+                    ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+                    : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                )}
+              >
+                <LayoutDashboardIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color)" />
+                <span className="min-w-0 flex-1 truncate">工单看板</span>
+                {boardBadge ? (
+                  <span
+                    className={cn(
+                      "shrink-0 rounded px-1.5 py-0.5 font-mono text-3xs leading-none font-medium tabular-nums",
+                      boardBadge.className,
+                    )}
                   >
-                    <span className="max-w-28 truncate">{activeProjectLabel}</span>
-                    <XIcon className="size-2.5 opacity-65" />
-                  </button>
+                    {boardBadge.text}
+                  </span>
                 ) : null}
-                {activeFilter !== "all" ? (
-                  <button
-                    type="button"
-                    onClick={() => updateSearch({ filter: undefined })}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary/12 px-1.5 py-0.5 text-primary hover:bg-primary/20"
-                  >
-                    <span>{activeFilterLabel}</span>
-                    <XIcon className="size-2.5 opacity-75" />
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+              </button>
+
+              {activeFilter !== "all" || activeScopeChipLabel ? (
+                <div className="flex flex-wrap items-center gap-1 px-0.5 text-2xs">
+                  {activeScopeChipLabel ? (
+                    <button
+                      type="button"
+                      onClick={() => updateSearch({ project: undefined, scope: "all" })}
+                      className={cn(
+                        "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono transition-colors",
+                        repoScope.mode === "session"
+                          ? "bg-primary/12 text-primary hover:bg-primary/20"
+                          : "bg-sidebar-control-surface text-sidebar-foreground hover:bg-accent",
+                      )}
+                    >
+                      <span className="max-w-36 truncate">{activeScopeChipLabel}</span>
+                      <XIcon className="size-2.5 opacity-70" />
+                    </button>
+                  ) : null}
+                  {activeFilter !== "all" ? (
+                    <button
+                      type="button"
+                      onClick={() => updateSearch({ filter: undefined })}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary/12 px-1.5 py-0.5 text-primary hover:bg-primary/20"
+                    >
+                      <span>{activeFilterLabel}</span>
+                      <XIcon className="size-2.5 opacity-75" />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1 pt-0.5 pb-4">
-          {connection === "unavailable" ? (
-            <div className="mx-1 mt-2 space-y-2 rounded-lg border border-sidebar-border bg-background/60 p-3 text-xs">
-              <div className="font-medium text-foreground">jtao 服务未就绪</div>
-              <p className="leading-relaxed text-muted-foreground">
-                {backendStatus?.hint ?? error ?? "请确认已安装支持 `jtao ui` 的最新版本。"}
-              </p>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={restarting}
-                onClick={() => void retryJtaoConnection()}
-                className="w-full"
-              >
-                {restarting ? <Loader2Icon className="size-3 animate-spin" /> : <RefreshCwIcon className="size-3" />}
-                <span>重新检测</span>
-              </Button>
-            </div>
-          ) : snapshot === null ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-secondary-label">
-              <Loader2Icon className="size-4 animate-spin" />
-              <span>正在连接 jtao 工单服务…</span>
-            </div>
-          ) : allItems.length === 0 ? (
-            <div className="mx-1 mt-2 space-y-2.5 rounded-lg border border-dashed border-sidebar-border p-3.5 text-center text-xs">
-              <div className="font-medium text-sidebar-foreground">暂无已注册工单</div>
-              <p className="leading-relaxed text-secondary-label">
-                同步当前 T3 项目或扫描本地代码目录即可自动接入已有 `.jtao` 工单库。
-              </p>
-              <div className="flex flex-col gap-1.5 pt-0.5">
+        <SidebarGroup className="flex-1">
+          <div className="pt-0.5 pb-4">
+            {connection === "unavailable" ? (
+              <div className="mx-1 mt-2 space-y-2 rounded-lg border border-sidebar-border bg-background/60 p-3 text-xs">
+                <div className="font-medium text-foreground">jtao 服务未就绪</div>
+                <p className="leading-relaxed text-muted-foreground">
+                  {backendStatus?.hint ?? error ?? "请确认已安装支持 `jtao ui` 的最新版本。"}
+                </p>
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
-                  disabled={syncingFromT3}
-                  onClick={() => void handleSyncFromT3()}
+                  disabled={restarting}
+                  onClick={() => void retryJtaoConnection()}
+                  className="w-full"
                 >
-                  {syncingFromT3 ? <Loader2Icon className="size-3 animate-spin" /> : null}
-                  <span>从 T3 项目同步</span>
+                  {restarting ? (
+                    <Loader2Icon className="size-3 animate-spin" />
+                  ) : (
+                    <RefreshCwIcon className="size-3" />
+                  )}
+                  <span>重新检测</span>
                 </Button>
+              </div>
+            ) : snapshot === null ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-12 text-xs text-secondary-label">
+                <Loader2Icon className="size-4 animate-spin" />
+                <span>正在连接 jtao 工单服务…</span>
+              </div>
+            ) : allItems.length === 0 ? (
+              <div className="mx-1 mt-2 space-y-2.5 rounded-lg border border-dashed border-sidebar-border p-3.5 text-center text-xs">
+                <div className="font-medium text-sidebar-foreground">暂无已注册工单</div>
+                <p className="leading-relaxed text-secondary-label">
+                  同步当前 T3 项目或扫描本地代码目录即可自动接入已有 `.jtao` 工单库。
+                </p>
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={syncingFromT3}
+                    onClick={() => void handleSyncFromT3()}
+                  >
+                    {syncingFromT3 ? <Loader2Icon className="size-3 animate-spin" /> : null}
+                    <span>从 T3 项目同步</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={scanning}
+                    onClick={() => void handlePickAndScan()}
+                  >
+                    <span>扫描本地目录…</span>
+                  </Button>
+                </div>
+              </div>
+            ) : visibleItems.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 py-10 text-center text-xs text-secondary-label">
+                <span>当前筛选条件下暂无工单</span>
                 <Button
                   type="button"
                   size="xs"
                   variant="ghost"
-                  disabled={scanning}
-                  onClick={() => void handlePickAndScan()}
+                  onClick={() => {
+                    setQuery("");
+                    updateSearch({ filter: undefined, project: undefined, scope: "all" });
+                  }}
                 >
-                  <span>扫描本地目录…</span>
+                  重置筛选
                 </Button>
               </div>
-            </div>
-          ) : visibleItems.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-center text-xs text-secondary-label">
-              <span>当前筛选条件下暂无工单</span>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  setQuery("");
-                  updateSearch({ filter: undefined, project: undefined });
-                }}
-              >
-                重置筛选
-              </Button>
-            </div>
-          ) : activeFilter === "archived" ? (
-            <div className="space-y-2">
-              {archivedGroups.map((group) => (
-                <div key={group.projectKey}>
-                  <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-secondary-label">
-                    <span className="truncate font-mono">{group.label}</span>
-                    <span className="tabular-nums">{group.items.length}</span>
+            ) : activeFilter === "archived" ? (
+              <div className="space-y-2">
+                {archivedGroups.map((group) => (
+                  <div key={group.projectKey}>
+                    <div className="flex items-center justify-between px-2 py-1 text-2xs font-medium text-secondary-label">
+                      <span className="truncate font-mono">{group.label}</span>
+                      <span className="tabular-nums">{group.items.length}</span>
+                    </div>
+                    <ul className="m-0 p-0">
+                      {group.items.map((item) => {
+                        const key = workItemKey(item.workspacePath, item.id);
+                        return (
+                          <JtaoWorkItemCard
+                            key={key}
+                            item={item}
+                            selected={selectedKey === key}
+                            busy={busyKeys.has(key)}
+                            dimmed
+                            onSelect={handleSelectItem}
+                            onAction={(target, action) => void handleAction(target, action)}
+                          />
+                        );
+                      })}
+                    </ul>
                   </div>
-                  <ul className="m-0 p-0">
-                    {group.items.map((item) => {
-                      const key = workItemKey(item.workspacePath, item.id);
-                      return (
-                        <JtaoWorkItemCard
-                          key={key}
-                          item={item}
-                          selected={selectedKey === key}
-                          busy={busyKeys.has(key)}
-                          dimmed
-                          onSelect={handleSelectItem}
-                          onAction={(target, action) => void handleAction(target, action)}
-                        />
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div>
-              {renderSection(
-                "需要关注",
-                groups.attention,
-                attentionExpanded,
-                () => setAttentionExpanded((prev) => !prev),
-                { tone: "emphasized" },
-              )}
-              {renderSection(
-                "进行中",
-                groups.active,
-                activeExpanded,
-                () => setActiveExpanded((prev) => !prev),
-                { tone: "accent" },
-              )}
-              {renderSection(
-                "待处理",
-                groups.pending,
-                pendingExpanded,
-                () => setPendingExpanded((prev) => !prev),
-              )}
-              {renderSection(
-                "已完成",
-                groups.completed,
-                showCompleted,
-                () => setCompletedExpanded(!showCompleted),
-                { dimmed: true },
-              )}
-            </div>
-          )}
+                ))}
+              </div>
+            ) : (
+              <div>
+                {renderSection(
+                  "需要关注",
+                  groups.attention,
+                  attentionExpanded,
+                  () => setAttentionExpanded((prev) => !prev),
+                  { tone: "emphasized" },
+                )}
+                {renderSection(
+                  "进行中",
+                  groups.active,
+                  activeExpanded,
+                  () => setActiveExpanded((prev) => !prev),
+                  { tone: "accent" },
+                )}
+                {renderSection("待处理", groups.pending, pendingExpanded, () =>
+                  setPendingExpanded((prev) => !prev),
+                )}
+                {renderSection(
+                  "已完成",
+                  groups.completed,
+                  showCompleted,
+                  () => setCompletedExpanded(!showCompleted),
+                  { dimmed: true },
+                )}
+              </div>
+            )}
+          </div>
         </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter>
-        <SidebarMenu className="flex-row items-center justify-between gap-1">
+        <SidebarMenu className="flex-row items-center justify-between">
           <div className="flex items-center gap-0.5">
             <SidebarMenuItem className="shrink-0">
               <SharedTooltipTrigger
@@ -706,7 +755,7 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
             </SidebarMenuItem>
           </div>
 
-          <span className="truncate pr-1 font-mono text-[11px] tabular-nums text-secondary-label">
+          <span className="truncate pr-1 font-mono text-2xs tabular-nums text-secondary-label">
             {workspaces.length} 仓库 · {filterCounts.all} 单
           </span>
         </SidebarMenu>

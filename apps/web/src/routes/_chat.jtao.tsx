@@ -1,13 +1,17 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { useCallback, useMemo } from "react";
 
-import { JtaoDependencyGraphView } from "../components/jtao/JtaoDependencyGraphView";
+import { JtaoOverviewBoard } from "../components/jtao/JtaoOverviewBoard";
 import { JtaoWorkItemDetailView } from "../components/jtao/JtaoWorkItemDetailView";
 import { matchesJtaoFilter, workItemKey } from "../components/jtao/format";
 import { runJtaoWorkItemAction, useJtaoOverview } from "../components/jtao/jtaoStore";
 import { parseJtaoRouteSearch, type JtaoRouteSearch } from "../components/jtao/routeState";
+import { itemMatchesRepoScope, resolveActiveRepoScope } from "../components/jtao/t3Context";
 import type { JtaoFilterKey, WorkItemActionKind, WorkItemProgress } from "../components/jtao/types";
+import {
+  useActiveSessionRepoContext,
+  useStartWorkItemThread,
+} from "../components/jtao/useT3JtaoBridge";
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
@@ -30,72 +34,91 @@ function JtaoPage() {
   const workspaces = snapshot?.workspaces ?? [];
   const allItems = snapshot?.items ?? [];
 
-  const effectiveProject =
-    search.project && workspaces.some((ws) => ws.path === search.project) ? search.project : "all";
-  const activeProjectLabel =
-    effectiveProject === "all"
-      ? null
-      : (workspaces.find((ws) => ws.path === effectiveProject)?.label ?? effectiveProject);
+  const sessionContext = useActiveSessionRepoContext(workspaces);
+  const startWorkItemThread = useStartWorkItemThread();
 
-  const visibleItems = useMemo(() => {
-    return allItems.filter((item) => {
-      if (!matchesJtaoFilter(item, activeFilter)) return false;
-      if (effectiveProject !== "all" && (item.projectPath || item.workspacePath) !== effectiveProject) {
-        return false;
-      }
-      return true;
-    });
-  }, [activeFilter, allItems, effectiveProject]);
+  const repoScope = resolveActiveRepoScope({
+    manualProject: search.project,
+    scope: search.scope,
+    workspaces,
+    sessionProjectTitle: sessionContext.project?.title ?? null,
+    sessionWorkspacePaths: sessionContext.matchedWorkspacePaths,
+  });
+
+  const sessionScopeOption =
+    sessionContext.project && sessionContext.matchedWorkspacePaths.length > 0
+      ? {
+          title: sessionContext.project.title,
+          matchedCount: allItems.filter(
+            (item) =>
+              matchesJtaoFilter(item, activeFilter) &&
+              itemMatchesRepoScope(item, sessionContext.matchedWorkspacePaths),
+          ).length,
+        }
+      : null;
+
+  const scopedItems = allItems.filter((item) =>
+    itemMatchesRepoScope(item, repoScope.workspacePaths),
+  );
+  const visibleItems = scopedItems.filter((item) => matchesJtaoFilter(item, activeFilter));
+
+  const viewMode: "kanban" | "list" | "graph" =
+    search.view === "list" ? "list" : search.view === "graph" ? "graph" : "kanban";
 
   const selectedKey =
     search.workspace && search.workItem ? workItemKey(search.workspace, search.workItem) : null;
-  const selectedItem = useMemo(() => {
-    if (!selectedKey) return null;
-    return allItems.find((item) => workItemKey(item.workspacePath, item.id) === selectedKey) ?? null;
-  }, [allItems, selectedKey]);
+  const selectedItem = selectedKey
+    ? (allItems.find((item) => workItemKey(item.workspacePath, item.id) === selectedKey) ?? null)
+    : null;
 
-  const updateSearch = useCallback(
-    (patch: Partial<JtaoRouteSearch>, opts?: { readonly replace?: boolean }) => {
-      const next: JtaoRouteSearch = { ...search, ...patch };
-      void navigate({
-        to: "/jtao",
-        replace: opts?.replace ?? false,
-        search: parseJtaoRouteSearch(next as Record<string, unknown>),
-      });
-    },
-    [navigate, search],
-  );
+  const updateSearch = (patch: Partial<JtaoRouteSearch>, opts?: { readonly replace?: boolean }) => {
+    const next: JtaoRouteSearch = { ...search, ...patch };
+    void navigate({
+      to: "/jtao",
+      replace: opts?.replace ?? false,
+      search: parseJtaoRouteSearch(next as Record<string, unknown>),
+    });
+  };
 
-  const handleSelectItem = useCallback(
-    (workspacePath: string, workItemId: string) => {
-      updateSearch({ workspace: workspacePath, workItem: workItemId, node: undefined });
-    },
-    [updateSearch],
-  );
+  const handleSelectItem = (workspacePath: string, workItemId: string) => {
+    updateSearch({ workspace: workspacePath, workItem: workItemId, node: undefined });
+  };
 
-  const handleBackToGraph = useCallback(() => {
+  const handleBackToBoard = () => {
     updateSearch({ workspace: undefined, workItem: undefined, node: undefined });
-  }, [updateSearch]);
+  };
 
-  const handleSelectNodeId = useCallback(
-    (nodeId: string) => {
-      updateSearch({ node: nodeId }, { replace: true });
-    },
-    [updateSearch],
-  );
+  const handleSelectNodeId = (nodeId: string) => {
+    updateSearch({ node: nodeId }, { replace: true });
+  };
 
-  const handleFilterChange = useCallback(
-    (filter: JtaoFilterKey | undefined) => {
-      updateSearch({ filter });
-    },
-    [updateSearch],
-  );
+  const handleFilterChange = (filter: JtaoFilterKey | undefined) => {
+    updateSearch({ filter });
+  };
 
-  const handleResetFilters = useCallback(() => {
-    updateSearch({ filter: undefined, project: undefined });
-  }, [updateSearch]);
+  const handleProjectChange = (project: string | undefined) => {
+    updateSearch(
+      project === undefined ? { project: undefined, scope: "all" } : { project, scope: undefined },
+    );
+  };
 
-  const handleAction = useCallback(async (item: WorkItemProgress, action: WorkItemActionKind) => {
+  const handleUseSessionScope = () => {
+    updateSearch({ project: undefined, scope: undefined });
+  };
+
+  const handleClearSessionScope = () => {
+    updateSearch({ project: undefined, scope: "all" });
+  };
+
+  const handleViewModeChange = (nextViewMode: "kanban" | "list" | "graph") => {
+    updateSearch({ view: nextViewMode === "kanban" ? undefined : nextViewMode });
+  };
+
+  const handleResetFilters = () => {
+    updateSearch({ filter: undefined, project: undefined, scope: "all" });
+  };
+
+  const handleAction = async (item: WorkItemProgress, action: WorkItemActionKind) => {
     try {
       const message = await runJtaoWorkItemAction(item, action);
       toastManager.add({ type: "success", title: message });
@@ -105,7 +128,7 @@ function JtaoPage() {
         title: err instanceof Error ? err.message : "操作失败",
       });
     }
-  }, []);
+  };
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -116,35 +139,45 @@ function JtaoPage() {
           allItems={allItems}
           selectedNodeIdFromUrl={search.node}
           busy={selectedKey !== null && busyKeys.has(selectedKey)}
-          onBackToGraph={handleBackToGraph}
+          onBackToBoard={handleBackToBoard}
           onSelectItem={handleSelectItem}
           onSelectNodeId={handleSelectNodeId}
           onAction={(target, action) => void handleAction(target, action)}
+          onStartThread={(target, focusNode) => void startWorkItemThread(target, focusNode)}
         />
       ) : selectedKey !== null && snapshot !== null ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
           <div className="text-sm font-medium text-foreground">未找到该工单</div>
           <p className="max-w-sm font-mono text-xs text-muted-foreground">{search.workItem}</p>
-          <Button type="button" size="sm" variant="outline" onClick={handleBackToGraph}>
+          <Button type="button" size="sm" variant="outline" onClick={handleBackToBoard}>
             <ArrowLeftIcon className="size-3.5" />
-            <span>返回工单依赖总图</span>
+            <span>返回工单看板</span>
           </Button>
         </div>
       ) : (
-        <JtaoDependencyGraphView
+        <JtaoOverviewBoard
           snapshot={snapshot}
           visibleItems={visibleItems}
           activeFilter={activeFilter}
-          activeProjectLabel={activeProjectLabel}
+          repoScope={repoScope}
+          sessionScopeOption={sessionScopeOption}
+          viewMode={viewMode}
           connection={connection}
           backendStatus={backendStatus}
           error={error}
+          busyKeys={busyKeys}
           scanning={scanning}
           syncingFromT3={syncingFromT3}
           restarting={restarting}
           onSelectItem={(item) => handleSelectItem(item.workspacePath, item.id)}
           onFilterChange={handleFilterChange}
+          onProjectChange={handleProjectChange}
+          onUseSessionScope={handleUseSessionScope}
+          onClearSessionScope={handleClearSessionScope}
+          onViewModeChange={handleViewModeChange}
           onResetFilters={handleResetFilters}
+          onAction={(target, action) => void handleAction(target, action)}
+          onStartThread={(target) => void startWorkItemThread(target)}
         />
       )}
     </SidebarInset>

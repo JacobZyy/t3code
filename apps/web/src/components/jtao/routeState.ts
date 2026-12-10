@@ -22,6 +22,8 @@ export interface JtaoRouteSearch {
   readonly node?: string | undefined;
   readonly project?: string | undefined;
   readonly filter?: JtaoFilterKey | undefined;
+  readonly view?: "list" | "graph" | undefined;
+  readonly scope?: "all" | undefined;
 }
 
 function cleanString(value: unknown): string | undefined {
@@ -34,21 +36,30 @@ export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSea
   const workspace = cleanString(raw.workspace);
   const workItem = cleanString(raw.workItem);
   const node = cleanString(raw.node);
-  const project = cleanString(raw.project);
+  const rawProject = cleanString(raw.project);
+  const project = rawProject && rawProject !== "all" ? rawProject : undefined;
   const rawFilter = cleanString(raw.filter) as JtaoFilterKey | undefined;
   const filter =
     rawFilter && rawFilter !== "all" && VALID_FILTERS.has(rawFilter) ? rawFilter : undefined;
+  const rawView = cleanString(raw.view);
+  const view =
+    !(workspace && workItem) && (rawView === "list" || rawView === "graph") ? rawView : undefined;
+  const rawScope = cleanString(raw.scope);
+  const scope = !project && rawScope === "all" ? "all" : undefined;
 
   return {
     ...(workspace && workItem ? { workspace, workItem } : {}),
     ...(workspace && workItem && node ? { node } : {}),
-    ...(project && project !== "all" ? { project } : {}),
+    ...(project ? { project } : {}),
     ...(filter ? { filter } : {}),
+    ...(view ? { view } : {}),
+    ...(scope ? { scope } : {}),
   };
 }
 
 let lastHomeHref = "/";
 let lastJtaoHref = "/jtao";
+let lastJtaoSessionProjectKey: string | null = null;
 
 export function rememberHomeHref(href: string): void {
   if (href && !href.startsWith("/jtao")) {
@@ -68,6 +79,14 @@ export function readLastHomeHref(): string {
 
 export function readLastJtaoHref(): string {
   return lastJtaoHref;
+}
+
+export function rememberLastJtaoSessionProjectKey(key: string | null): void {
+  lastJtaoSessionProjectKey = key;
+}
+
+export function readLastJtaoSessionProjectKey(): string | null {
+  return lastJtaoSessionProjectKey;
 }
 
 export function isJtaoPath(pathname: string): boolean {

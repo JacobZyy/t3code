@@ -9,9 +9,12 @@ import {
   isJtaoPath,
   readLastHomeHref,
   readLastJtaoHref,
+  readLastJtaoSessionProjectKey,
   rememberHomeHref,
   rememberJtaoHref,
+  rememberLastJtaoSessionProjectKey,
 } from "../jtao/routeState";
+import { useActiveSessionRepoContext } from "../jtao/useT3JtaoBridge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
 
@@ -22,6 +25,7 @@ export function useAppSidebarMode(): AppSidebarMode {
     select: (loc) => ({ pathname: loc.pathname, href: loc.href }),
   });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers last visited route href per sidebar mode across navigation
   useEffect(() => {
     if (isAppModalPage(location.pathname)) return;
     if (isJtaoPath(location.pathname)) {
@@ -72,9 +76,17 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
 }) {
   const navigate = useNavigate();
   const { snapshot, connection } = useJtaoOverview({ eager: props.mode === "jtao" });
+  const sessionContext = useActiveSessionRepoContext([]);
   const counts = snapshot?.counts ?? EMPTY_OVERVIEW_COUNTS;
   const indicatorTone = resolveRailIndicatorTone(counts);
   const jtaoTooltip = buildJtaoTooltip(counts, connection);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs last seen session project key when jtao rail tab is active
+  useEffect(() => {
+    if (props.mode === "jtao") {
+      rememberLastJtaoSessionProjectKey(sessionContext.projectKey);
+    }
+  }, [props.mode, sessionContext.projectKey]);
 
   const handleSelectHome = () => {
     if (props.mode === "home") return;
@@ -83,7 +95,14 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
 
   const handleSelectJtao = () => {
     if (props.mode === "jtao") {
-      // Clicking the active jtao icon returns to the dependency graph overview.
+      // Clicking the active jtao icon returns to the kanban overview.
+      void navigate({ to: "/jtao" });
+      return;
+    }
+    const prevProjectKey = readLastJtaoSessionProjectKey();
+    const currentProjectKey = sessionContext.projectKey;
+    rememberLastJtaoSessionProjectKey(currentProjectKey);
+    if (currentProjectKey && currentProjectKey !== prevProjectKey) {
       void navigate({ to: "/jtao" });
       return;
     }

@@ -94,7 +94,7 @@ export function formatRelativeTimeZh(iso: string | undefined, nowMs = Date.now()
 }
 
 export function formatAbsoluteTime(iso: string | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "暂无";
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   return new Date(parsed).toLocaleString();
@@ -144,7 +144,8 @@ export const STATE_META: Record<ProgressState, StateMeta> = {
     shortLabel: "阻塞",
     dotClass: "bg-destructive",
     textClass: "text-destructive-foreground",
-    pillClass: "border-destructive/30 bg-destructive/10 text-destructive-foreground dark:bg-destructive/18",
+    pillClass:
+      "border-destructive/30 bg-destructive/10 text-destructive-foreground dark:bg-destructive/18",
     pulse: false,
   },
   merge_pending: {
@@ -291,6 +292,77 @@ export function defaultSelectedNodeId(item: WorkItemProgress): string | null {
   return item.nodes[0]?.id ?? null;
 }
 
+export function findFocusNode(item: WorkItemProgress): NodeProgress | null {
+  const id = defaultSelectedNodeId(item);
+  if (!id) return null;
+  return item.nodes.find((n) => n.id === id) ?? item.nodes[0] ?? null;
+}
+
+export function nodeStatusText(node: NodeProgress, awaitingIntegration: boolean): string {
+  if (awaitingIntegration) return "待合入";
+  switch (node.status) {
+    case "done":
+      return node.elapsedMs > 0 ? `✓ ${formatDurationMs(node.elapsedMs)}` : "✓ 通过";
+    case "active":
+      return "执行中";
+    case "blocked":
+    case "failed":
+      return node.lastFailureLabel || "阻塞";
+    case "skipped":
+      return "已跳过";
+    default:
+      return "待调度";
+  }
+}
+
+export function nodeStatusPillClass(
+  status: NodeProgress["status"],
+  awaitingIntegration: boolean,
+): string {
+  if (awaitingIntegration) {
+    return "border-warning/35 bg-warning/12 text-warning-foreground";
+  }
+  switch (status) {
+    case "done":
+      return "border-success/30 bg-success/10 text-success-foreground";
+    case "active":
+      return "border-primary/35 bg-primary/12 text-primary";
+    case "blocked":
+    case "failed":
+      return "border-destructive/35 bg-destructive/12 text-destructive-foreground";
+    default:
+      return "border-border bg-muted/60 text-muted-foreground";
+  }
+}
+
+export async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback to execCommand when clipboard API is blocked.
+    }
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function nodeGateLabel(node: NodeProgress, integrationNodeId?: string): string | undefined {
   if (node.id === integrationNodeId) return "合入节点";
   if (node.nodeKind === "merge_gate") return "合并门禁";
@@ -409,4 +481,72 @@ export function computeFilterCounts(
     }
   }
   return counts;
+}
+
+export type KanbanColumnId = "queue" | "running" | "attention" | "to_push" | "done" | "archived";
+export type KanbanDropTargetId = KanbanColumnId | "archive" | "cancel";
+
+export interface KanbanDropAction {
+  readonly action: WorkItemActionKind;
+  readonly label: string;
+  readonly needsConfirm?: boolean;
+}
+
+export function resolveKanbanColumn(item: WorkItemProgress): KanbanColumnId {
+  if (item.archived) return "archived";
+  if (item.state === "running") return "running";
+  if (item.state === "blocked" || item.state === "merge_pending") return "attention";
+  if (isDoneToPush(item)) return "to_push";
+  if (item.state === "done" || item.state === "cancelled") return "done";
+  return "queue";
+}
+
+export function resolveKanbanDropAction(
+  item: WorkItemProgress,
+  target: KanbanDropTargetId,
+): KanbanDropAction | null {
+  if (target === resolveKanbanColumn(item)) return null;
+
+  if (item.archived) {
+    return target === "done" ? { action: "unarchive", label: "取消归档" } : null;
+  }
+
+  if (target === "archive") {
+    return item.state === "done" || item.state === "cancelled"
+      ? { action: "archive", label: "归档工单" }
+      : null;
+  }
+
+  if (target === "cancel") {
+    return item.state !== "done" && item.state !== "cancelled"
+      ? { action: "cancel", label: "终止工单", needsConfirm: true }
+      : null;
+  }
+
+  if (target === "queue") {
+    return item.state === "running" ? { action: "pause", label: "暂停执行" } : null;
+  }
+
+  if (target === "running") {
+    switch (item.state) {
+      case "idle":
+        return { action: "start", label: "启动执行" };
+      case "paused":
+        return { action: "resume", label: "继续执行" };
+      case "waiting":
+        return { action: "start_now", label: "跳过依赖立即执行" };
+      case "merge_pending":
+        return { action: "retry", label: "重试合入" };
+      case "blocked":
+        return { action: "retry", label: "继续重试" };
+      default:
+        return null;
+    }
+  }
+
+  if (target === "done") {
+    return isDoneToPush(item) ? { action: "push", label: "推送主分支" } : null;
+  }
+
+  return null;
 }
