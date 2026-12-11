@@ -28,12 +28,14 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 
+import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { refreshBugOverview, useBugOverview } from "./bugStore";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
@@ -334,12 +336,12 @@ export function JtaoBugKanbanBoard({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <h1 className="text-sm font-semibold">
+    <>
+      <WorkspacePageHeader electron={isElectron} className="justify-between border-b border-border">
+        <h1 className="truncate text-sm font-semibold">
           <T>Bug board</T>
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
           <Button
             variant="outline"
             size="icon-sm"
@@ -354,78 +356,80 @@ export function JtaoBugKanbanBoard({
             onSaved={() => void refreshBoard()}
           />
         </div>
-      </div>
-      {error && (
-        <Alert variant="warning" size="compact">
-          <AlertTitle>
-            <T>Bug board connection interrupted</T>
-          </AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      {snapshot && focusedBugId && !cards?.some((card) => card.id === focusedBugId) && (
-        <Alert variant="warning" size="compact">
-          <AlertDescription>
-            <T>The linked bug could not be found.</T>
-          </AlertDescription>
-        </Alert>
-      )}
-      {snapshot ? (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={(args) =>
-            args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)
-          }
-          onDragStart={({ active }) => setDraggingId(String(active.id))}
-          onDragCancel={() => setDraggingId(null)}
-          onDragEnd={handleDrop}
-        >
-          <div className="min-h-0 flex-1 overflow-x-auto">
-            <div className="grid h-full grid-cols-[repeat(6,minmax(12rem,1fr))] gap-2.5">
-              {COLUMNS.map((column) => (
-                <BugBoardColumn
-                  key={column.id}
-                  column={column}
-                  cards={buckets[column.id]}
-                  focusedBugId={focusedBugId}
-                  canResolve={canOperate}
-                  onResolve={(card) => setResolvingId(card.id)}
-                  onStartThread={(card) => void startBugThread(card, snapshot.projects)}
-                />
-              ))}
-            </div>
-          </div>
-          <DragOverlay className="pointer-events-none" dropAnimation={null}>
-            {draggedCard && (
-              <div className="rounded-lg border border-primary bg-card p-3 text-sm font-medium wrap-anywhere shadow-lg">
-                {draggedCard.title}
-              </div>
-            )}
-          </DragOverlay>
-        </DndContext>
-      ) : (
-        !error && (
-          <div
-            className="grid flex-1 place-items-center"
-            role="status"
-            aria-label={gt`Loading bug board`}
+      </WorkspacePageHeader>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
+        {error && (
+          <Alert variant="warning" size="compact">
+            <AlertTitle>
+              <T>Bug board connection interrupted</T>
+            </AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {snapshot && focusedBugId && !cards?.some((card) => card.id === focusedBugId) && (
+          <Alert variant="warning" size="compact">
+            <AlertDescription>
+              <T>The linked bug could not be found.</T>
+            </AlertDescription>
+          </Alert>
+        )}
+        {snapshot ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={(args) =>
+              args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)
+            }
+            onDragStart={({ active }) => setDraggingId(String(active.id))}
+            onDragCancel={() => setDraggingId(null)}
+            onDragEnd={handleDrop}
           >
-            <Spinner />
-          </div>
-        )
-      )}
-      {resolvingCard && (
-        <BugResolveDialog
-          key={resolvingCard.id}
-          card={resolvingCard}
-          canOperate={canOperate}
-          onClose={() => setResolvingId(null)}
-          onResolved={() => {
-            setResolvingId(null);
-            void refreshBoard();
-          }}
-        />
-      )}
-    </div>
+            <div className="min-h-0 flex-1 overflow-x-auto">
+              <div className="grid h-full grid-cols-[repeat(6,minmax(12rem,1fr))] gap-2.5">
+                {COLUMNS.map((column) => (
+                  <BugBoardColumn
+                    key={column.id}
+                    column={column}
+                    cards={buckets[column.id]}
+                    focusedBugId={focusedBugId}
+                    canResolve={canOperate}
+                    onResolve={(card) => setResolvingId(card.id)}
+                    onStartThread={(card) => void startBugThread(card, snapshot.projects)}
+                  />
+                ))}
+              </div>
+            </div>
+            <DragOverlay className="pointer-events-none" dropAnimation={null}>
+              {draggedCard && (
+                <div className="rounded-lg border border-primary bg-card p-3 text-sm font-medium wrap-anywhere shadow-lg">
+                  {draggedCard.title}
+                </div>
+              )}
+            </DragOverlay>
+          </DndContext>
+        ) : (
+          !error && (
+            <div
+              className="grid flex-1 place-items-center"
+              role="status"
+              aria-label={gt`Loading bug board`}
+            >
+              <Spinner />
+            </div>
+          )
+        )}
+        {resolvingCard && (
+          <BugResolveDialog
+            key={resolvingCard.id}
+            card={resolvingCard}
+            canOperate={canOperate}
+            onClose={() => setResolvingId(null)}
+            onResolved={() => {
+              setResolvingId(null);
+              void refreshBoard();
+            }}
+          />
+        )}
+      </div>
+    </>
   );
 }

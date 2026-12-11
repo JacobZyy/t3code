@@ -18,48 +18,16 @@ import {
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
-import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
-import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
-import { isElectron } from "../env";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentScope } from "../state/session";
 
 function JtaoPage() {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const search = Route.useSearch();
-  const { mode, bug } = search;
+  const { mode, bug } = Route.useSearch();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canOperate = useEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <WorkspacePageHeader electron={isElectron} className="border-b border-border">
-        <div className="[-webkit-app-region:no-drag]">
-          <ToggleGroup
-            aria-label={gt`Jtao view`}
-            value={[mode ?? "engineering"]}
-            onValueChange={([next]) => {
-              if (!next || next === (mode ?? "engineering")) return;
-              void navigate({
-                to: "/jtao",
-                search: {
-                  ...search,
-                  mode: next === "bugs" ? "bugs" : undefined,
-                  bug: undefined,
-                },
-              });
-            }}
-          >
-            <Toggle value="engineering">
-              <T>Engineering WorkItems</T>
-            </Toggle>
-            <Toggle value="bugs">
-              <T>Feishu Bug Governance</T>
-            </Toggle>
-          </ToggleGroup>
-        </div>
-      </WorkspacePageHeader>
       {mode === "bugs" ? (
         <JtaoBugKanbanBoard focusedBugId={bug} canOperate={canOperate} />
       ) : (

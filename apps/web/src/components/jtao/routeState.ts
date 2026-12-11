@@ -1,3 +1,5 @@
+import { defaultParseSearch } from "@tanstack/react-router";
+
 import type { JtaoFilterKey } from "./types";
 
 const VALID_FILTERS = new Set<JtaoFilterKey>([
@@ -65,17 +67,26 @@ export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSea
 
 let lastHomeHref = "/";
 let lastJtaoHref = "/jtao";
+let lastBugsHref = "/jtao?mode=bugs";
 let lastJtaoSessionProjectKey: string | null = null;
 
 export function rememberHomeHref(href: string): void {
-  if (href && !href.startsWith("/jtao")) {
+  if (href && !isJtaoPath(parseAppHref(href).pathname)) {
     lastHomeHref = href;
   }
 }
 
 export function rememberJtaoHref(href: string): void {
-  if (href && href.startsWith("/jtao")) {
+  const { pathname, searchStr } = parseAppHref(href);
+  if (isJtaoPath(pathname) && !isBugsLocation(pathname, searchStr)) {
     lastJtaoHref = href;
+  }
+}
+
+export function rememberBugsHref(href: string): void {
+  const { pathname, searchStr } = parseAppHref(href);
+  if (isBugsLocation(pathname, searchStr)) {
+    lastBugsHref = href;
   }
 }
 
@@ -85,6 +96,10 @@ export function readLastHomeHref(): string {
 
 export function readLastJtaoHref(): string {
   return lastJtaoHref;
+}
+
+export function readLastBugsHref(): string {
+  return lastBugsHref;
 }
 
 export function rememberLastJtaoSessionProjectKey(key: string | null): void {
@@ -97,4 +112,16 @@ export function readLastJtaoSessionProjectKey(): string | null {
 
 export function isJtaoPath(pathname: string): boolean {
   return pathname === "/jtao" || pathname.startsWith("/jtao/");
+}
+
+export function isBugsLocation(pathname: string, searchStr: string): boolean {
+  if (!isJtaoPath(pathname)) return false;
+  const search = defaultParseSearch(searchStr);
+  return "mode" in search && search.mode === "bugs";
+}
+
+export function parseAppHref(href: string) {
+  const pathname = href.split(/[?#]/, 1)[0] ?? "";
+  const searchStr = href.slice(pathname.length).split("#", 1)[0] ?? "";
+  return { pathname, searchStr };
 }

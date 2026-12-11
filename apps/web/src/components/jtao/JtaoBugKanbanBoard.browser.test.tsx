@@ -1,12 +1,27 @@
+import { useLocation } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render, stubGlobal } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
+import { AppSidebarLayout } from "../AppSidebarLayout";
+import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { SidebarInset } from "../ui/sidebar";
 import { JtaoBugKanbanBoard } from "./JtaoBugKanbanBoard";
 import type { BugCard, BugOverviewSnapshot } from "./bugTypes";
+import { parseJtaoRouteSearch } from "./routeState";
 
-vi.mock("./useT3JtaoBridge", () => ({ useStartBugThread: () => async () => {} }));
+vi.mock("../Sidebar", () => ({ default: () => null }));
+vi.mock("./useT3JtaoBridge", () => ({
+  useActiveSessionRepoContext: () => ({
+    project: null,
+    projectKey: null,
+    matchedWorkspacePaths: [],
+  }),
+  useStartBugThread: () => async () => {},
+  useStartWorkItemThread: () => async () => {},
+}));
 
 const BUG: BugCard = {
   id: "bug-checkout",
@@ -37,21 +52,19 @@ const BUG: BugCard = {
   updatedAt: "2026-12-10T12:00:00Z",
 };
 
-it("opens confirmation on drop and resets the chat reply opt-in after cancellation", async () => {
-  await page.viewport(1440, 800);
-  let card = BUG;
-  const snapshot = (): BugOverviewSnapshot => ({
-    generatedAt: card.updatedAt,
-    cards: [card],
+function bugSnapshot(cards: readonly BugCard[]): BugOverviewSnapshot {
+  return {
+    generatedAt: BUG.updatedAt,
+    cards,
     projects: [],
     counts: {
-      total: 1,
-      triaging: 0,
-      fixing: 0,
-      needsHuman: 0,
-      outOfScope: 0,
-      pendingVerify: Number(card.columnStatus === "pending_verify"),
-      resolved: Number(card.columnStatus === "resolved"),
+      total: cards.length,
+      triaging: cards.filter((card) => card.columnStatus === "triaging").length,
+      fixing: cards.filter((card) => card.columnStatus === "fixing").length,
+      needsHuman: cards.filter((card) => card.columnStatus === "needs_human").length,
+      outOfScope: cards.filter((card) => card.columnStatus === "out_of_scope").length,
+      pendingVerify: cards.filter((card) => card.columnStatus === "pending_verify").length,
+      resolved: cards.filter((card) => card.columnStatus === "resolved").length,
     },
     health: {
       ok: true,
@@ -60,10 +73,15 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
       meegle: { authenticated: true, lastSyncAt: "", error: "" },
       jtao: { available: true, binaryPath: "" },
     },
-  });
-  const resolve = vi.fn((req: Request) => req.json());
+  };
+}
+
+function stubBugRequests(
+  snapshot: () => BugOverviewSnapshot,
+  onResolve?: (request: Request) => Promise<Response>,
+) {
   const nativeFetch = globalThis.fetch;
-  using _fetch = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+  return stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     switch (new URL(request.url).pathname) {
       case "/api/jtao-bridge/bugs/events":
@@ -83,13 +101,25 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
       case "/api/jtao-bridge/bugs/overview":
         return Response.json(snapshot());
       case "/api/jtao-bridge/bugs/resolve":
-        await resolve(request);
-        card = { ...card, columnStatus: "resolved", externalSyncStatus: "synced" };
-        return Response.json(card);
+        return onResolve?.(request) ?? nativeFetch(input, init);
       default:
         return nativeFetch(input, init);
     }
   });
+}
+
+it("opens confirmation on drop and resets the chat reply opt-in after cancellation", async () => {
+  await page.viewport(1440, 800);
+  let card = BUG;
+  const resolve = vi.fn((req: Request) => req.json());
+  using _fetch = stubBugRequests(
+    () => bugSnapshot([card]),
+    async (request) => {
+      await resolve(request);
+      card = { ...card, columnStatus: "resolved", externalSyncStatus: "synced" };
+      return Response.json(card);
+    },
+  );
   const container = document.createElement("div");
   container.className = "flex h-dvh flex-col";
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />, {
@@ -125,4 +155,85 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
     resolutionReason: "Retested checkout. The address edit keeps the selected variant.",
     replyInChat: false,
   });
+});
+
+function BugNavigationView() {
+  const { pathname, search } = useLocation();
+  const { mode, bug } = parseJtaoRouteSearch(search);
+  return (
+    <AppSidebarLayout>
+      <SidebarInset>
+        {pathname === "/jtao" && mode === "bugs" && (
+          <JtaoBugKanbanBoard focusedBugId={bug} canOperate />
+        )}
+      </SidebarInset>
+    </AppSidebarLayout>
+  );
+}
+
+it("keeps bug navigation and selection separate from work items", async () => {
+  await page.viewport(1600, 900);
+  const needsInput = {
+    ...BUG,
+    id: "bug-profile",
+    title: "Profile name is clipped",
+    columnStatus: "needs_human",
+  } satisfies BugCard;
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG, needsInput]));
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <BugNavigationView />
+    </SharedTooltipProvider>,
+    { router: "/" },
+  );
+  const router = screen.router!;
+  using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+  const home = screen.getByTestId("nav-rail-home");
+  const workItems = screen.getByTestId("nav-rail-jtao");
+  const bugs = screen.getByTestId("nav-rail-bugs");
+  const sidebar = screen.getByRole("navigation", { name: "Feishu Bug Governance" });
+  const bugRow = sidebar.getByRole("button", { name: BUG.title });
+  const bugHeading = screen.getByRole("heading", { name: BUG.title });
+
+  await expect.element(home).toHaveAttribute("aria-pressed", "true");
+  await bugs.hover();
+  await expect
+    .element(
+      page.getByText("Feishu Bug Governance · Total 2 · Needs my input 1 · Awaiting my retest 1"),
+    )
+    .toBeVisible();
+  await bugs.click();
+  await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
+  expect(router.state.location.href).toBe("/jtao?mode=bugs");
+
+  const retest = sidebar.getByRole("button", { name: "Awaiting my retest 1" });
+  await retest.click();
+  await expect
+    .element(sidebar.getByRole("button", { name: needsInput.title }))
+    .not.toBeInTheDocument();
+  const search = sidebar.getByRole("searchbox", { name: "Search bugs" });
+  await search.fill("profile");
+  await expect.element(sidebar.getByText("No matching bugs")).toBeVisible();
+  await search.fill(BUG.id);
+  await bugRow.click();
+  await expect.element(bugRow).toHaveAttribute("aria-current", "location");
+  await expect.element(bugHeading).toHaveFocus();
+  expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
+
+  await act(() => router.navigate({ to: "/settings" }));
+  await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
+  await workItems.click();
+  await expect.element(workItems).toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
+  expect(router.state.location.href).toBe("/jtao");
+
+  await home.click();
+  await expect.element(home).toHaveAttribute("aria-pressed", "true");
+  await bugs.click();
+  await expect.element(bugRow).toHaveAttribute("aria-current", "location");
+  expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
+  await sidebar.getByRole("button", { name: "Bug board" }).click();
+  await expect.element(bugRow).not.toHaveAttribute("aria-current");
+  expect(router.state.location.href).toBe("/jtao?mode=bugs");
+  await expect.element(screen.locator.getByRole("region")).toHaveLength(6);
 });

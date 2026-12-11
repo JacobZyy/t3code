@@ -14,7 +14,14 @@ import {
   resolvePrimaryAction,
   resolveRailIndicatorTone,
 } from "./format";
-import { parseJtaoRouteSearch } from "./routeState";
+import {
+  isBugsLocation,
+  parseJtaoRouteSearch,
+  readLastBugsHref,
+  readLastJtaoHref,
+  rememberBugsHref,
+  rememberJtaoHref,
+} from "./routeState";
 import {
   buildWorkItemSessionPrompt,
   findMatchingT3Project,
@@ -235,6 +242,25 @@ describe("jtao web helpers", () => {
         view: "board",
       }),
     ).toEqual({});
+  });
+
+  it("keeps the last bug and engineering links independent", () => {
+    expect(readLastBugsHref()).toBe("/jtao?mode=bugs");
+    expect(readLastJtaoHref()).toBe("/jtao");
+
+    const engineeringHref = "/jtao?workspace=%2Frepo%2Fa&workItem=wi-1&node=N2";
+    const bugHref = "/jtao?bug=bug-42&mode=bugs#details";
+    rememberJtaoHref(engineeringHref);
+    rememberBugsHref(bugHref);
+    rememberJtaoHref(bugHref);
+    rememberBugsHref(engineeringHref);
+    rememberBugsHref("/jtao#?mode=bugs");
+    expect(readLastJtaoHref()).toBe(engineeringHref);
+    expect(readLastBugsHref()).toBe(bugHref);
+
+    expect(isBugsLocation("/jtao", "?bug=bug-42&mode=bugs")).toBe(true);
+    expect(isBugsLocation("/settings", "?mode=bugs")).toBe(false);
+    expect(isBugsLocation("/jtao", "?mode=bugs&mode=engineering")).toBe(false);
   });
 
   it("finds the focus node and formats node status text", () => {

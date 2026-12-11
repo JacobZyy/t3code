@@ -42,6 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { JtaoBugSidebar } from "./jtao/JtaoBugSidebar";
 import { JtaoSidebar } from "./jtao/JtaoSidebar";
 import { AppNavigationRail, useAppSidebarMode } from "./sidebar/AppNavigationRail";
 import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
@@ -430,11 +431,12 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarMode = useAppSidebarMode();
-  const sidebarArea = workspaceAreaProps(
-    "sidebar",
-    0,
-    sidebarMode === "jtao" ? "jtao 工单" : gt`Threads`,
-  );
+  const sidebarLabel = {
+    home: gt`Threads`,
+    jtao: gt`jtao work items`,
+    bugs: gt`Feishu Bug Governance`,
+  }[sidebarMode];
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -497,7 +499,6 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={sidebarMode === "jtao" ? "jtao 工单" : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -513,9 +514,9 @@ export function AppSidebarLayout({
               <SidebarChromeHeader isElectron={isElectron} />
               <div className="flex min-h-0 flex-1 overflow-hidden">
                 <AppNavigationRail mode={sidebarMode} />
-                {sidebarMode === "jtao" ? (
-                  <JtaoSidebar />
-                ) : (
+                {sidebarMode === "bugs" && <JtaoBugSidebar />}
+                {sidebarMode === "jtao" && <JtaoSidebar />}
+                {sidebarMode === "home" && (
                   <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />
                 )}
               </div>

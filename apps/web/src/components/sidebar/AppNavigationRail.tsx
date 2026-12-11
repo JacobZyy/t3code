@@ -1,15 +1,21 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { GitForkIcon, HomeIcon } from "lucide-react";
-import { memo, useEffect } from "react";
+import { useGT } from "gt-react";
+import { BugIcon, GitForkIcon, HomeIcon, type LucideIcon } from "lucide-react";
+import { memo, useEffect, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { useBugOverview } from "../jtao/bugStore";
 import { EMPTY_OVERVIEW_COUNTS, resolveRailIndicatorTone } from "../jtao/format";
 import { useJtaoOverview } from "../jtao/jtaoStore";
 import {
+  isBugsLocation,
   isJtaoPath,
+  parseAppHref,
+  readLastBugsHref,
   readLastHomeHref,
   readLastJtaoHref,
   readLastJtaoSessionProjectKey,
+  rememberBugsHref,
   rememberHomeHref,
   rememberJtaoHref,
   rememberLastJtaoSessionProjectKey,
@@ -18,32 +24,35 @@ import { useActiveSessionRepoContext } from "../jtao/useT3JtaoBridge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
 
-export type AppSidebarMode = "home" | "jtao";
+export type AppSidebarMode = "home" | "jtao" | "bugs";
+
+const rememberSidebarHref = {
+  home: rememberHomeHref,
+  jtao: rememberJtaoHref,
+  bugs: rememberBugsHref,
+};
+
+function resolveSidebarMode(pathname: string, searchStr: string): AppSidebarMode {
+  if (isBugsLocation(pathname, searchStr)) return "bugs";
+  return isJtaoPath(pathname) ? "jtao" : "home";
+}
 
 export function useAppSidebarMode(): AppSidebarMode {
-  const location = useLocation({
-    select: (loc) => ({ pathname: loc.pathname, href: loc.href }),
+  const { href, pathname, searchStr } = useLocation({
+    select: (loc) => ({ pathname: loc.pathname, href: loc.href, searchStr: loc.searchStr }),
   });
+  const isModal = isAppModalPage(pathname);
+  const activeLocation = isModal
+    ? parseAppHref(getAppModalReturnHref() ?? "/")
+    : { pathname, searchStr };
+  const mode = resolveSidebarMode(activeLocation.pathname, activeLocation.searchStr);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers last visited route href per sidebar mode across navigation
   useEffect(() => {
-    if (isAppModalPage(location.pathname)) return;
-    if (isJtaoPath(location.pathname)) {
-      rememberJtaoHref(location.href);
-    } else {
-      rememberHomeHref(location.href);
-    }
-  }, [location.href, location.pathname]);
+    if (!isModal) rememberSidebarHref[mode](href);
+  }, [href, isModal, mode]);
 
-  if (isAppModalPage(location.pathname)) {
-    const returnHref = getAppModalReturnHref();
-    if (returnHref && isJtaoPath(returnHref.split(/[?#]/, 1)[0] ?? "")) {
-      return "jtao";
-    }
-    return "home";
-  }
-
-  return isJtaoPath(location.pathname) ? "jtao" : "home";
+  return mode;
 }
 
 function jtaoDotClass(tone: "blocked" | "warning" | "running" | "waiting"): string {
@@ -71,15 +80,67 @@ function buildJtaoTooltip(counts: typeof EMPTY_OVERVIEW_COUNTS, connection: stri
   return "jtao 工单";
 }
 
+function RailButton({
+  item,
+  label,
+  tooltip = label,
+  active,
+  icon: Icon,
+  onClick,
+  children,
+}: {
+  readonly item: AppSidebarMode;
+  readonly label: string;
+  readonly tooltip?: string;
+  readonly active: boolean;
+  readonly icon: LucideIcon;
+  readonly onClick: () => void;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <SharedTooltipTrigger
+      side="right"
+      label={tooltip}
+      render={
+        <button
+          type="button"
+          data-testid={`nav-rail-${item}`}
+          aria-label={label}
+          aria-pressed={active}
+          onClick={onClick}
+          className={cn(
+            "relative flex size-9 cursor-pointer items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            active
+              ? "bg-sidebar-row-active text-sidebar-foreground shadow-2xs ring-1 ring-inset ring-sidebar-border/75"
+              : "text-(--sidebar-icon-color) hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+          )}
+        />
+      }
+    >
+      <Icon className="size-[18px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden />
+      {children}
+    </SharedTooltipTrigger>
+  );
+}
+
 export const AppNavigationRail = memo(function AppNavigationRail(props: {
   readonly mode: AppSidebarMode;
 }) {
+  const gt = useGT();
   const navigate = useNavigate();
   const { snapshot, connection } = useJtaoOverview({ eager: props.mode === "jtao" });
+  const bugs = useBugOverview();
   const sessionContext = useActiveSessionRepoContext([]);
   const counts = snapshot?.counts ?? EMPTY_OVERVIEW_COUNTS;
   const indicatorTone = resolveRailIndicatorTone(counts);
   const jtaoTooltip = buildJtaoTooltip(counts, connection);
+  const bugLabel = gt`Feishu Bug Governance`;
+  const bugCounts = bugs.snapshot?.counts;
+  const bugTooltip = bugCounts
+    ? gt`Feishu Bug Governance · Total ${{ total: bugCounts.total }} · Needs my input ${{ needsHuman: bugCounts.needsHuman }} · Awaiting my retest ${{ pendingVerify: bugCounts.pendingVerify }}`
+    : bugLabel;
+  const bugsNeedInput = (bugCounts?.needsHuman ?? 0) > 0;
+  const bugsNeedRetest = (bugCounts?.pendingVerify ?? 0) > 0;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs last seen session project key when jtao rail tab is active
   useEffect(() => {
@@ -96,17 +157,21 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   const handleSelectJtao = () => {
     if (props.mode === "jtao") {
       // Clicking the active jtao icon returns to the kanban overview.
-      void navigate({ to: "/jtao" });
+      void navigate({ to: "/jtao", search: {} });
       return;
     }
     const prevProjectKey = readLastJtaoSessionProjectKey();
     const currentProjectKey = sessionContext.projectKey;
     rememberLastJtaoSessionProjectKey(currentProjectKey);
     if (currentProjectKey && currentProjectKey !== prevProjectKey) {
-      void navigate({ to: "/jtao" });
+      void navigate({ to: "/jtao", search: {} });
       return;
     }
     void navigate({ href: readLastJtaoHref() });
+  };
+
+  const handleSelectBugs = () => {
+    void navigate({ href: readLastBugsHref() });
   };
 
   const connectionDotClass =
@@ -134,52 +199,27 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   return (
     <div
       data-slot="app-navigation-rail"
-      aria-label="主视图切换"
+      role="group"
+      aria-label={gt`Switch main views`}
       className="flex w-12 shrink-0 flex-col items-center border-r border-sidebar-border/70 bg-sidebar-control-surface/30 px-1.5 pt-1.5 pb-2.5 select-none"
     >
       <div className="flex flex-col items-center gap-1.5">
-        <SharedTooltipTrigger
-          side="right"
-          label="会话（Home）"
-          render={
-            <button
-              type="button"
-              data-testid="nav-rail-home"
-              aria-label="会话（Home）"
-              aria-pressed={props.mode === "home"}
-              onClick={handleSelectHome}
-              className={cn(
-                "relative flex size-9 cursor-pointer items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                props.mode === "home"
-                  ? "bg-sidebar-row-active text-sidebar-foreground shadow-2xs ring-1 ring-inset ring-sidebar-border/75"
-                  : "text-(--sidebar-icon-color) hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-              )}
-            />
-          }
-        >
-          <HomeIcon className="size-[18px]" strokeWidth={props.mode === "home" ? 2.1 : 1.75} />
-        </SharedTooltipTrigger>
+        <RailButton
+          item="home"
+          label={gt`Sessions (Home)`}
+          active={props.mode === "home"}
+          icon={HomeIcon}
+          onClick={handleSelectHome}
+        />
 
-        <SharedTooltipTrigger
-          side="right"
-          label={jtaoTooltip}
-          render={
-            <button
-              type="button"
-              data-testid="nav-rail-jtao"
-              aria-label="jtao 工单"
-              aria-pressed={props.mode === "jtao"}
-              onClick={handleSelectJtao}
-              className={cn(
-                "relative flex size-9 cursor-pointer items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                props.mode === "jtao"
-                  ? "bg-sidebar-row-active text-sidebar-foreground shadow-2xs ring-1 ring-inset ring-sidebar-border/75"
-                  : "text-(--sidebar-icon-color) hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-              )}
-            />
-          }
+        <RailButton
+          item="jtao"
+          label={gt`jtao work items`}
+          tooltip={jtaoTooltip}
+          active={props.mode === "jtao"}
+          icon={GitForkIcon}
+          onClick={handleSelectJtao}
         >
-          <GitForkIcon className="size-[18px]" strokeWidth={props.mode === "jtao" ? 2.1 : 1.75} />
           {indicatorTone ? (
             <span
               aria-hidden
@@ -201,7 +241,26 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
               />
             </span>
           ) : null}
-        </SharedTooltipTrigger>
+        </RailButton>
+
+        <RailButton
+          item="bugs"
+          label={bugLabel}
+          tooltip={bugTooltip}
+          active={props.mode === "bugs"}
+          icon={BugIcon}
+          onClick={handleSelectBugs}
+        >
+          {(bugsNeedInput || bugsNeedRetest) && (
+            <span
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-sidebar",
+                bugsNeedInput ? "bg-destructive" : "bg-warning",
+              )}
+            />
+          )}
+        </RailButton>
       </div>
 
       <div className="mt-auto flex flex-col items-center gap-2 pt-2">
