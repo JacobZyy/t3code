@@ -17,6 +17,8 @@ const VALID_FILTERS = new Set<JtaoFilterKey>([
 ]);
 
 export interface JtaoRouteSearch {
+  readonly mode?: "bugs" | undefined;
+  readonly bug?: string | undefined;
   readonly workspace?: string | undefined;
   readonly workItem?: string | undefined;
   readonly node?: string | undefined;
@@ -33,6 +35,8 @@ function cleanString(value: unknown): string | undefined {
 }
 
 export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSearch {
+  const mode = raw.mode === "bugs" ? "bugs" : undefined;
+  const bug = mode && cleanString(raw.bug);
   const workspace = cleanString(raw.workspace);
   const workItem = cleanString(raw.workItem);
   const node = cleanString(raw.node);
@@ -48,6 +52,8 @@ export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSea
   const scope = !project && rawScope === "all" ? "all" : undefined;
 
   return {
+    ...(mode ? { mode } : {}),
+    ...(bug ? { bug } : {}),
     ...(workspace && workItem ? { workspace, workItem } : {}),
     ...(workspace && workItem && node ? { node } : {}),
     ...(project ? { project } : {}),

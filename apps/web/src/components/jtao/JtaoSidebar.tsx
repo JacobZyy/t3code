@@ -81,7 +81,9 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
   const activeFilter: JtaoFilterKey = search.filter ?? "all";
   const activeProject = search.project ?? "all";
   const selectedKey =
-    search.workspace && search.workItem ? workItemKey(search.workspace, search.workItem) : null;
+    !search.mode && search.workspace && search.workItem
+      ? workItemKey(search.workspace, search.workItem)
+      : null;
 
   const {
     snapshot,
@@ -108,6 +110,8 @@ export const JtaoSidebar = memo(function JtaoSidebar() {
   ) => {
     const next: JtaoRouteSearch = {
       ...search,
+      mode: undefined,
+      bug: undefined,
       ...patch,
     };
     if (opts?.closeMobile && isMobile) {

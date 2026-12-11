@@ -1,0 +1,166 @@
+import type { DeliveryMode } from "./types";
+
+export type BugColumnStatus =
+  | "triaging"
+  | "fixing"
+  | "needs_human"
+  | "out_of_scope"
+  | "pending_verify"
+  | "resolved";
+
+export type BugBoundaryVerdict =
+  | "frontend_local"
+  | "out_of_scope_backend"
+  | "needs_human"
+  | "unknown";
+
+export type BugExternalSyncStatus = "not_synced" | "syncing" | "synced" | "sync_failed";
+
+export type BugSourceType = "lark_im" | "meegle" | "manual";
+
+export type BugChannelMode = "lark_cli" | "sdk_ws";
+
+export type BugRepoRole = "frontend" | "backend" | "fullstack";
+
+export type BugDeliveryMode = Exclude<DeliveryMode, "report_only">;
+
+export interface BugProjectConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly meegleProjectKey: string;
+  readonly feishuChatIds: readonly string[];
+  readonly workspaceRoot: string;
+  readonly repoRole: BugRepoRole;
+  readonly ownedPaths: readonly string[];
+  readonly apiClientPaths: readonly string[];
+  readonly deliveryMode: BugDeliveryMode;
+  readonly meegleBugType: string;
+  readonly meegleResolveFieldKey: string;
+  readonly meegleRoleHints?: readonly string[];
+  readonly enabled: boolean;
+}
+
+export interface BugBridgeConfig {
+  readonly ownerOpenId: string;
+  readonly allowedChatIds: readonly string[];
+  readonly channelMode: BugChannelMode;
+  readonly botEnabled: boolean;
+  readonly autoDispatchFix: boolean;
+  readonly projects: readonly BugProjectConfig[];
+}
+
+export interface BugBridgeHealth {
+  readonly ok: boolean;
+  readonly version: string;
+  readonly lark: {
+    readonly mode: BugChannelMode;
+    readonly connected: boolean;
+    readonly ready: boolean;
+    readonly error: string;
+  };
+  readonly meegle: {
+    readonly authenticated: boolean;
+    readonly lastSyncAt: string;
+    readonly error: string;
+  };
+  readonly jtao: {
+    readonly available: boolean;
+    readonly binaryPath: string;
+  };
+}
+
+export interface BugWorkItemLink {
+  readonly workspacePath: string;
+  readonly workItemId: string;
+  readonly title: string;
+  readonly state: string;
+  readonly branch: string;
+  readonly commitHash: string;
+}
+
+export interface BugCard {
+  readonly id: string;
+  readonly sourceType: BugSourceType;
+  readonly sourceChatId: string;
+  readonly sourceMessageId: string;
+  readonly meegleProjectKey: string;
+  readonly meegleWorkItemId: string;
+  readonly meegleUrl: string;
+  readonly title: string;
+  readonly description: string;
+  readonly reporter: string;
+  readonly columnStatus: BugColumnStatus;
+  readonly boundaryVerdict: BugBoundaryVerdict;
+  readonly boundaryReason: string;
+  readonly triageSummary: string;
+  readonly evidenceRefs: readonly string[];
+  readonly handoffDraft: string;
+  readonly decisionQuestions: readonly string[];
+  readonly verifyGuide: string;
+  readonly resolutionReasonDraft: string;
+  readonly resolutionReasonFinal: string;
+  readonly externalSyncStatus: BugExternalSyncStatus;
+  readonly externalSyncError: string;
+  readonly workspaceRoot: string;
+  readonly linkedWorkItems: readonly BugWorkItemLink[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface BugCounts {
+  readonly total: number;
+  readonly triaging: number;
+  readonly fixing: number;
+  readonly needsHuman: number;
+  readonly outOfScope: number;
+  readonly pendingVerify: number;
+  readonly resolved: number;
+}
+
+export interface BugOverviewSnapshot {
+  readonly generatedAt: string;
+  readonly health: BugBridgeHealth;
+  readonly counts: BugCounts;
+  readonly projects: readonly BugProjectConfig[];
+  readonly cards: readonly BugCard[];
+}
+
+export interface BugSyncRequest {
+  readonly projectId?: string;
+}
+
+export interface BugSyncResult {
+  readonly summary: {
+    readonly projects: number;
+    readonly created: number;
+    readonly updated: number;
+    readonly unchanged: number;
+    readonly errors: readonly { readonly projectId: string; readonly error: string }[];
+  };
+  readonly snapshot: BugOverviewSnapshot;
+}
+
+export interface BugTriageRequest {
+  readonly bugId: string;
+  readonly extraContext?: string;
+}
+
+export interface BugDispatchFixRequest {
+  readonly bugId: string;
+  readonly workspaceRoot?: string;
+  readonly objectiveOverride?: string;
+  readonly deliveryMode?: BugDeliveryMode;
+}
+
+export interface BugMoveRequest {
+  readonly bugId: string;
+  readonly targetColumn: Exclude<BugColumnStatus, "resolved">;
+  readonly note?: string;
+}
+
+export interface BugResolveRequest {
+  readonly bugId: string;
+  readonly resolutionReason: string;
+  readonly transitionId?: string;
+  readonly replyInChat: boolean;
+}

@@ -39,6 +39,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
+import { JtaoWorkItemBugLinks } from "./JtaoWorkItemBugLinks";
 import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
 import { LiveElapsed } from "./LiveElapsed";
 import { fetchWorkItemLog } from "./api";
@@ -54,6 +55,7 @@ import {
   formatAbsoluteTime,
   formatDurationMs,
   formatRelativeTimeZh,
+  isMergeAndPushDelivery,
   nodeGateLabel,
   nodeStatusPillClass,
   nodeStatusText,
@@ -386,7 +388,20 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   const activeStepNode = item.nodes.find((n) => n.status === "active") ?? null;
   const blockedStepNode =
     item.nodes.find((n) => n.status === "blocked" || n.status === "failed") ?? focusNode;
-  const branchName = item.commit?.branch || item.primaryBranch;
+  const branchName = item.deliveryRef || item.commit?.branch || item.primaryBranch;
+  const mergeAndPush = isMergeAndPushDelivery(item);
+  const mergeCommit = mergeAndPush ? item.commit : undefined;
+  const commitDelivery = mergeCommit
+    ? !mergeCommit.integrated
+      ? { label: "待合入", pillClass: "bg-warning/15 text-warning-foreground" }
+      : mergeCommit.pushed
+        ? { label: "已推送", pillClass: "bg-success/15 text-success-foreground" }
+        : {
+            label: "待推送",
+            metaLabel: "已提交待推送",
+            pillClass: "bg-info/15 text-info-foreground",
+          }
+    : null;
 
   const selectedNodeGate = selectedNode
     ? nodeGateLabel(selectedNode, item.integrationNodeId)
@@ -406,8 +421,8 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   };
 
   const gitMetaSummary = item.commit
-    ? `${item.commit.branch || item.primaryBranch || "HEAD"} · ${item.commit.shortHash} · ${
-        !item.commit.integrated ? "待合入" : item.commit.pushed ? "已推送" : "待推送"
+    ? `${branchName || "HEAD"} · ${item.commit.shortHash}${
+        commitDelivery ? ` · ${commitDelivery.label}` : ""
       }`
     : item.primaryBranch
       ? `${item.primaryBranch}${item.primaryAhead ? ` (领先 ${item.primaryAhead})` : ""} · 暂无提交`
@@ -811,6 +826,8 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               </h1>
             </div>
 
+            <JtaoWorkItemBugLinks workspacePath={item.workspacePath} workItemId={item.id} />
+
             {/* Compact Inline Telemetry Bar */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
               <div className="inline-flex items-center gap-2">
@@ -1129,22 +1146,20 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
             {item.commit ? (
               <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/75 bg-card/70 px-3.5 py-2.5 text-xs">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                  <span
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium",
-                      !item.commit.integrated
-                        ? "bg-warning/15 text-warning-foreground"
-                        : item.commit.pushed
-                          ? "bg-success/15 text-success-foreground"
-                          : "bg-info/15 text-info-foreground",
-                    )}
-                  >
-                    {!item.commit.integrated ? "待合入" : item.commit.pushed ? "已推送" : "待推送"}
-                  </span>
-                  {item.commit.branch ? (
+                  {commitDelivery ? (
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium",
+                        commitDelivery.pillClass,
+                      )}
+                    >
+                      {commitDelivery.label}
+                    </span>
+                  ) : null}
+                  {item.deliveryRef || item.commit.branch ? (
                     <span className="inline-flex items-center gap-1 font-mono text-2xs text-muted-foreground">
                       <GitBranchIcon className="size-3" />
-                      {item.commit.branch}
+                      {item.deliveryRef || item.commit.branch}
                     </span>
                   ) : null}
                   <button
@@ -1168,7 +1183,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   ) : null}
                 </div>
 
-                {item.canPush && primaryAction?.kind !== "push" ? (
+                {mergeAndPush && item.canPush && primaryAction?.kind !== "push" ? (
                   <Button
                     type="button"
                     size="xs"
@@ -1527,27 +1542,21 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                           copiedKey={copiedKey}
                           onCopy={(k, l, v) => void handleCopy(k, l, v)}
                           badge={
-                            <span
-                              className={cn(
-                                "rounded px-1.5 py-0.5 text-3xs font-medium",
-                                !item.commit.integrated
-                                  ? "bg-warning/15 text-warning-foreground"
-                                  : item.commit.pushed
-                                    ? "bg-success/15 text-success-foreground"
-                                    : "bg-info/15 text-info-foreground",
-                              )}
-                            >
-                              {!item.commit.integrated
-                                ? "待合入"
-                                : item.commit.pushed
-                                  ? "已推送"
-                                  : "已提交待推送"}
-                            </span>
+                            commitDelivery ? (
+                              <span
+                                className={cn(
+                                  "rounded px-1.5 py-0.5 text-3xs font-medium",
+                                  commitDelivery.pillClass,
+                                )}
+                              >
+                                {commitDelivery.metaLabel ?? commitDelivery.label}
+                              </span>
+                            ) : null
                           }
                         />
                         <MetaField
                           label="目标分支"
-                          value={item.commit.branch || item.primaryBranch || "-"}
+                          value={branchName || "-"}
                           copiedKey={copiedKey}
                           onCopy={(k, l, v) => void handleCopy(k, l, v)}
                         />

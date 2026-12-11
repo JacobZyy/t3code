@@ -25,8 +25,12 @@ export function workItemKey(workspacePath: string, workItemId: string): string {
   return `${workspacePath}::${workItemId}`;
 }
 
+export function isMergeAndPushDelivery(item: WorkItemProgress): boolean {
+  return (item.deliveryMode ?? "merge_and_push") === "merge_and_push";
+}
+
 export function isDoneToPush(item: WorkItemProgress): boolean {
-  if (item.state !== "done") return false;
+  if (item.state !== "done" || !isMergeAndPushDelivery(item)) return false;
   return item.canPush || Boolean(item.commit?.integrated && !item.commit.pushed);
 }
 
@@ -252,7 +256,7 @@ export function resolvePrimaryAction(item: WorkItemProgress): PrimaryActionSpec 
     case "idle":
       return { kind: "start", label: "启动执行", compactLabel: "启动", tone: "primary" };
     case "done":
-      if (item.canPush) {
+      if (item.canPush && isMergeAndPushDelivery(item)) {
         const ahead = item.primaryAhead && item.primaryAhead > 0 ? ` (${item.primaryAhead})` : "";
         return {
           kind: "push",

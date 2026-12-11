@@ -1,0 +1,248 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { FetchHttpClient, HttpRouter } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { vi } from "vite-plus/test";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as JtaoBridgeHttp from "./JtaoBridgeHttp.ts";
+import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
+
+const origin = "http://127.0.0.1:43120";
+const installedBinary = "/home/tester/.local/bin/jtao-bridge";
+const siblingBinary = "/projects/jtao-bridge/bin/jtao-bridge";
+
+const layerPlatform = (env: NodeJS.ProcessEnv) =>
+  Layer.mergeAll(
+    Path.layer,
+    Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({}),
+    Layer.succeed(HostProcess.Environment, env),
+  );
+
+describe("JtaoBridgeRuntime", () => {
+  it.effect.each([
+    { name: "the override", bin: "~/custom/bridge", selected: "/home/tester/custom/bridge" },
+    { name: "the local install", bin: undefined, selected: installedBinary },
+    { name: "the sibling checkout", bin: undefined, selected: siblingBinary },
+  ])("starts $name once for simultaneous requests and releases it", ({ bin, selected }) =>
+    Effect.gen(function* () {
+      const release = vi.fn();
+      const spawn = vi.fn((_command: ChildProcess.Command) =>
+        Effect.acquireRelease(
+          Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              isRunning: Effect.succeed(true),
+              stdout: Stream.encodeText(
+                Stream.make("starting\njtao-bridge listening on http://127.0.0.1:", "43120\n"),
+              ),
+              exitCode: Effect.never,
+              exitStatus: Effect.never,
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          ),
+          () => Effect.sync(release),
+        ),
+      );
+      const installed = new Set(
+        bin ? [selected, installedBinary, siblingBinary] : [selected, siblingBinary],
+      );
+      const layerRuntime = JtaoBridgeRuntime.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerPlatform({ JTAO_BRIDGE_BIN: bin }),
+            Layer.succeed(HostProcess.HomeDirectory, "/home/tester"),
+            Layer.succeed(HostProcess.WorkingDirectory, "/projects/t3code/apps/server"),
+            Layer.succeed(SpawnExecutableResolution, (candidate) =>
+              installed.has(candidate) ? candidate : undefined,
+            ),
+            Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({ spawn }),
+          ),
+        ),
+      );
+      const urls = yield* JtaoBridgeRuntime.JtaoBridgeRuntime.use(({ ensureBackend }) =>
+        Effect.all([ensureBackend, ensureBackend], { concurrency: "unbounded" }),
+      ).pipe(Effect.provide(layerRuntime));
+
+      expect(urls).toEqual([origin, origin]);
+      expect(spawn).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ command: selected, args: ["serve", "--addr", "127.0.0.1:0"] }),
+      );
+      expect(release).toHaveBeenCalledTimes(1);
+    }),
+  );
+
+  it.effect("uses the configured loopback URL without resolving or spawning a binary", () =>
+    Effect.gen(function* () {
+      const url = yield* JtaoBridgeRuntime.JtaoBridgeRuntime.use(
+        ({ ensureBackend }) => ensureBackend,
+      );
+      expect(url).toBe(origin);
+    }).pipe(
+      Effect.provide(
+        JtaoBridgeRuntime.layer.pipe(
+          Layer.provide(
+            layerPlatform({ JTAO_BRIDGE_URL: `${origin}/`, JTAO_BRIDGE_BIN: "/missing" }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("rejects a configured URL outside loopback", () =>
+    Effect.gen(function* () {
+      const error = yield* JtaoBridgeRuntime.JtaoBridgeRuntime.use(({ ensureBackend }) =>
+        Effect.flip(ensureBackend),
+      );
+      expect(error.reason).toBe("invalid_external_url");
+    }).pipe(
+      Effect.provide(
+        JtaoBridgeRuntime.layer.pipe(
+          Layer.provide(layerPlatform({ JTAO_BRIDGE_URL: "https://bridge.example.com" })),
+        ),
+      ),
+    ),
+  );
+});
+
+const bridgeRouter = (
+  fetch: typeof globalThis.fetch,
+  invalidated: Effect.Effect<void> = Effect.never,
+) =>
+  HttpRouter.toWebHandler(
+    JtaoBridgeHttp.layer.pipe(
+      Layer.provide(layerPlatform({ JTAO_BRIDGE_URL: origin })),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+            authenticateHttpRequest: (request) => {
+              const credential = request.headers.authorization;
+              if (credential !== "Bearer read" && credential !== "Bearer operate") {
+                return Effect.fail(new EnvironmentAuth.ServerAuthMissingCredentialError());
+              }
+              return Effect.succeed({
+                sessionId: AuthSessionId.make("bridge-test"),
+                subject: "tester",
+                method: "bearer-access-token",
+                scopes: [
+                  credential === "Bearer read"
+                    ? AuthOrchestrationReadScope
+                    : AuthOrchestrationOperateScope,
+                ],
+              });
+            },
+          }),
+          Layer.mock(SessionStore.SessionStore, {
+            cookieName: "test",
+            legacyCookieName: undefined,
+            awaitInvalidation: () => invalidated,
+          }),
+        ),
+      ),
+    ),
+    { disableLogger: true },
+  );
+
+describe("JtaoBridgeHttp", () => {
+  it("enforces scopes and forwards the path, query, and body with ambient credentials stripped", async () => {
+    const upstream = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
+      Response.json({ body: await new Response(init?.body).text() }, { status: 201 }),
+    );
+    const { handler, dispose } = bridgeRouter(upstream);
+    const url = "https://t3.test/api/jtao-bridge/bugs/config?project=web";
+    try {
+      expect((await handler(new Request(url))).status).toBe(401);
+      for (const [method, credentials] of [
+        ["GET", "operate"],
+        ["POST", "read"],
+      ] as const) {
+        const request = new Request(url, {
+          method,
+          headers: { authorization: `Bearer ${credentials}` },
+        });
+        expect((await handler(request)).status).toBe(403);
+      }
+      expect(upstream).not.toHaveBeenCalled();
+
+      const read = await handler(new Request(url, { headers: { authorization: "Bearer read" } }));
+      expect(read.status).toBe(201);
+      await read.text();
+
+      const body = '{"botEnabled":false}';
+      const response = await handler(
+        new Request(url, {
+          method: "POST",
+          body,
+          headers: {
+            accept: "application/json",
+            authorization: "Bearer operate",
+            cookie: "session=secret",
+            "content-type": "application/json",
+          },
+        }),
+      );
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({ body });
+      expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+        [`${origin}/api/bugs/config?project=web`, "GET"],
+        [`${origin}/api/bugs/config?project=web`, "POST"],
+      ]);
+      const headers = new Headers(upstream.mock.calls[1]?.[1]?.headers);
+      expect(headers.get("authorization")).toBeNull();
+      expect(headers.get("cookie")).toBeNull();
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("closes an event stream and releases the upstream request on session invalidation", async () => {
+    const invalidation = Promise.withResolvers<void>();
+    const event = new TextEncoder().encode("event: snapshot\ndata: {}\n\n");
+    const upstream = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(new ReadableStream({ start: (controller) => controller.enqueue(event) }), {
+          headers: { "content-type": "text/event-stream", "set-cookie": "upstream=secret" },
+        }),
+    );
+    const { handler, dispose } = bridgeRouter(
+      upstream,
+      Effect.promise(() => invalidation.promise),
+    );
+    try {
+      const response = await handler(
+        new Request("https://t3.test/api/jtao-bridge/bugs/events", {
+          headers: { authorization: "Bearer read" },
+        }),
+      );
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      expect(response.headers.get("set-cookie")).toBeNull();
+      const reader = response.body!.getReader();
+      expect(await reader.read()).toEqual({ value: event, done: false });
+      invalidation.resolve();
+      expect((await reader.read()).done).toBe(true);
+      expect(upstream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    } finally {
+      invalidation.resolve();
+      await dispose();
+    }
+  });
+});

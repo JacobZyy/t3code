@@ -10,6 +10,12 @@ export type ProgressState =
 
 export type NodeStatus = "pending" | "active" | "done" | "failed" | "blocked" | "skipped";
 
+export type IsolationMode = "worktree" | "direct" | "readonly";
+
+export type DeliveryMode = "merge_and_push" | "branch_release" | "local_only" | "report_only";
+
+export type DeliveryState = "ready_for_release";
+
 export type IntegrationBlockStatus = "conflict" | "dirty-primary" | "blocked";
 
 export type JtaoUnavailableReason =
@@ -136,6 +142,10 @@ export interface WorkItemProgress {
   readonly primaryBranch?: string;
   readonly primaryAhead?: number;
   readonly workItemStatus: string;
+  readonly isolationMode?: IsolationMode;
+  readonly deliveryMode?: DeliveryMode;
+  readonly deliveryState?: DeliveryState;
+  readonly deliveryRef?: string;
   readonly state: ProgressState;
   readonly runId?: string;
   readonly mode?: string;

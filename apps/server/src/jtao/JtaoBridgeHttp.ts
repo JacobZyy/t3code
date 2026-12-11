@@ -1,0 +1,93 @@
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+
+import * as SessionStore from "../auth/SessionStore.ts";
+import { requestUrl } from "../requestUrl.ts";
+import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
+import { authenticateRequest, jsonResponse } from "./JtaoHttp.ts";
+
+const ROUTE_PREFIX = "/api/jtao-bridge";
+const ALLOWED_GET_PATHS = new Set(["/health", "/bugs/overview", "/bugs/events", "/bugs/config"]);
+const ALLOWED_POST_PATHS = new Set([
+  "/bugs/sync",
+  "/bugs/triage",
+  "/bugs/dispatch-fix",
+  "/bugs/move",
+  "/bugs/resolve",
+  "/bugs/config",
+  "/bot/toggle",
+]);
+
+const handler = Effect.fn("JtaoBridgeHttp.handle")(
+  function* (runtime: JtaoBridgeRuntime.JtaoBridgeRuntime["Service"]) {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = requestUrl(request);
+    if (Option.isNone(url)) return jsonResponse({ error: "Bad Request" }, 400);
+
+    const path = url.value.pathname.slice(ROUTE_PREFIX.length);
+    const canRead = ALLOWED_GET_PATHS.has(path);
+    const canOperate = ALLOWED_POST_PATHS.has(path);
+    if (!canRead && !canOperate) return jsonResponse({ error: "Not Found" }, 404);
+
+    const { method } = request;
+    if (!((method === "GET" && canRead) || (method === "POST" && canOperate))) {
+      return jsonResponse({ error: "Method Not Allowed" }, 405);
+    }
+
+    const session = yield* authenticateRequest(
+      method === "GET" ? AuthOrchestrationReadScope : AuthOrchestrationOperateScope,
+    );
+    const origin = yield* runtime.ensureBackend;
+    const upstream = HttpClientRequest.make(method)(`${origin}/api${path}${url.value.search}`);
+    const accept = request.headers.accept;
+    const upstreamRequest = upstream.pipe(
+      accept ? HttpClientRequest.setHeader("accept", accept) : (self) => self,
+      method === "POST"
+        ? HttpClientRequest.bodyStream(request.stream, {
+            contentType: request.headers["content-type"] ?? "application/json",
+          })
+        : (self) => self,
+    );
+    const client = HttpClient.withScope(yield* HttpClient.HttpClient);
+    const response = yield* client
+      .execute(upstreamRequest)
+      .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
+
+    const sessions = yield* SessionStore.SessionStore;
+    const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(Effect.ignore);
+    const contentType = response.headers["content-type"];
+    return HttpServerResponse.stream(response.stream.pipe(Stream.interruptWhen(invalidated)), {
+      status: response.status,
+      ...(contentType ? { contentType } : {}),
+      headers: {
+        "cache-control": "no-store, no-transform",
+        "x-accel-buffering": "no",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  },
+  Effect.catchTags({
+    JtaoBridgeUnavailableError: ({ message, reason }) =>
+      Effect.succeed(jsonResponse({ error: message, reason }, 503)),
+    HttpClientError: () =>
+      Effect.succeed(jsonResponse({ error: "Could not connect to jtao-bridge." }, 502)),
+  }),
+);
+
+export const layer = Layer.unwrap(
+  Effect.map(JtaoBridgeRuntime.JtaoBridgeRuntime, (runtime) =>
+    HttpRouter.add("*", `${ROUTE_PREFIX}/*`, handler(runtime)),
+  ),
+).pipe(Layer.provide(JtaoBridgeRuntime.layer));

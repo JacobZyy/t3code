@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 
+import { JtaoBugKanbanBoard } from "../components/jtao/JtaoBugKanbanBoard";
 import { JtaoOverviewBoard } from "../components/jtao/JtaoOverviewBoard";
 import { JtaoWorkItemDetailView } from "../components/jtao/JtaoWorkItemDetailView";
 import { matchesJtaoFilter, workItemKey } from "../components/jtao/format";
@@ -15,8 +18,59 @@ import {
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { isElectron } from "../env";
+import { usePrimaryEnvironmentId } from "../state/environments";
+import { useEnvironmentScope } from "../state/session";
 
 function JtaoPage() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const search = Route.useSearch();
+  const { mode, bug } = search;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const canOperate = useEnvironmentScope(primaryEnvironmentId, AuthOrchestrationOperateScope);
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <WorkspacePageHeader electron={isElectron} className="border-b border-border">
+        <div className="[-webkit-app-region:no-drag]">
+          <ToggleGroup
+            aria-label={gt`Jtao view`}
+            value={[mode ?? "engineering"]}
+            onValueChange={([next]) => {
+              if (!next || next === (mode ?? "engineering")) return;
+              void navigate({
+                to: "/jtao",
+                search: {
+                  ...search,
+                  mode: next === "bugs" ? "bugs" : undefined,
+                  bug: undefined,
+                },
+              });
+            }}
+          >
+            <Toggle value="engineering">
+              <T>Engineering WorkItems</T>
+            </Toggle>
+            <Toggle value="bugs">
+              <T>Feishu Bug Governance</T>
+            </Toggle>
+          </ToggleGroup>
+        </div>
+      </WorkspacePageHeader>
+      {mode === "bugs" ? (
+        <JtaoBugKanbanBoard focusedBugId={bug} canOperate={canOperate} />
+      ) : (
+        <JtaoEngineeringPage />
+      )}
+    </SidebarInset>
+  );
+}
+
+function JtaoEngineeringPage() {
+  const gt = useGT();
   const navigate = useNavigate();
   const search = Route.useSearch();
   const {
@@ -125,13 +179,13 @@ function JtaoPage() {
     } catch (err) {
       toastManager.add({
         type: "error",
-        title: err instanceof Error ? err.message : "操作失败",
+        title: err instanceof Error ? err.message : gt`Action failed`,
       });
     }
   };
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <div className="flex min-h-0 flex-1 flex-col">
       {selectedItem ? (
         <JtaoWorkItemDetailView
           key={selectedKey ?? undefined}
@@ -147,11 +201,13 @@ function JtaoPage() {
         />
       ) : selectedKey !== null && snapshot !== null ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-          <div className="text-sm font-medium text-foreground">未找到该工单</div>
+          <div className="text-sm font-medium text-foreground">
+            <T>Work item not found</T>
+          </div>
           <p className="max-w-sm font-mono text-xs text-muted-foreground">{search.workItem}</p>
           <Button type="button" size="sm" variant="outline" onClick={handleBackToBoard}>
             <ArrowLeftIcon className="size-3.5" />
-            <span>返回工单看板</span>
+            <T>Back to the work item board</T>
           </Button>
         </div>
       ) : (
@@ -180,7 +236,7 @@ function JtaoPage() {
           onStartThread={(target) => void startWorkItemThread(target)}
         />
       )}
-    </SidebarInset>
+    </div>
   );
 }
 

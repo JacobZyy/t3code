@@ -186,6 +186,17 @@ describe("jtao web helpers", () => {
   });
 
   it("validates route search params safely", () => {
+    expect(parseJtaoRouteSearch({ mode: "bugs", bug: " bug-42 ", filter: "blocked" })).toEqual({
+      mode: "bugs",
+      bug: "bug-42",
+      filter: "blocked",
+    });
+    expect(parseJtaoRouteSearch({ bug: "bug-42", workspace: "/repo/a", workItem: "wi-1" })).toEqual(
+      {
+        workspace: "/repo/a",
+        workItem: "wi-1",
+      },
+    );
     expect(
       parseJtaoRouteSearch({
         workspace: "/repo/a",

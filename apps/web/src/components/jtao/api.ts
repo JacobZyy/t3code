@@ -71,18 +71,26 @@ export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiErr
 
 export const isJtaoApiError = Schema.is(JtaoApiError);
 
+export async function fetchJtaoEndpoint(
+  path: string,
+  init?: RequestInit,
+  searchParams?: Record<string, string>,
+): Promise<Response> {
+  const url = resolvePrimaryEnvironmentHttpUrl(path, searchParams);
+  const { credentials, headers } = await buildAuthRequestInit(init);
+  return fetch(url, {
+    ...init,
+    credentials,
+    headers,
+  });
+}
+
 async function requestJson<T>(
   path: string,
   init?: RequestInit,
   searchParams?: Record<string, string>,
 ): Promise<T> {
-  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}${path}`, searchParams);
-  const { credentials, headers } = await buildAuthRequestInit(init);
-  const response = await fetch(url, {
-    ...init,
-    credentials,
-    headers,
-  });
+  const response = await fetchJtaoEndpoint(`${API_PREFIX}${path}`, init, searchParams);
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const obj =
@@ -231,14 +239,8 @@ export interface StreamOverviewCallbacks {
  * renderer requests carry the desktop Bearer token cleanly.
  */
 export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Promise<void> {
-  const url = resolvePrimaryEnvironmentHttpUrl(`${API_PREFIX}/events`);
-  const { credentials, headers } = await buildAuthRequestInit({
+  const response = await fetchJtaoEndpoint(`${API_PREFIX}/events`, {
     headers: { Accept: "text/event-stream" },
-  });
-  const response = await fetch(url, {
-    method: "GET",
-    credentials,
-    headers,
     signal: callbacks.signal,
   });
 
@@ -266,7 +268,24 @@ export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Pr
   }
 
   callbacks.onOpen();
-  const reader = response.body.getReader();
+  await readJtaoEventStream(response.body, (eventName, data) => {
+    if (eventName !== "overview" && eventName !== "message") return;
+    try {
+      const parsed = JSON.parse(data) as OverviewSnapshot;
+      if (parsed && Array.isArray(parsed.items)) {
+        callbacks.onSnapshot(parsed);
+      }
+    } catch {
+      // Ignore malformed chunk and wait for the next digest snapshot.
+    }
+  });
+}
+
+export async function readJtaoEventStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (eventName: string, data: string) => void,
+): Promise<void> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
@@ -284,16 +303,7 @@ export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Pr
         dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
       }
     }
-    if (dataLines.length === 0) return;
-    if (eventName !== "overview" && eventName !== "message") return;
-    try {
-      const parsed = JSON.parse(dataLines.join("\n")) as OverviewSnapshot;
-      if (parsed && Array.isArray(parsed.items)) {
-        callbacks.onSnapshot(parsed);
-      }
-    } catch {
-      // Ignore malformed chunk and wait for the next digest snapshot.
-    }
+    if (dataLines.length > 0) onEvent(eventName, dataLines.join("\n"));
   };
 
   try {
@@ -313,6 +323,7 @@ export async function streamJtaoOverview(callbacks: StreamOverviewCallbacks): Pr
       buffer = normalized.slice(consumed);
     }
   } finally {
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

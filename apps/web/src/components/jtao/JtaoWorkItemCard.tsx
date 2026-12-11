@@ -3,6 +3,7 @@ import { memo, type KeyboardEvent, type MouseEvent } from "react";
 
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { JtaoDeliveryBadge } from "./JtaoDeliveryBadge";
 import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
 import { LiveElapsed } from "./LiveElapsed";
 import {
@@ -166,6 +167,7 @@ export const JtaoWorkItemCard = memo(function JtaoWorkItemCard({
               )}
             >
               <span className="truncate">{stateText}</span>
+              <JtaoDeliveryBadge item={item} />
               {item.state === "running" && item.activeStartedAt ? (
                 <LiveElapsed
                   startedAt={item.activeStartedAt}

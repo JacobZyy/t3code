@@ -1,0 +1,431 @@
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  rectIntersection,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { Link } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages } from "gt-react";
+import {
+  ArrowUpRightIcon,
+  CheckCircle2Icon,
+  CircleHelpIcon,
+  ClipboardCheckIcon,
+  GripVerticalIcon,
+  InboxIcon,
+  Link2Icon,
+  MessageSquarePlusIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+  WrenchIcon,
+} from "lucide-react";
+import { useId, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
+import { refreshBugOverview, useBugOverview } from "./bugStore";
+import type { BugCard, BugColumnStatus } from "./bugTypes";
+import { BugConfigDrawer } from "./BugConfigDrawer";
+import { BugResolveDialog } from "./BugResolveDialog";
+import { workItemKey } from "./format";
+import { useStartBugThread } from "./useT3JtaoBridge";
+
+const COLUMNS = [
+  { id: "triaging", label: msg("New / Triaging"), icon: InboxIcon, tone: "text-muted-foreground" },
+  { id: "fixing", label: msg("Auto-fixing"), icon: WrenchIcon, tone: "text-info-foreground" },
+  {
+    id: "needs_human",
+    label: msg("Needs my input"),
+    icon: CircleHelpIcon,
+    tone: "text-warning-foreground",
+  },
+  {
+    id: "out_of_scope",
+    label: msg("Outside ownership"),
+    icon: ShieldAlertIcon,
+    tone: "text-destructive-foreground",
+  },
+  {
+    id: "pending_verify",
+    label: msg("Awaiting my retest"),
+    icon: ClipboardCheckIcon,
+    tone: "text-warning-foreground",
+  },
+  {
+    id: "resolved",
+    label: msg("Resolved (synced to Feishu)"),
+    icon: CheckCircle2Icon,
+    tone: "text-success-foreground",
+  },
+] as const;
+
+function revealLinkedBug(heading: HTMLHeadingElement | null) {
+  heading?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  heading?.focus({ preventScroll: true });
+}
+
+function BugBoardCard({
+  card,
+  focused,
+  canResolve,
+  onResolve,
+  onStartThread,
+}: {
+  readonly card: BugCard;
+  readonly focused: boolean;
+  readonly canResolve: boolean;
+  readonly onResolve: (card: BugCard) => void;
+  readonly onStartThread: (card: BugCard) => void;
+}) {
+  const gt = useGT();
+  const headingId = useId();
+  const canDrag =
+    canResolve && card.columnStatus === "pending_verify" && card.externalSyncStatus !== "syncing";
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useDraggable({
+    id: card.id,
+    disabled: !canDrag,
+  });
+  const summary = card.triageSummary || card.description;
+  const issueUrl = /^https?:\/\//i.test(card.meegleUrl) ? card.meegleUrl : undefined;
+
+  return (
+    <article
+      ref={setNodeRef}
+      aria-labelledby={headingId}
+      className={cn(
+        "space-y-2 rounded-lg border border-border bg-card p-2.5 text-card-foreground",
+        focused && "border-primary ring-1 ring-primary/30",
+        isDragging && "opacity-40",
+      )}
+    >
+      <div className="flex items-start justify-between gap-1">
+        <h3
+          id={headingId}
+          className="min-w-0 pt-0.5 text-sm leading-snug font-medium wrap-anywhere"
+          ref={focused ? revealLinkedBug : undefined}
+          tabIndex={focused ? -1 : undefined}
+        >
+          {card.title}
+        </h3>
+        {canDrag && (
+          <div className="shrink-0 touch-none">
+            <Button
+              ref={setActivatorNodeRef}
+              variant="ghost-muted"
+              size="icon-xs"
+              {...attributes}
+              {...listeners}
+              aria-label={gt`Move bug`}
+            >
+              <GripVerticalIcon aria-hidden />
+            </Button>
+          </div>
+        )}
+      </div>
+      {card.meegleWorkItemId && (
+        <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+          {issueUrl ? (
+            <Button
+              variant="ghost-muted"
+              size="micro"
+              render={<a href={issueUrl} target="_blank" rel="noreferrer" />}
+            >
+              #{card.meegleWorkItemId}
+              <ArrowUpRightIcon aria-hidden />
+            </Button>
+          ) : (
+            <span>#{card.meegleWorkItemId}</span>
+          )}
+        </div>
+      )}
+      {summary && (
+        <p className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">{summary}</p>
+      )}
+      {card.columnStatus === "needs_human" && card.decisionQuestions.length > 0 && (
+        <ul className="list-disc space-y-1 ps-4 text-xs wrap-anywhere text-muted-foreground">
+          {Array.from(new Set(card.decisionQuestions), (question) => (
+            <li key={question}>{question}</li>
+          ))}
+        </ul>
+      )}
+      {card.columnStatus === "out_of_scope" &&
+        card.boundaryReason &&
+        card.boundaryReason !== summary && (
+          <p className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">
+            {card.boundaryReason}
+          </p>
+        )}
+      {card.externalSyncStatus === "syncing" && (
+        <Badge variant="info">
+          <T>Syncing to Feishu</T>
+        </Badge>
+      )}
+      {card.externalSyncStatus === "sync_failed" && (
+        <div className="space-y-1">
+          <Badge variant="error">
+            <T>Feishu sync failed</T>
+          </Badge>
+          <p className="text-xs wrap-anywhere text-destructive-foreground">
+            {card.externalSyncError}
+          </p>
+        </div>
+      )}
+      {card.linkedWorkItems.length > 0 && (
+        <div className="space-y-1.5 border-t border-border pt-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Linked work items</T>
+          </p>
+          {card.linkedWorkItems.map((link) => (
+            <div key={workItemKey(link.workspacePath, link.workItemId)} className="grid">
+              <Button
+                variant="outline"
+                size="xs-multiline"
+                render={
+                  <Link
+                    to="/jtao"
+                    search={{ workspace: link.workspacePath, workItem: link.workItemId }}
+                  />
+                }
+              >
+                <Link2Icon aria-hidden />
+                <span className="min-w-0 wrap-anywhere">{link.title || link.workItemId}</span>
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {card.columnStatus !== "resolved" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
+            <MessageSquarePlusIcon aria-hidden />
+            <T>Intervene in a T3 thread</T>
+          </Button>
+          {canDrag && (
+            <Button variant="outline" size="xs" onClick={() => onResolve(card)}>
+              <T>Resolve</T>
+            </Button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function BugBoardColumn({
+  column,
+  cards,
+  focusedBugId,
+  canResolve,
+  onResolve,
+  onStartThread,
+}: {
+  readonly column: (typeof COLUMNS)[number];
+  readonly cards: readonly BugCard[];
+  readonly focusedBugId: string | undefined;
+  readonly canResolve: boolean;
+  readonly onResolve: (card: BugCard) => void;
+  readonly onStartThread: (card: BugCard) => void;
+}) {
+  const m = useMessages();
+  const headingId = useId();
+  const { setNodeRef, isOver } = useDroppable({
+    id: column.id,
+    disabled: column.id !== "resolved",
+  });
+
+  return (
+    <section
+      ref={setNodeRef}
+      aria-labelledby={headingId}
+      className={cn(
+        "flex min-h-0 flex-col rounded-xl border border-border bg-muted/25",
+        isOver && "border-primary bg-primary/5",
+      )}
+    >
+      <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+        <column.icon className={cn("size-4 shrink-0", column.tone)} aria-hidden />
+        <h2 id={headingId} className="min-w-0 flex-1 text-xs font-semibold wrap-anywhere">
+          {m(column.label)}
+        </h2>
+        <Badge size="sm" variant="secondary">
+          {cards.length}
+        </Badge>
+      </div>
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+        {cards.map((card) => (
+          <BugBoardCard
+            key={card.id}
+            card={card}
+            focused={focusedBugId === card.id}
+            canResolve={canResolve}
+            onResolve={onResolve}
+            onStartThread={onStartThread}
+          />
+        ))}
+        {cards.length === 0 && (
+          <p className="px-1 py-2 text-center text-xs text-muted-foreground">
+            <T>No bugs</T>
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function JtaoBugKanbanBoard({
+  focusedBugId,
+  canOperate,
+}: {
+  readonly focusedBugId: string | undefined;
+  readonly canOperate: boolean;
+}) {
+  const gt = useGT();
+  const { snapshot, error } = useBugOverview();
+  const startBugThread = useStartBugThread();
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
+  const cards = snapshot?.cards;
+  const draggedCard = cards?.find((card) => card.id === draggingId);
+  const resolvingCard = cards?.find((card) => card.id === resolvingId);
+  const buckets: Record<BugColumnStatus, BugCard[]> = {
+    triaging: [],
+    fixing: [],
+    needs_human: [],
+    out_of_scope: [],
+    pending_verify: [],
+    resolved: [],
+  };
+  for (const card of cards ?? []) buckets[card.columnStatus].push(card);
+
+  async function refreshBoard() {
+    try {
+      await refreshBugOverview();
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not refresh the bug board`,
+        description: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  }
+
+  function handleDrop({ active, over }: DragEndEvent) {
+    setDraggingId(null);
+    if (!canOperate || resolvingCard || over?.id !== "resolved") return;
+    const card = cards?.find((candidate) => candidate.id === active.id);
+    if (card?.columnStatus === "pending_verify" && card.externalSyncStatus !== "syncing") {
+      setResolvingId(card.id);
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <h1 className="text-sm font-semibold">
+          <T>Bug board</T>
+        </h1>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={gt`Refresh bug board`}
+            onClick={() => void refreshBoard()}
+          >
+            <RefreshCwIcon aria-hidden />
+          </Button>
+          <BugConfigDrawer
+            health={error ? undefined : snapshot?.health.lark}
+            canOperate={canOperate}
+            onSaved={() => void refreshBoard()}
+          />
+        </div>
+      </div>
+      {error && (
+        <Alert variant="warning" size="compact">
+          <AlertTitle>
+            <T>Bug board connection interrupted</T>
+          </AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {snapshot && focusedBugId && !cards?.some((card) => card.id === focusedBugId) && (
+        <Alert variant="warning" size="compact">
+          <AlertDescription>
+            <T>The linked bug could not be found.</T>
+          </AlertDescription>
+        </Alert>
+      )}
+      {snapshot ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={(args) =>
+            args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)
+          }
+          onDragStart={({ active }) => setDraggingId(String(active.id))}
+          onDragCancel={() => setDraggingId(null)}
+          onDragEnd={handleDrop}
+        >
+          <div className="min-h-0 flex-1 overflow-x-auto">
+            <div className="grid h-full grid-cols-[repeat(6,minmax(12rem,1fr))] gap-2.5">
+              {COLUMNS.map((column) => (
+                <BugBoardColumn
+                  key={column.id}
+                  column={column}
+                  cards={buckets[column.id]}
+                  focusedBugId={focusedBugId}
+                  canResolve={canOperate}
+                  onResolve={(card) => setResolvingId(card.id)}
+                  onStartThread={(card) => void startBugThread(card, snapshot.projects)}
+                />
+              ))}
+            </div>
+          </div>
+          <DragOverlay className="pointer-events-none" dropAnimation={null}>
+            {draggedCard && (
+              <div className="rounded-lg border border-primary bg-card p-3 text-sm font-medium wrap-anywhere shadow-lg">
+                {draggedCard.title}
+              </div>
+            )}
+          </DragOverlay>
+        </DndContext>
+      ) : (
+        !error && (
+          <div
+            className="grid flex-1 place-items-center"
+            role="status"
+            aria-label={gt`Loading bug board`}
+          >
+            <Spinner />
+          </div>
+        )
+      )}
+      {resolvingCard && (
+        <BugResolveDialog
+          key={resolvingCard.id}
+          card={resolvingCard}
+          canOperate={canOperate}
+          onClose={() => setResolvingId(null)}
+          onResolved={() => {
+            setResolvingId(null);
+            void refreshBoard();
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -29,7 +29,12 @@ import * as JtaoRuntime from "./JtaoRuntime.ts";
 
 export const JTAO_ROUTE_PREFIX = "/api/jtao";
 
-const ALLOWED_GET_PATHS = new Set(["/overview", "/events", "/workitems/log"]);
+const ALLOWED_GET_PATHS = new Set([
+  "/overview",
+  "/events",
+  "/workitems/log",
+  "/config/workspace-policy",
+]);
 const ALLOWED_POST_PATHS = new Set([
   "/workitems/start",
   "/workitems/stop",
@@ -38,6 +43,7 @@ const ALLOWED_POST_PATHS = new Set([
   "/workitems/push",
   "/workitems/archive",
   "/workspaces/scan",
+  "/config/workspace-policy",
 ]);
 
 const DROPPED_RESPONSE_HEADERS = new Set([
@@ -51,7 +57,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   "access-control-allow-headers",
 ]);
 
-const authenticateRequest = Effect.fnUntraced(function* (
+export const authenticateRequest = Effect.fnUntraced(function* (
   scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -73,7 +79,7 @@ const authenticateRequest = Effect.fnUntraced(function* (
   return session;
 });
 
-function jsonResponse(payload: unknown, status = 200) {
+export function jsonResponse(payload: unknown, status = 200) {
   return HttpServerResponse.text(JSON.stringify(payload), {
     status,
     contentType: "application/json; charset=utf-8",
@@ -151,14 +157,11 @@ const proxyToBackend = Effect.fn("jtao.proxy")(function* (input: {
   responseHeaders["x-content-type-options"] = "nosniff";
   responseHeaders["content-security-policy"] = "default-src 'none'; sandbox";
 
-  return HttpServerResponse.stream(
-    response.stream.pipe(Stream.interruptWhen(input.invalidated)),
-    {
-      status: response.status,
-      headers: responseHeaders,
-      ...(responseHeaders["content-type"] ? { contentType: responseHeaders["content-type"] } : {}),
-    },
-  );
+  return HttpServerResponse.stream(response.stream.pipe(Stream.interruptWhen(input.invalidated)), {
+    status: response.status,
+    headers: responseHeaders,
+    ...(responseHeaders["content-type"] ? { contentType: responseHeaders["content-type"] } : {}),
+  });
 });
 
 const encodeScanRequest = Schema.encodeSync(
@@ -210,69 +213,41 @@ const syncFromT3Projects = Effect.fn("jtao.syncFromT3Projects")(function* (backe
 const makeHandler = Effect.fn("jtao.httpHandler")(function* (
   runtime: JtaoRuntime.JtaoRuntimeService,
 ) {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const url = requestUrl(request);
-    if (Option.isNone(url)) {
-      return jsonResponse({ error: "Bad Request" }, 400);
-    }
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const url = requestUrl(request);
+  if (Option.isNone(url)) {
+    return jsonResponse({ error: "Bad Request" }, 400);
+  }
 
-    const suffix = resolveJtaoUpstreamPath(url.value.pathname);
-    if (suffix === null) {
-      return jsonResponse({ error: "Not Found" }, 404);
-    }
+  const suffix = resolveJtaoUpstreamPath(url.value.pathname);
+  if (suffix === null) {
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
 
-    if (suffix === "/status") {
-      if (request.method !== "GET") {
-        return jsonResponse({ error: "Method Not Allowed" }, 405);
-      }
-      yield* authenticateRequest(AuthOrchestrationReadScope);
-      const start = url.value.searchParams.get("start") === "1";
-      const status = yield* runtime.getStatus({ start });
-      return jsonResponse(status, 200);
-    }
-
-    if (suffix === "/restart") {
-      if (request.method !== "POST") {
-        return jsonResponse({ error: "Method Not Allowed" }, 405);
-      }
-      yield* authenticateRequest(AuthOrchestrationOperateScope);
-      const result = yield* runtime.restart;
-      return jsonResponse(result.status, result.ok ? 200 : 503);
-    }
-
-    if (suffix === "/workspaces/sync-from-t3") {
-      if (request.method !== "POST") {
-        return jsonResponse({ error: "Method Not Allowed" }, 405);
-      }
-      yield* authenticateRequest(AuthOrchestrationOperateScope);
-      const ensured = yield* runtime.ensureBackend;
-      if (!ensured.ok) {
-        return jsonResponse(
-          { error: ensured.status.error ?? "jtao service unavailable", status: ensured.status },
-          503,
-        );
-      }
-      return yield* syncFromT3Projects(ensured.backendUrl);
-    }
-
-    const isGetAllowed = ALLOWED_GET_PATHS.has(suffix);
-    const isPostAllowed = ALLOWED_POST_PATHS.has(suffix);
-    if (!isGetAllowed && !isPostAllowed) {
-      return jsonResponse({ error: "Not Found" }, 404);
-    }
-
-    if (request.method === "GET") {
-      if (!isGetAllowed) return jsonResponse({ error: "Method Not Allowed" }, 405);
-    } else if (request.method === "POST") {
-      if (!isPostAllowed) return jsonResponse({ error: "Method Not Allowed" }, 405);
-    } else {
+  if (suffix === "/status") {
+    if (request.method !== "GET") {
       return jsonResponse({ error: "Method Not Allowed" }, 405);
     }
+    yield* authenticateRequest(AuthOrchestrationReadScope);
+    const start = url.value.searchParams.get("start") === "1";
+    const status = yield* runtime.getStatus({ start });
+    return jsonResponse(status, 200);
+  }
 
-    const session = yield* authenticateRequest(
-      request.method === "POST" ? AuthOrchestrationOperateScope : AuthOrchestrationReadScope,
-    );
+  if (suffix === "/restart") {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405);
+    }
+    yield* authenticateRequest(AuthOrchestrationOperateScope);
+    const result = yield* runtime.restart;
+    return jsonResponse(result.status, result.ok ? 200 : 503);
+  }
 
+  if (suffix === "/workspaces/sync-from-t3") {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405);
+    }
+    yield* authenticateRequest(AuthOrchestrationOperateScope);
     const ensured = yield* runtime.ensureBackend;
     if (!ensured.ok) {
       return jsonResponse(
@@ -280,16 +255,44 @@ const makeHandler = Effect.fn("jtao.httpHandler")(function* (
         503,
       );
     }
+    return yield* syncFromT3Projects(ensured.backendUrl);
+  }
 
-    const sessions = yield* SessionStore.SessionStore;
-    const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(Effect.ignore);
-    const upstreamUrl = `${ensured.backendUrl}/api${suffix}${url.value.search}`;
-    return yield* proxyToBackend({
-      request,
-      upstreamUrl,
-      invalidated,
-    });
+  const isGetAllowed = ALLOWED_GET_PATHS.has(suffix);
+  const isPostAllowed = ALLOWED_POST_PATHS.has(suffix);
+  if (!isGetAllowed && !isPostAllowed) {
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+
+  if (request.method === "GET") {
+    if (!isGetAllowed) return jsonResponse({ error: "Method Not Allowed" }, 405);
+  } else if (request.method === "POST") {
+    if (!isPostAllowed) return jsonResponse({ error: "Method Not Allowed" }, 405);
+  } else {
+    return jsonResponse({ error: "Method Not Allowed" }, 405);
+  }
+
+  const session = yield* authenticateRequest(
+    request.method === "POST" ? AuthOrchestrationOperateScope : AuthOrchestrationReadScope,
+  );
+
+  const ensured = yield* runtime.ensureBackend;
+  if (!ensured.ok) {
+    return jsonResponse(
+      { error: ensured.status.error ?? "jtao service unavailable", status: ensured.status },
+      503,
+    );
+  }
+
+  const sessions = yield* SessionStore.SessionStore;
+  const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(Effect.ignore);
+  const upstreamUrl = `${ensured.backendUrl}/api${suffix}${url.value.search}`;
+  return yield* proxyToBackend({
+    request,
+    upstreamUrl,
+    invalidated,
   });
+});
 
 export const routeLayer = Layer.unwrap(
   Effect.map(JtaoRuntime.JtaoRuntime, (runtime) =>
