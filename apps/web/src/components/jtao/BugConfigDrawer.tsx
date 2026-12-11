@@ -1,6 +1,13 @@
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, PlusIcon, Settings2Icon, Trash2Icon } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  QrCodeIcon,
+  Settings2Icon,
+  Trash2Icon,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { randomUUID } from "../../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -13,8 +20,15 @@ import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "..
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
-import { fetchBugConfig, updateBugConfig } from "./bugApi";
+import { isJtaoApiError } from "./api";
+import {
+  fetchBotRegistrationStatus,
+  fetchBugConfig,
+  startBotRegistration,
+  updateBugConfig,
+} from "./bugApi";
 import type {
+  BotRegistrationStatus,
   BugBridgeConfig,
   BugBridgeHealth,
   BugDeliveryMode,
@@ -52,7 +66,16 @@ const PROJECT_LISTS = [
 type ConfigLoad =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly error: string }
-  | { readonly status: "ready"; readonly config: BugBridgeConfig };
+  | { readonly status: "ready"; readonly config: BugBridgeConfig; readonly refreshError?: string };
+
+type RegistrationState = BotRegistrationStatus | { readonly status: "requesting" };
+
+type RegistrationAttempt = {
+  readonly controller: AbortController;
+  pollTimer?: number;
+};
+
+const REGISTRATION_POLL_MS = 2_000;
 
 function cleanLines(lines: readonly string[]) {
   return lines.map((line) => line.trim()).filter(Boolean);
@@ -96,14 +119,68 @@ function BotStatus({
     error: "bg-destructive",
     waiting: "bg-warning",
   };
+  const appId = health?.hasCredentials ? health.appId : undefined;
   return (
     <div className="space-y-1" role="status">
       <div className="flex items-center gap-2 text-sm">
         <span aria-hidden className={`size-2 rounded-full ${colors[status]}`} />
         {labels[status]}
       </div>
+      {appId && (
+        <p className="text-xs text-muted-foreground">
+          <T>Feishu App ID</T> <code className="wrap-anywhere">{appId}</code>
+        </p>
+      )}
       {status === "error" && <p className="text-xs text-muted-foreground">{health?.error}</p>}
     </div>
+  );
+}
+
+function BotRegistrationPanel({
+  registration,
+  saving,
+  onStart,
+}: {
+  readonly registration: RegistrationState;
+  readonly saving: boolean;
+  readonly onStart: () => void;
+}) {
+  const headingId = useId();
+  const preparing = registration.status === "requesting" || registration.status === "starting";
+  const pending = registration.status === "pending";
+
+  return (
+    <section aria-labelledby={headingId} className="grid gap-2 rounded-lg border border-border p-3">
+      <h3 id={headingId} className="text-sm font-semibold">
+        <T>Create a dedicated Feishu bug bot with a QR code</T>
+      </h3>
+      <div className="flex flex-wrap items-center gap-2">
+        {pending ? (
+          <Button
+            size="sm-multiline"
+            render={<a href={registration.qrUrl} target="_blank" rel="noreferrer" />}
+          >
+            <T>Open Feishu authorization</T>
+            <ArrowUpRightIcon aria-hidden />
+          </Button>
+        ) : (
+          <Button type="button" size="sm" onClick={onStart} disabled={saving || preparing}>
+            <QrCodeIcon aria-hidden />
+            <T>Create bot</T>
+          </Button>
+        )}
+        <span role="status" className="text-sm text-muted-foreground">
+          {preparing && <T>Preparing Feishu authorization…</T>}
+          {pending && <T>Waiting for Feishu authorization…</T>}
+          {registration.status === "completed" && <T>Feishu bot created</T>}
+        </span>
+      </div>
+      {registration.status === "failed" && (
+        <Alert variant="error" size="compact">
+          <AlertDescription>{registration.error}</AlertDescription>
+        </Alert>
+      )}
+    </section>
   );
 }
 
@@ -244,6 +321,7 @@ function BugConfigForm({
   saving,
   error,
   onSave,
+  children,
 }: {
   readonly config: BugBridgeConfig;
   readonly health: BugBridgeHealth["lark"] | undefined;
@@ -251,18 +329,24 @@ function BugConfigForm({
   readonly saving: boolean;
   readonly error: string | null;
   readonly onSave: (patch: Partial<BugBridgeConfig>) => void;
+  readonly children: ReactNode;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState(config);
+  const [draft, setDraft] = useState<Partial<Pick<BugBridgeConfig, "allowedChatIds" | "projects">>>(
+    {},
+  );
+  const allowedChatIds = draft.allowedChatIds ?? config.allowedChatIds;
+  const projects = draft.projects ?? config.projects;
+  const hasEdits = draft.allowedChatIds !== undefined || draft.projects !== undefined;
   const disabled = !canOperate || saving;
 
   function save() {
-    if (disabled || draft === config) return;
+    if (disabled || !hasEdits) return;
     onSave({
-      ...(draft.allowedChatIds !== config.allowedChatIds
+      ...(draft.allowedChatIds !== undefined
         ? { allowedChatIds: cleanLines(draft.allowedChatIds) }
         : {}),
-      ...(draft.projects !== config.projects
+      ...(draft.projects !== undefined
         ? {
             projects: draft.projects.map((project) => ({
               ...project,
@@ -295,13 +379,14 @@ function BugConfigForm({
         <div className="rounded-lg border border-border p-3">
           <BotStatus enabled={config.botEnabled} health={health} />
         </div>
+        {children}
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-chats`}>
             <T>Allowed Feishu chats</T>
           </Label>
           <Textarea
             id={`${id}-chats`}
-            value={draft.allowedChatIds.join("\n")}
+            value={allowedChatIds.join("\n")}
             onChange={(event) =>
               setDraft({ ...draft, allowedChatIds: event.target.value.split("\n") })
             }
@@ -323,23 +408,23 @@ function BugConfigForm({
                 variant="outline"
                 size="xs"
                 disabled={saving}
-                onClick={() => setDraft({ ...draft, projects: [...draft.projects, newMapping()] })}
+                onClick={() => setDraft({ ...draft, projects: [...projects, newMapping()] })}
               >
                 <PlusIcon aria-hidden />
                 <T>Add mapping</T>
               </Button>
             )}
           </div>
-          {draft.projects.map((project) => (
+          {projects.map((project) => (
             <ProjectMapping
               key={project.id}
               project={project}
-              initiallyOpen={!project.name || draft.projects.length === 1}
+              initiallyOpen={!project.name || projects.length === 1}
               disabled={disabled}
               onChange={(updated) =>
                 setDraft({
                   ...draft,
-                  projects: draft.projects.map((current) =>
+                  projects: projects.map((current) =>
                     current.id === updated.id ? updated : current,
                   ),
                 })
@@ -347,12 +432,12 @@ function BugConfigForm({
               onRemove={() =>
                 setDraft({
                   ...draft,
-                  projects: draft.projects.filter((current) => current.id !== project.id),
+                  projects: projects.filter((current) => current.id !== project.id),
                 })
               }
             />
           ))}
-          {draft.projects.length === 0 && (
+          {projects.length === 0 && (
             <p className="text-sm text-muted-foreground">
               <T>No project mappings</T>
             </p>
@@ -367,7 +452,7 @@ function BugConfigForm({
             </Alert>
           )}
           <div className="flex justify-end">
-            <Button type="submit" disabled={disabled || draft === config}>
+            <Button type="submit" disabled={disabled || !hasEdits}>
               {saving && <Spinner />}
               <T>Save settings</T>
             </Button>
@@ -392,16 +477,89 @@ export function BugConfigDrawer({
   const [load, setLoad] = useState<ConfigLoad>({ status: "loading" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [registration, setRegistration] = useState<RegistrationState>({ status: "idle" });
+  const activeRegistration = useRef<RegistrationAttempt | null>(null);
+  const configRequestId = useRef(0);
 
-  async function loadConfig() {
-    const loading: ConfigLoad = { status: "loading" };
-    setLoad(loading);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel browser registration requests when leaving the bug board
+  useEffect(
+    () => () => {
+      const attempt = activeRegistration.current;
+      if (attempt) {
+        window.clearTimeout(attempt.pollTimer);
+        attempt.controller.abort();
+      }
+    },
+    [],
+  );
+
+  async function loadConfig({ background = false } = {}) {
+    const requestId = ++configRequestId.current;
+    if (!background) setLoad({ status: "loading" });
     try {
       const config = await fetchBugConfig();
-      setLoad((current) => (current === loading ? { status: "ready", config } : current));
+      if (requestId === configRequestId.current) setLoad({ status: "ready", config });
     } catch (cause) {
+      if (requestId !== configRequestId.current) return;
       const error = cause instanceof Error ? cause.message : String(cause);
-      setLoad((current) => (current === loading ? { status: "error", error } : current));
+      setLoad((current) =>
+        current.status === "ready"
+          ? { ...current, refreshError: error }
+          : { status: "error", error },
+      );
+    }
+  }
+
+  async function beginRegistration() {
+    if (!canOperate || saving || activeRegistration.current) return;
+    const attempt: RegistrationAttempt = { controller: new AbortController() };
+    const { signal } = attempt.controller;
+    activeRegistration.current = attempt;
+    setRegistration({ status: "requesting" });
+
+    function receiveStatus(status: BotRegistrationStatus) {
+      if (signal.aborted) return;
+      if (status.status === "idle") {
+        throw new Error(gt`The Feishu registration session ended. Start again.`);
+      }
+      if (status.status === "pending" && new URL(status.qrUrl).protocol !== "https:") {
+        throw new Error(gt`Invalid Feishu authorization URL`);
+      }
+      setRegistration(status);
+      if (status.status === "starting" || status.status === "pending") {
+        attempt.pollTimer = window.setTimeout(() => void poll(), REGISTRATION_POLL_MS);
+        return;
+      }
+      activeRegistration.current = null;
+      if (status.status === "completed") {
+        void loadConfig({ background: true });
+        onSaved();
+      }
+    }
+
+    function fail(cause: unknown) {
+      receiveStatus({
+        status: "failed",
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+
+    async function poll() {
+      try {
+        receiveStatus(await fetchBotRegistrationStatus(signal));
+      } catch (cause) {
+        fail(cause);
+      }
+    }
+
+    try {
+      receiveStatus(await startBotRegistration(signal));
+    } catch (cause) {
+      if (!signal.aborted && isJtaoApiError(cause) && cause.status === 409) {
+        await poll();
+      } else {
+        fail(cause);
+      }
     }
   }
 
@@ -469,9 +627,17 @@ export function BugConfigDrawer({
               health={health}
               canOperate={canOperate}
               saving={saving}
-              error={saveError}
+              error={saveError ?? load.refreshError ?? null}
               onSave={(patch) => void saveConfig(patch)}
-            />
+            >
+              {canOperate && (
+                <BotRegistrationPanel
+                  registration={registration}
+                  saving={saving}
+                  onStart={() => void beginRegistration()}
+                />
+              )}
+            </BugConfigForm>
           )}
         </SheetPopup>
       </Sheet>

@@ -3,13 +3,19 @@ import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render, stubGlobal } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { JtaoBugKanbanBoard } from "./JtaoBugKanbanBoard";
-import type { BugCard, BugOverviewSnapshot } from "./bugTypes";
+import type {
+  BotRegistrationStatus,
+  BugBridgeConfig,
+  BugBridgeHealth,
+  BugCard,
+  BugOverviewSnapshot,
+} from "./bugTypes";
 import { parseJtaoRouteSearch } from "./routeState";
 
 vi.mock("../Sidebar", () => ({ default: () => null }));
@@ -52,7 +58,16 @@ const BUG: BugCard = {
   updatedAt: "2026-12-10T12:00:00Z",
 };
 
-function bugSnapshot(cards: readonly BugCard[]): BugOverviewSnapshot {
+const LARK_HEALTH: BugBridgeHealth["lark"] = {
+  mode: "lark_cli",
+  connected: true,
+  ready: true,
+  error: "",
+  appId: "",
+  hasCredentials: false,
+};
+
+function bugSnapshot(cards: readonly BugCard[], lark = LARK_HEALTH): BugOverviewSnapshot {
   return {
     generatedAt: BUG.updatedAt,
     cards,
@@ -69,11 +84,25 @@ function bugSnapshot(cards: readonly BugCard[]): BugOverviewSnapshot {
     health: {
       ok: true,
       version: "test",
-      lark: { mode: "lark_cli", connected: true, ready: true, error: "" },
+      lark,
       meegle: { authenticated: true, lastSyncAt: "", error: "" },
       jtao: { available: true, binaryPath: "" },
     },
   };
+}
+
+function bugEvents(request: Request, snapshot: BugOverviewSnapshot) {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`),
+        );
+        request.signal.addEventListener("abort", () => controller.close(), { once: true });
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
 }
 
 function stubBugRequests(
@@ -85,19 +114,7 @@ function stubBugRequests(
     const request = new Request(input, init);
     switch (new URL(request.url).pathname) {
       case "/api/jtao-bridge/bugs/events":
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(
-                new TextEncoder().encode(
-                  `event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`,
-                ),
-              );
-              request.signal.addEventListener("abort", () => controller.close(), { once: true });
-            },
-          }),
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
+        return bugEvents(request, snapshot());
       case "/api/jtao-bridge/bugs/overview":
         return Response.json(snapshot());
       case "/api/jtao-bridge/bugs/resolve":
@@ -236,4 +253,108 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugRow).not.toHaveAttribute("aria-current");
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
   await expect.element(screen.locator.getByRole("region")).toHaveLength(6);
+});
+
+it("polls Feishu registration through completion and refreshes settings without losing the draft", async () => {
+  await page.viewport(960, 800);
+  const qrUrl = "https://accounts.feishu.cn/authorize?code=test";
+  const appId = "cli_bug_bot";
+  let registration: BotRegistrationStatus = { status: "starting" };
+  const config: BugBridgeConfig = {
+    ownerOpenId: "",
+    allowedChatIds: [],
+    channelMode: "lark_cli",
+    botEnabled: false,
+    autoDispatchFix: false,
+    projects: [],
+  };
+  const fetchConfig = vi.fn(() =>
+    Response.json(
+      registration.status === "completed"
+        ? {
+            ...config,
+            botEnabled: true,
+            channelMode: "sdk_ws",
+            ownerOpenId: registration.ownerOpenId,
+          }
+        : config,
+    ),
+  );
+  const fetchOverview = vi.fn(() =>
+    Response.json(
+      bugSnapshot([BUG], { ...LARK_HEALTH, mode: "sdk_ws", appId, hasCredentials: true }),
+    ),
+  );
+  const start = vi.fn(() => Response.json(registration, { status: 202 }));
+  const poll = vi.fn(() => Response.json(registration));
+  const nativeFetch = globalThis.fetch;
+  using _fetch = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    switch (new URL(request.url).pathname) {
+      case "/api/jtao-bridge/bugs/events":
+        return bugEvents(request, bugSnapshot([BUG]));
+      case "/api/jtao-bridge/bugs/overview":
+        return fetchOverview();
+      case "/api/jtao-bridge/bugs/config":
+        return fetchConfig();
+      case "/api/jtao-bridge/bot/register/start":
+        expect(request.method).toBe("POST");
+        return start();
+      case "/api/jtao-bridge/bot/register/status":
+        expect(request.method).toBe("GET");
+        return poll();
+      default:
+        return nativeFetch(input, init);
+    }
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Bug settings" }).click();
+  const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
+  const panel = drawer.getByRole("region", {
+    name: "Create a dedicated Feishu bug bot with a QR code",
+  });
+  const chats = drawer.getByRole("textbox", { name: "Allowed Feishu chats" });
+  await expect.element(drawer.getByText("Bot disabled")).toBeVisible();
+  await chats.fill("oc_unsaved");
+
+  using _timers = fakeTimers();
+  const create = panel.getByRole("button", { name: "Create bot" });
+  await act(() => (create.element() as HTMLButtonElement).click());
+  await expect.element(create).toBeDisabled();
+  await expect.element(panel.getByText("Preparing Feishu authorization…")).toBeVisible();
+  expect(start).toHaveBeenCalledTimes(1);
+
+  registration = { status: "pending", qrUrl, expiresIn: 600 };
+  await act(() => vi.advanceTimersByTimeAsync(1_999));
+  expect(poll).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  const authorizationLink = panel.getByRole("link", { name: "Open Feishu authorization" });
+  await expect.element(authorizationLink).toHaveAttribute("href", qrUrl);
+  await expect.element(panel.getByText("Waiting for Feishu authorization…")).toBeVisible();
+
+  registration = { status: "completed", appId, ownerOpenId: "ou_owner", tenantBrand: "feishu" };
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  await expect.element(panel.getByText("Feishu bot created")).toBeVisible();
+  await expect.element(drawer.getByText("Bot ready")).toBeVisible();
+  await expect.element(drawer.getByText(appId)).toBeVisible();
+  await expect.element(chats).toHaveValue("oc_unsaved");
+  await expect.element(authorizationLink).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(poll).toHaveBeenCalledTimes(2);
+
+  registration = { status: "pending", qrUrl, expiresIn: 600 };
+  await act(() => (create.element() as HTMLButtonElement).click());
+  await expect.element(authorizationLink).toBeVisible();
+  const error = "Bot registration was denied";
+  registration = { status: "failed", error };
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  await expect.element(panel.getByRole("alert")).toHaveTextContent(error);
+  await expect.element(create).toBeEnabled();
+  await expect.element(authorizationLink).not.toBeInTheDocument();
+
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(poll).toHaveBeenCalledTimes(3);
+  expect(fetchConfig).toHaveBeenCalledTimes(2);
+  expect(fetchOverview).toHaveBeenCalledTimes(1);
 });

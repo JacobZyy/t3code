@@ -18,7 +18,13 @@ import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
 import { authenticateRequest, jsonResponse } from "./JtaoHttp.ts";
 
 const ROUTE_PREFIX = "/api/jtao-bridge";
-const ALLOWED_GET_PATHS = new Set(["/health", "/bugs/overview", "/bugs/events", "/bugs/config"]);
+const ALLOWED_GET_PATHS = new Set([
+  "/health",
+  "/bugs/overview",
+  "/bugs/events",
+  "/bugs/config",
+  "/bot/register/status",
+]);
 const ALLOWED_POST_PATHS = new Set([
   "/bugs/sync",
   "/bugs/triage",
@@ -27,6 +33,7 @@ const ALLOWED_POST_PATHS = new Set([
   "/bugs/resolve",
   "/bugs/config",
   "/bot/toggle",
+  "/bot/register/start",
 ]);
 
 const handler = Effect.fn("JtaoBridgeHttp.handle")(

@@ -1,5 +1,11 @@
 import { fetchJtaoEndpoint, JtaoApiError, readJtaoEventStream } from "./api";
-import type { BugBridgeConfig, BugCard, BugOverviewSnapshot, BugResolveRequest } from "./bugTypes";
+import type {
+  BotRegistrationStatus,
+  BugBridgeConfig,
+  BugCard,
+  BugOverviewSnapshot,
+  BugResolveRequest,
+} from "./bugTypes";
 
 const API_PREFIX = "/api/jtao-bridge";
 
@@ -19,11 +25,12 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-function postJson<T>(path: string, body: object): Promise<T> {
+function postJson<T>(path: string, body: object, signal?: AbortSignal): Promise<T> {
   return requestJson<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: signal ?? null,
   });
 }
 
@@ -37,6 +44,14 @@ export function fetchBugConfig(): Promise<BugBridgeConfig> {
 
 export function updateBugConfig(patch: Partial<BugBridgeConfig>): Promise<BugBridgeConfig> {
   return postJson("/bugs/config", patch);
+}
+
+export function startBotRegistration(signal?: AbortSignal): Promise<BotRegistrationStatus> {
+  return postJson("/bot/register/start", {}, signal);
+}
+
+export function fetchBotRegistrationStatus(signal?: AbortSignal): Promise<BotRegistrationStatus> {
+  return requestJson("/bot/register/status", { signal: signal ?? null });
 }
 
 export function resolveBug(request: BugResolveRequest): Promise<BugCard> {

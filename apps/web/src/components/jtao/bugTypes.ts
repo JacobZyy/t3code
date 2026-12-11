@@ -57,6 +57,8 @@ export interface BugBridgeHealth {
     readonly connected: boolean;
     readonly ready: boolean;
     readonly error: string;
+    readonly appId: string;
+    readonly hasCredentials: boolean;
   };
   readonly meegle: {
     readonly authenticated: boolean;
@@ -68,6 +70,17 @@ export interface BugBridgeHealth {
     readonly binaryPath: string;
   };
 }
+
+export type BotRegistrationStatus =
+  | { readonly status: "idle" | "starting" }
+  | { readonly status: "pending"; readonly qrUrl: string; readonly expiresIn?: number }
+  | {
+      readonly status: "completed";
+      readonly appId: string;
+      readonly ownerOpenId: string;
+      readonly tenantBrand: string;
+    }
+  | { readonly status: "failed"; readonly error: string };
 
 export interface BugWorkItemLink {
   readonly workspacePath: string;

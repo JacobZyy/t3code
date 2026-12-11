@@ -214,6 +214,62 @@ describe("JtaoBridgeHttp", () => {
     }
   });
 
+  it.each([
+    {
+      path: "/bot/register/status",
+      method: "GET",
+      allowed: "read",
+      denied: "operate",
+      responseStatus: 200,
+    },
+    {
+      path: "/bot/register/start",
+      method: "POST",
+      allowed: "operate",
+      denied: "read",
+      responseStatus: 202,
+    },
+  ])(
+    "authorizes and proxies $method $path",
+    async ({ path, method, allowed, denied, responseStatus }) => {
+      const payload = { status: "pending", qrUrl: "https://accounts.feishu.cn/authorize" };
+      const upstream = vi.fn<typeof globalThis.fetch>(async () =>
+        Response.json(payload, { status: responseStatus }),
+      );
+      const { handler, dispose } = bridgeRouter(upstream);
+      const url = `https://t3.test/api/jtao-bridge${path}`;
+      try {
+        expect((await handler(new Request(url, { method }))).status).toBe(401);
+        expect(
+          (
+            await handler(
+              new Request(url, { method, headers: { authorization: `Bearer ${denied}` } }),
+            )
+          ).status,
+        ).toBe(403);
+        expect(
+          (await handler(new Request(url, { method: method === "GET" ? "POST" : "GET" }))).status,
+        ).toBe(405);
+        expect(upstream).not.toHaveBeenCalled();
+
+        const response = await handler(
+          new Request(url, {
+            method,
+            headers: { authorization: `Bearer ${allowed}` },
+            ...(method === "POST" ? { body: "{}" } : {}),
+          }),
+        );
+        expect(response.status).toBe(responseStatus);
+        expect(await response.json()).toEqual(payload);
+        expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+          [`${origin}/api${path}`, method],
+        ]);
+      } finally {
+        await dispose();
+      }
+    },
+  );
+
   it("closes an event stream and releases the upstream request on session invalidation", async () => {
     const invalidation = Promise.withResolvers<void>();
     const event = new TextEncoder().encode("event: snapshot\ndata: {}\n\n");
