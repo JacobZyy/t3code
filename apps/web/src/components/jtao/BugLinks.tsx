@@ -1,16 +1,15 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, Link2Icon, MessageSquareIcon, PlusIcon } from "lucide-react";
+import { ArrowUpRightIcon, Link2Icon, PlusIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useQuietThreadShell, useVisibleThreadShells } from "../../state/entities";
-import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
-import { toastManager } from "../ui/toast";
+import { ThreadLinkButton, useDraftTitle } from "./ThreadLinkButton";
 import { linkBugThread, linkBugWorkItem, unlinkBugThread, unlinkBugWorkItem } from "./bugApi";
 import type { BugCard, BugThreadLink } from "./bugTypes";
 import { workItemKey } from "./format";
@@ -71,21 +70,12 @@ function BugLinkRow({
   );
 }
 
-function useDraftTitle(draftId: DraftId | null) {
-  return useComposerDraftStore((state) =>
-    draftId
-      ? state.getComposerDraft(draftId)?.prompt.trim().split("\n", 1)[0]?.slice(0, 100)
-      : null,
-  );
-}
-
 function threadLinkKey(link: BugThreadLink) {
   return scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId));
 }
 
 function LinkedThread({ link, canManage }: { link: BugThreadLink; canManage: boolean }) {
   const gt = useGT();
-  const router = useRouter();
   const { bugId, environmentId, threadId } = link;
   const ref = scopeThreadRef(environmentId, threadId);
   const shell = useQuietThreadShell(ref);
@@ -99,28 +89,12 @@ function LinkedThread({ link, canManage }: { link: BugThreadLink; canManage: boo
   const title =
     (live ? shell.title.trim() : draftTitle) || link.title.trim() || threadId.slice(0, 8);
 
-  function openThread() {
-    if (live) {
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(ref),
-      });
-    } else if (draftId) {
-      void router.navigate({ to: "/draft/$draftId", params: buildDraftThreadRouteParams(draftId) });
-    } else {
-      toastManager.add({ type: "warning", title: gt`Thread not found or archived` });
-    }
-  }
-
   return (
     <BugLinkRow
       unlinkLabel={gt`Unlink thread ${{ title }}`}
       onUnlink={canManage ? () => unlinkBugThread({ bugId, environmentId, threadId }) : null}
     >
-      <Button variant="outline" size="xs-multiline" onClick={openThread} title={title}>
-        <MessageSquareIcon aria-hidden />
-        <span className="line-clamp-2 min-w-0 flex-1 text-start wrap-anywhere">{title}</span>
-      </Button>
+      <ThreadLinkButton title={title} threadRef={live ? ref : null} draftId={draftId} />
     </BugLinkRow>
   );
 }

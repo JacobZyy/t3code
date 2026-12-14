@@ -14,6 +14,7 @@ import { DetailHeader } from "./workItemDetail/DetailHeader";
 import { DetailSummary, GitDeliveryBar } from "./workItemDetail/DetailOverview";
 import { LiveLogTab } from "./workItemDetail/LiveLogTab";
 import { MetadataTab } from "./workItemDetail/MetadataTab";
+import { OriginThreadLink } from "./workItemDetail/OriginThreadLink";
 import { StepsTab, StepsViewToggle, type StepsViewMode } from "./workItemDetail/StepsTab";
 
 type DetailTab = "steps" | "log" | "meta";
@@ -104,6 +105,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
       <DialogPanel className="wrap-anywhere">
         <section className="space-y-2.5" aria-label={gt`Work item overview`}>
           <DetailSummary item={item} />
+          <OriginThreadLink item={item} showLabel />
           <JtaoWorkItemBugLinks workspacePath={item.workspacePath} workItemId={item.id} />
           <AttentionBanner
             item={item}

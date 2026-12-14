@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 import { findDownstreamDependents, formatAbsoluteTime, workItemKey } from "../format";
 import type { WorkItemDepProgress, WorkItemProgress } from "../types";
 import { DetailCopyButton, type DetailCopy } from "./DetailCopyButton";
+import { OriginThreadLink } from "./OriginThreadLink";
 
 interface DependencyProps {
   readonly item: WorkItemProgress;
@@ -137,6 +138,7 @@ interface MetaFieldProps {
   readonly mono?: boolean;
   readonly copyKey?: string;
   readonly badge?: ReactNode;
+  readonly link?: ReactNode;
 }
 
 function MetaField({ field, copy }: { readonly field: MetaFieldProps; readonly copy: DetailCopy }) {
@@ -148,6 +150,7 @@ function MetaField({ field, copy }: { readonly field: MetaFieldProps; readonly c
           <span>{field.label}</span>
           {field.badge}
         </div>
+        {field.link}
         <div
           className={cn(
             "break-all whitespace-pre-wrap text-xs text-foreground/90",
@@ -220,7 +223,8 @@ function RunEnvironment({
     { label: gt`Log file path`, value: item.logPath, copyKey: "metaLogPath" },
     {
       label: gt`Source thread`,
-      value: item.originSessionId,
+      value: item.originSessionId?.trim(),
+      link: <OriginThreadLink item={item} />,
       copyKey: "metaOriginSession",
       badge: item.originClient && (
         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-3xs">
