@@ -36,13 +36,13 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { syncBugs } from "./bugApi";
-import { refreshBugOverview, useBugOverview } from "./bugStore";
+import { useBugOverview } from "./bugStore";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
 import { BugDetailDialog } from "./BugDetailDialog";
-import { BugIssueLink, BugWorkItemLinks } from "./BugLinks";
+import { BugIssueLink, BugLinks } from "./BugLinks";
 import { BugResolveDialog } from "./BugResolveDialog";
-import { useStartBugThread } from "./useT3JtaoBridge";
+import { refreshBugBoard, useStartBugThread } from "./useT3JtaoBridge";
 
 const COLUMNS = [
   { id: "triaging", label: msg("New / Triaging"), icon: InboxIcon, tone: "text-muted-foreground" },
@@ -90,20 +90,20 @@ function revealLinkedBug(heading: HTMLHeadingElement | null) {
 function BugBoardCard({
   card,
   focused,
-  canResolve,
+  canOperate,
   onOpenDialog,
   onStartThread,
 }: {
   readonly card: BugCard;
   readonly focused: boolean;
-  readonly canResolve: boolean;
+  readonly canOperate: boolean;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
   const gt = useGT();
   const headingId = useId();
   const retry = card.externalSyncStatus === "sync_failed";
-  const canDrag = canResolve && card.columnStatus !== "resolved" && isResolvable(card);
+  const canDrag = canOperate && card.columnStatus !== "resolved" && isResolvable(card);
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: card.id,
     disabled: !canDrag,
@@ -186,8 +186,8 @@ function BugBoardCard({
           </p>
         </div>
       )}
-      <BugWorkItemLinks card={card} />
-      {(card.columnStatus !== "resolved" || (retry && canResolve)) && (
+      <BugLinks card={card} canOperate={canOperate} />
+      {(card.columnStatus !== "resolved" || (retry && canOperate)) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {card.columnStatus !== "resolved" && (
             <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
@@ -195,7 +195,7 @@ function BugBoardCard({
               <T>Intervene in a T3 thread</T>
             </Button>
           )}
-          {canResolve && (
+          {canOperate && (
             <Button
               variant="outline"
               size="xs-multiline"
@@ -215,14 +215,14 @@ function BugBoardColumn({
   column,
   cards,
   focusedBugId,
-  canResolve,
+  canOperate,
   onOpenDialog,
   onStartThread,
 }: {
   readonly column: (typeof COLUMNS)[number];
   readonly cards: readonly BugCard[];
   readonly focusedBugId: string | undefined;
-  readonly canResolve: boolean;
+  readonly canOperate: boolean;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
@@ -257,7 +257,7 @@ function BugBoardColumn({
             key={card.id}
             card={card}
             focused={focusedBugId === card.id}
-            canResolve={canResolve}
+            canOperate={canOperate}
             onOpenDialog={onOpenDialog}
             onStartThread={onStartThread}
           />
@@ -282,7 +282,7 @@ export function JtaoBugKanbanBoard({
   const gt = useGT();
   const m = useMessages();
   const { snapshot, error } = useBugOverview();
-  const startBugThread = useStartBugThread();
+  const startBugThread = useStartBugThread(canOperate);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<BugDialog | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -306,24 +306,12 @@ export function JtaoBugKanbanBoard({
   };
   for (const card of cards ?? []) buckets[card.columnStatus].push(card);
 
-  async function refreshBoard() {
-    try {
-      await refreshBugOverview();
-    } catch (cause) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not refresh the bug board`,
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
-  }
-
   async function syncBoard() {
     if (!canOperate || syncing) return;
     setSyncing(true);
     try {
       const { summary } = await syncBugs();
-      await refreshBoard();
+      await refreshBugBoard();
       const { created, updated, unchanged, errors } = summary;
       const [firstError] = errors;
       if (firstError) {
@@ -398,14 +386,14 @@ export function JtaoBugKanbanBoard({
             variant="outline"
             size="icon-sm"
             aria-label={gt`Refresh bug board`}
-            onClick={() => void refreshBoard()}
+            onClick={() => void refreshBugBoard()}
           >
             <RefreshCwIcon aria-hidden />
           </Button>
           <BugConfigDrawer
             health={error ? undefined : snapshot?.health.lark}
             canOperate={canOperate}
-            onSaved={() => void refreshBoard()}
+            onSaved={() => void refreshBugBoard()}
           />
         </div>
       </WorkspacePageHeader>
@@ -443,7 +431,7 @@ export function JtaoBugKanbanBoard({
                     column={column}
                     cards={buckets[column.id]}
                     focusedBugId={focusedBugId}
-                    canResolve={canOperate}
+                    canOperate={canOperate}
                     onOpenDialog={setDialog}
                     onStartThread={(card) => void startBugThread(card, snapshot.projects)}
                   />
@@ -475,6 +463,7 @@ export function JtaoBugKanbanBoard({
             card={selectedCard}
             projects={snapshot.projects}
             sourceColumnLabel={m(sourceColumn.label)}
+            canOperate={canOperate}
             canResolve={canOperate && isResolvable(selectedCard)}
             onClose={() => setDialog(null)}
             onResolve={() => setDialog({ kind: "resolve", id: selectedCard.id })}
@@ -494,7 +483,7 @@ export function JtaoBugKanbanBoard({
             onClose={() => setDialog(null)}
             onResolved={() => {
               setDialog(null);
-              void refreshBoard();
+              void refreshBugBoard();
             }}
           />
         )}

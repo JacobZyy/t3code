@@ -28,7 +28,7 @@ import type {
   BugMeegleUser,
   BugProjectConfig,
 } from "./bugTypes";
-import { BugIssueLink, BugWorkItemLinks, isBugLink } from "./BugLinks";
+import { BugIssueLink, BugLinks, isBugLink } from "./BugLinks";
 import { normalizeRepoPath } from "./t3Context";
 
 const SYNC_STATUS = {
@@ -254,6 +254,7 @@ export function BugDetailDialog({
   card: selectedCard,
   projects,
   sourceColumnLabel,
+  canOperate,
   canResolve,
   onClose,
   onResolve,
@@ -262,6 +263,7 @@ export function BugDetailDialog({
   readonly card: BugCardRecord;
   readonly projects: readonly BugProjectConfig[];
   readonly sourceColumnLabel: string;
+  readonly canOperate: boolean;
   readonly canResolve: boolean;
   readonly onClose: () => void;
   readonly onResolve: () => void;
@@ -270,8 +272,9 @@ export function BugDetailDialog({
   const gt = useGT();
   const m = useMessages();
   const { loading, data, error } = useBugDialogData(selectedCard.id, fetchBugDetail);
+  // Link changes don't bump the bug timestamp. Prefer the streaming overview on ties.
   const card =
-    data?.card && Date.parse(data.card.updatedAt) >= Date.parse(selectedCard.updatedAt)
+    data?.card && Date.parse(data.card.updatedAt) > Date.parse(selectedCard.updatedAt)
       ? { ...selectedCard, ...data.card }
       : selectedCard;
   const detail = data?.detail;
@@ -293,8 +296,7 @@ export function BugDetailDialog({
     card.triageSummary ||
     card.boundaryReason ||
     card.resolutionReasonFinal ||
-    card.externalSyncError ||
-    card.linkedWorkItems.length > 0;
+    card.externalSyncError;
 
   return (
     <Dialog
@@ -425,9 +427,9 @@ export function BugDetailDialog({
                 {card.externalSyncError && (
                   <p className="text-destructive-foreground">{card.externalSyncError}</p>
                 )}
-                <BugWorkItemLinks card={card} />
               </section>
             )}
+            <BugLinks card={card} canOperate={canOperate} showPickers />
             {detail && <BugComments comments={detail.comments ?? []} />}
           </div>
         </DialogPanel>

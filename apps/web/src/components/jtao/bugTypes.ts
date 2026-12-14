@@ -1,3 +1,5 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+
 import type { DeliveryMode } from "./types";
 
 export type BugColumnStatus =
@@ -106,6 +108,16 @@ export type BotRegistrationStatus =
     }
   | { readonly status: "failed"; readonly error: string };
 
+export interface BugThreadLink {
+  readonly bugId: string;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly projectId: string;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface BugWorkItemLink {
   readonly workspacePath: string;
   readonly workItemId: string;
@@ -139,6 +151,7 @@ export interface BugCard {
   readonly externalSyncStatus: BugExternalSyncStatus;
   readonly externalSyncError: string;
   readonly workspaceRoot: string;
+  readonly linkedThreads?: readonly BugThreadLink[];
   readonly linkedWorkItems: readonly BugWorkItemLink[];
   readonly createdAt: string;
   readonly updatedAt: string;

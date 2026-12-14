@@ -257,6 +257,18 @@ describe("JtaoBridgeHttp", () => {
       denied: "read",
       responseStatus: 200,
     },
+    ...[
+      "/bugs/threads/link",
+      "/bugs/threads/unlink",
+      "/bugs/workitems/link",
+      "/bugs/workitems/unlink",
+    ].map((path) => ({
+      path,
+      method: "POST",
+      allowed: "operate",
+      denied: "read",
+      responseStatus: 200,
+    })),
   ])(
     "authorizes and proxies $method $path",
     async ({ path, method, allowed, denied, responseStatus }) => {

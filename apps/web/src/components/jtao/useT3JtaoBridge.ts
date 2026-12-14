@@ -25,6 +25,8 @@ import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getLastHomeThreadTarget, subscribeLastHomeThreadTarget } from "../sidebar/mainAppLocation";
 import { toastManager } from "../ui/toast";
+import { linkBugThread } from "./bugApi";
+import { refreshBugOverview } from "./bugStore";
 import type { BugCard, BugProjectConfig } from "./bugTypes";
 import { useJtaoOverview } from "./jtaoStore";
 import {
@@ -48,23 +50,29 @@ export interface ActiveSessionRepoContext {
 
 const EMPTY_SUBSCRIPTION_SNAPSHOT = () => null;
 
-export function useActiveSessionRepoContext(
-  workspaces: readonly WorkspaceSummary[],
-): ActiveSessionRepoContext {
+export function useActiveSessionThread() {
   const lastHomeTarget = useSyncExternalStore(
     subscribeLastHomeThreadTarget,
     getLastHomeThreadTarget,
     EMPTY_SUBSCRIPTION_SNAPSHOT,
   );
-  const projects = useProjects();
-  const serverShell = useQuietThreadShell(
-    lastHomeTarget?.kind === "server" ? lastHomeTarget.threadRef : null,
-  );
+  const draftId = lastHomeTarget?.kind === "draft" ? lastHomeTarget.draftId : null;
   const draftThread = useComposerDraftStore((state) =>
-    lastHomeTarget?.kind === "draft"
-      ? (state.draftThreadsByThreadKey[lastHomeTarget.draftId] ?? null)
-      : null,
+    draftId ? state.getDraftSession(draftId) : null,
   );
+  const serverShell = useQuietThreadShell(
+    lastHomeTarget?.kind === "server"
+      ? lastHomeTarget.threadRef
+      : (draftThread?.promotedTo ?? null),
+  );
+  return { serverShell, draftThread, draftId };
+}
+
+export function useActiveSessionRepoContext(
+  workspaces: readonly WorkspaceSummary[],
+): ActiveSessionRepoContext {
+  const projects = useProjects();
+  const { serverShell, draftThread } = useActiveSessionThread();
 
   let projectRef: ScopedProjectRef | null = null;
   let worktreePath: string | null = null;
@@ -168,7 +176,7 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
               : m(msg("Failed to rename project")),
             result,
           );
-          return false;
+          return null;
         }
       }
     }
@@ -191,7 +199,7 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
       });
       if (createResult._tag === "Failure") {
         reportProjectFailure(m(msg("Failed to add project")), createResult);
-        return false;
+        return null;
       }
       const candidateRef = scopeProjectRef(primaryEnvironmentId, projectId);
       await waitForProject(candidateRef, 3_000).catch(() => null);
@@ -204,24 +212,24 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
         title: m(msg("No matching project")),
         description: m(msg("Add the corresponding repository in T3 Code to start a thread.")),
       });
-      return false;
+      return null;
     }
 
     const projectRoot = matchedProject?.workspaceRoot ?? repoPath;
-    if (
+    const opened = await handleNewThread(
+      projectRef,
       !isStory &&
-      target.worktreePath &&
-      normalizeRepoPath(target.worktreePath) !== normalizeRepoPath(projectRoot)
-    ) {
-      return handleNewThread(projectRef, {
-        prompt,
-        envMode: "worktree",
-        worktreePath: target.worktreePath,
-        branch: target.commit?.branch ?? target.primaryBranch ?? null,
-      });
-    }
-
-    return handleNewThread(projectRef, { prompt, envMode: "local" });
+        target.worktreePath &&
+        normalizeRepoPath(target.worktreePath) !== normalizeRepoPath(projectRoot)
+        ? {
+            prompt,
+            envMode: "worktree",
+            worktreePath: target.worktreePath,
+            branch: target.commit?.branch ?? target.primaryBranch ?? null,
+          }
+        : { prompt, envMode: "local" },
+    );
+    return opened && { ...projectRef, ...opened };
   };
 }
 
@@ -239,7 +247,29 @@ export function useStartWorkItemThread() {
   };
 }
 
-export function useStartBugThread() {
+export async function refreshBugBoard() {
+  try {
+    await refreshBugOverview();
+  } catch (cause) {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not refresh the bug board")),
+      description: cause instanceof Error ? cause.message : String(cause),
+    });
+  }
+}
+
+export function updateBugLinks(request: Promise<BugCard>) {
+  return request.then(refreshBugBoard, (cause: unknown) => {
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not update bug links")),
+      description: cause instanceof Error ? cause.message : String(cause),
+    });
+  });
+}
+
+export function useStartBugThread(canOperate: boolean) {
   const openThread = useOpenJtaoThread("primary");
   const { snapshot } = useJtaoOverview();
 
@@ -275,17 +305,22 @@ export function useStartBugThread() {
       .filter(Boolean)
       .join("\n");
 
-    const target = storyPlan ?? workItem;
-    if (target) {
-      await openThread(target, prompt);
-      return;
+    let target: JtaoThreadTarget | BugStoryProjectPlan | undefined = storyPlan ?? workItem;
+    if (!target) {
+      const mapping = resolveBugProjectMapping(card, projects);
+      const workspacePath = card.workspaceRoot || link?.workspacePath || mapping?.workspaceRoot;
+      if (!workspacePath) {
+        toastManager.add({ type: "error", title: m(msg("Map this bug to a repository first")) });
+        return;
+      }
+      target = { workspacePath, projectPath: "", projectLabel: mapping?.name ?? "" };
     }
-    const mapping = resolveBugProjectMapping(card, projects);
-    const workspacePath = card.workspaceRoot || link?.workspacePath || mapping?.workspaceRoot;
-    if (!workspacePath) {
-      toastManager.add({ type: "error", title: m(msg("Map this bug to a repository first")) });
-      return;
+    const opened = await openThread(target, prompt);
+    if (opened && canOperate) {
+      const { environmentId, threadId, projectId } = opened;
+      void updateBugLinks(
+        linkBugThread({ bugId: card.id, environmentId, threadId, projectId, title: card.title }),
+      );
     }
-    await openThread({ workspacePath, projectPath: "", projectLabel: mapping?.name ?? "" }, prompt);
   };
 }

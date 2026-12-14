@@ -12,6 +12,8 @@ import type {
   BugResolveRequest,
   BugSyncRequest,
   BugSyncResult,
+  BugThreadLink,
+  BugWorkItemLink,
 } from "./bugTypes";
 
 const API_PREFIX = "/api/jtao-bridge";
@@ -108,6 +110,31 @@ export function fetchBotRegistrationStatus(signal?: AbortSignal): Promise<BotReg
 
 export function resolveBug(request: BugResolveRequest): Promise<BugCard> {
   return postJson("/bugs/resolve", request);
+}
+
+type ThreadLinkKey = Pick<BugThreadLink, "bugId" | "environmentId" | "threadId">;
+type WorkItemLinkKey = Pick<BugWorkItemLink, "workspacePath" | "workItemId"> & {
+  readonly bugId: string;
+};
+
+export function linkBugThread(
+  request: Omit<BugThreadLink, "createdAt" | "updatedAt">,
+): Promise<BugCard> {
+  return postJson("/bugs/threads/link", request);
+}
+
+export function unlinkBugThread(request: ThreadLinkKey): Promise<BugCard> {
+  return postJson("/bugs/threads/unlink", request);
+}
+
+export function linkBugWorkItem(
+  request: WorkItemLinkKey & Partial<BugWorkItemLink>,
+): Promise<BugCard> {
+  return postJson("/bugs/workitems/link", request);
+}
+
+export function unlinkBugWorkItem(request: WorkItemLinkKey): Promise<BugCard> {
+  return postJson("/bugs/workitems/unlink", request);
 }
 
 export async function streamBugOverview(callbacks: {
