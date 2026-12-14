@@ -23351,7 +23351,6 @@
   "6cbcde27a9d2cd8a": "Gib einen Wert pro Zeile ein. Pfade sind relativ zum Repository.",
   "ce8cb1bdab40edc0": "Zuordnung aktiviert",
   "73f38dfa3eeb4164": "Zugelassene Feishu-Chats",
-  "ecd51facb8e514db": "Gib eine Feishu-Chat-ID pro Zeile ein.",
   "38df59f545d3b057": "Zuordnungen von Projekten zu Repositorys",
   "ecb315e0b9b9655d": "Zuordnung hinzufügen",
   "4ae746614ac74c0b": "Keine Projektzuordnungen",
@@ -23397,5 +23396,41 @@
   "1afdb0d53cf1ea38": "Kein passendes Projekt",
   "54b6e00ddc5233b7": "Füge das zugehörige Repository in T3 Code hinzu, um einen Thread zu starten.",
   "484cd1a4e7e45010": "Thread-Entwurf mit Aufgabenkontext geöffnet",
-  "579ef8a7fe1dbcc9": "Ordne diesen Fehler zuerst einem Repository zu"
+  "579ef8a7fe1dbcc9": "Ordne diesen Fehler zuerst einem Repository zu",
+  "d014372b6d806108": "Zielbranch",
+  "be8160dc38dbff99": "Story oder Gruppe schnell verknüpfen",
+  "23b0ba366928ee31": "Story-URL",
+  "de4980689fe95a58": "Feishu-Gruppenchat-ID (optional)",
+  "b96ea438511c214e": "Verknüpfen und synchronisieren",
+  "f06ce892462dad36": "Story verknüpft, aber die Fehlersynchronisierung ist fehlgeschlagen",
+  "4fc66dcc381407d0": "Story konnte nicht verknüpft werden",
+  "3e8fb38ee007645f": "Verknüpfte Story",
+  "130165b0cbfad15e": "Verknüpfte Repositorys",
+  "9e56e5e8b3765c8c": "Lokal gefunden",
+  "2aa7ecf108c74e65": "Lokal nicht gefunden",
+  "335dfeaecc7bb3e3": [
+    "Eine Feishu-Chat-ID pro Zeile eingeben. Gruppen, die mit aktiven Zuordnungen verknüpft oder in Feishu über ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "@bot /bind"
+    },
+    " verbunden wurden, sind automatisch zugelassen."
+  ],
+  "404dcb89e6857235": "Fehlersynchronisierung mit Fehlern abgeschlossen",
+  "6bd4daac085e0227": "Fehler synchronisiert",
+  "a989c5e826634435": [
+    "Erstellt ",
+    ["created"],
+    " · Aktualisiert ",
+    ["updated"],
+    " · Unverändert ",
+    ["unchanged"]
+  ],
+  "7a21a17155ff9fa0": "Fehler konnten nicht synchronisiert werden",
+  "4ed9f06c0a7cc941": "Fehler synchronisieren",
+  "e0277f817ec65819": "Die Verbindung zum jtao-Dienst konnte nicht hergestellt werden.",
+  "109295ca5ceeef2c": "Die Aufgaben konnten nicht aktualisiert werden.",
+  "e3aa371f09039113": "Der jtao-Dienst ist nicht verfügbar.",
+  "751a53d5efbde64d": "Der jtao-Dienst konnte nicht neu gestartet werden."
 }

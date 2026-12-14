@@ -4,7 +4,12 @@ import type {
   BugBridgeConfig,
   BugCard,
   BugOverviewSnapshot,
+  BugProjectBindRequest,
+  BugProjectBindResult,
+  BugProjectUnbindRequest,
   BugResolveRequest,
+  BugSyncRequest,
+  BugSyncResult,
 } from "./bugTypes";
 
 const API_PREFIX = "/api/jtao-bridge";
@@ -44,6 +49,19 @@ export function fetchBugConfig(): Promise<BugBridgeConfig> {
 
 export function updateBugConfig(patch: Partial<BugBridgeConfig>): Promise<BugBridgeConfig> {
   return postJson("/bugs/config", patch);
+}
+
+export function syncBugs(request: BugSyncRequest = {}): Promise<BugSyncResult> {
+  return postJson("/bugs/sync", request);
+}
+
+export function bindBugProject(request: BugProjectBindRequest): Promise<BugProjectBindResult> {
+  return postJson("/bugs/projects/bind", request);
+}
+
+/** @public Bridge API for removing a story or group binding. */
+export function unbindBugProject(request: BugProjectUnbindRequest): Promise<unknown> {
+  return postJson("/bugs/projects/unbind", request);
 }
 
 export function startBotRegistration(signal?: AbortSignal): Promise<BotRegistrationStatus> {

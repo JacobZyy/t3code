@@ -23288,7 +23288,6 @@
   "6cbcde27a9d2cd8a": "Insira um valor por linha. Os caminhos são relativos ao repositório.",
   "ce8cb1bdab40edc0": "Mapeamento ativo",
   "73f38dfa3eeb4164": "Chats do Feishu permitidos",
-  "ecd51facb8e514db": "Insira um ID de chat do Feishu por linha.",
   "38df59f545d3b057": "Mapeamentos de projetos para repositórios",
   "ecb315e0b9b9655d": "Adicionar mapeamento",
   "4ae746614ac74c0b": "Nenhum mapeamento de projeto",
@@ -23334,5 +23333,41 @@
   "1afdb0d53cf1ea38": "Nenhum projeto correspondente",
   "54b6e00ddc5233b7": "Adicione o repositório correspondente no T3 Code para iniciar uma conversa.",
   "484cd1a4e7e45010": "Rascunho de conversa aberto com o contexto do item de trabalho",
-  "579ef8a7fe1dbcc9": "Associe este bug a um repositório primeiro"
+  "579ef8a7fe1dbcc9": "Associe este bug a um repositório primeiro",
+  "d014372b6d806108": "Branch de destino",
+  "be8160dc38dbff99": "Vinculação rápida de história ou grupo",
+  "23b0ba366928ee31": "URL da história",
+  "de4980689fe95a58": "ID do chat em grupo do Feishu (opcional)",
+  "b96ea438511c214e": "Vincular e sincronizar",
+  "f06ce892462dad36": "História vinculada, mas a sincronização de bugs falhou",
+  "4fc66dcc381407d0": "Não foi possível vincular a história",
+  "3e8fb38ee007645f": "História vinculada",
+  "130165b0cbfad15e": "Repositórios vinculados",
+  "9e56e5e8b3765c8c": "Encontrado localmente",
+  "2aa7ecf108c74e65": "Sem correspondência local",
+  "335dfeaecc7bb3e3": [
+    "Insira um ID de chat do Feishu por linha. Os grupos vinculados a mapeamentos ativos ou pelo comando ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "@bot /bind"
+    },
+    " no Feishu são permitidos automaticamente."
+  ],
+  "404dcb89e6857235": "A sincronização de bugs terminou com erros",
+  "6bd4daac085e0227": "Bugs sincronizados",
+  "a989c5e826634435": [
+    "Criados ",
+    ["created"],
+    " · Atualizados ",
+    ["updated"],
+    " · Sem alterações ",
+    ["unchanged"]
+  ],
+  "7a21a17155ff9fa0": "Não foi possível sincronizar os bugs",
+  "4ed9f06c0a7cc941": "Sincronizar bugs",
+  "e0277f817ec65819": "Não foi possível conectar ao serviço do jtao.",
+  "109295ca5ceeef2c": "Não foi possível atualizar os itens de trabalho.",
+  "e3aa371f09039113": "O serviço do jtao está indisponível.",
+  "751a53d5efbde64d": "Não foi possível reiniciar o serviço do jtao."
 }

@@ -8,6 +8,7 @@ import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
+import { ToastProvider } from "../ui/toast";
 import { JtaoBugKanbanBoard } from "./JtaoBugKanbanBoard";
 import type {
   BotRegistrationStatus,
@@ -15,6 +16,8 @@ import type {
   BugBridgeHealth,
   BugCard,
   BugOverviewSnapshot,
+  BugProjectConfig,
+  BugSyncResult,
 } from "./bugTypes";
 import { parseJtaoRouteSearch } from "./routeState";
 
@@ -107,18 +110,19 @@ function bugEvents(request: Request, snapshot: BugOverviewSnapshot) {
 
 function stubBugRequests(
   snapshot: () => BugOverviewSnapshot,
-  onResolve?: (request: Request) => Promise<Response>,
+  handlers: Partial<Record<string, (request: Request) => Response | Promise<Response>>> = {},
 ) {
   const nativeFetch = globalThis.fetch;
   return stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    switch (new URL(request.url).pathname) {
+    const path = new URL(request.url).pathname;
+    const handle = handlers[path];
+    if (handle) return handle(request);
+    switch (path) {
       case "/api/jtao-bridge/bugs/events":
         return bugEvents(request, snapshot());
       case "/api/jtao-bridge/bugs/overview":
         return Response.json(snapshot());
-      case "/api/jtao-bridge/bugs/resolve":
-        return onResolve?.(request) ?? nativeFetch(input, init);
       default:
         return nativeFetch(input, init);
     }
@@ -129,14 +133,13 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
   await page.viewport(1440, 800);
   let card = BUG;
   const resolve = vi.fn((req: Request) => req.json());
-  using _fetch = stubBugRequests(
-    () => bugSnapshot([card]),
-    async (request) => {
+  using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/resolve": async (request) => {
       await resolve(request);
       card = { ...card, columnStatus: "resolved", externalSyncStatus: "synced" };
       return Response.json(card);
     },
-  );
+  });
   const container = document.createElement("div");
   container.className = "flex h-dvh flex-col";
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />, {
@@ -171,6 +174,165 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
     bugId: BUG.id,
     resolutionReason: "Retested checkout. The address edit keeps the selected variant.",
     replyInChat: false,
+  });
+});
+
+it("syncs the board, reports counts, and warns about partial sync failures", async () => {
+  await page.viewport(960, 800);
+  let snapshot = bugSnapshot([]);
+  let errors: BugSyncResult["summary"]["errors"] = [];
+  const finishSync = Promise.withResolvers<void>();
+  const sync = vi.fn(async (request: Request) => {
+    expect(request.method).toBe("POST");
+    expect(await request.json()).toEqual({});
+    await finishSync.promise;
+    snapshot = bugSnapshot([BUG]);
+    return Response.json({
+      summary: { projects: 1, created: 1, updated: 0, unchanged: 2, errors },
+      snapshot,
+    } satisfies BugSyncResult);
+  });
+  using _fetch = stubBugRequests(() => snapshot, { "/api/jtao-bridge/bugs/sync": sync });
+  await using screen = await render(
+    <ToastProvider>
+      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />
+    </ToastProvider>,
+  );
+  const syncButton = screen.getByRole("button", { name: "Sync bugs" });
+  await expect.element(syncButton).not.toBeInTheDocument();
+  await screen.rerender(
+    <ToastProvider>
+      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate />
+    </ToastProvider>,
+  );
+
+  await syncButton.click();
+  await expect.element(syncButton).toBeDisabled();
+  await expect.element(syncButton).toHaveAttribute("aria-busy", "true");
+  await act(() => finishSync.resolve());
+  await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
+  await expect.element(page.getByText("Created 1 · Updated 0 · Unchanged 2")).toBeVisible();
+  await expect.element(syncButton).toBeEnabled();
+
+  errors = [{ projectId: "checkout", error: "The Feishu project is unavailable" }];
+  await syncButton.click();
+  await expect.element(page.getByText("Bug sync completed with errors")).toBeVisible();
+  await expect.element(page.getByText(errors[0]!.error)).toBeVisible();
+  expect(sync).toHaveBeenCalledTimes(2);
+});
+
+it("binds a story and group, refreshes the mapping, and saves edits with the binding intact", async () => {
+  await page.viewport(960, 900);
+  const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
+  const chatId = "oc_checkout";
+  const original: BugProjectConfig = {
+    id: "checkout",
+    name: "Checkout mapping",
+    meegleProjectKey: "commerce",
+    workspaceRoot: "/repos/commerce",
+    repoRole: "frontend",
+    feishuChatIds: [],
+    ownedPaths: [],
+    apiClientPaths: [],
+    deliveryMode: "local_only",
+    meegleBugType: "",
+    meegleResolveFieldKey: "",
+    enabled: true,
+  };
+  const bound: BugProjectConfig = {
+    ...original,
+    meegleStoryId: "123",
+    meegleStoryName: "Improve checkout",
+    meegleStoryUrl: storyUrl,
+    targetBranch: "feature/checkout",
+    feishuChatIds: [chatId],
+    boundRepos: [
+      {
+        name: "checkout-web",
+        workspaceRoot: "/repos/commerce",
+        branch: "feature/checkout",
+        repoRole: "frontend",
+      },
+      { name: "checkout-api", branch: "feature/payments", repoRole: "backend" },
+    ],
+  };
+  let config: BugBridgeConfig = {
+    ownerOpenId: "",
+    allowedChatIds: [],
+    channelMode: "lark_cli",
+    botEnabled: true,
+    autoDispatchFix: false,
+    projects: [original],
+  };
+  const readConfig = vi.fn(() => Response.json(config));
+  const saveConfig = vi.fn((request: Request) => request.json());
+  const readOverview = vi.fn(() => Response.json(bugSnapshot([BUG])));
+  const bind = vi.fn(async (request: Request) => {
+    expect(request.method).toBe("POST");
+    expect(await request.json()).toEqual({ storyUrl, chatId, syncAfterBind: true });
+    config = { ...config, projects: [bound] };
+    return Response.json({ project: bound });
+  });
+  bind.mockImplementationOnce(async (request) => {
+    expect(await request.json()).toEqual({ storyUrl, syncAfterBind: true });
+    return Response.json({ error: "Unable to load the Feishu story" }, { status: 502 });
+  });
+  using _fetch = stubBugRequests(() => bugSnapshot([]), {
+    "/api/jtao-bridge/bugs/config": async (request) => {
+      if (request.method === "GET") return readConfig();
+      config = { ...config, ...(await saveConfig(request)) };
+      return Response.json(config);
+    },
+    "/api/jtao-bridge/bugs/projects/bind": bind,
+    "/api/jtao-bridge/bugs/overview": readOverview,
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  await screen.getByRole("button", { name: "Bug settings" }).click();
+  const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
+  const form = drawer.getByRole("form", { name: "Quick bind story / group" });
+  const story = form.getByRole("textbox", { name: "Story URL" });
+  const bindButton = form.getByRole("button", { name: "Bind & sync" });
+  const name = drawer.getByRole("textbox", { name: "Mapping name" });
+  const targetBranch = drawer.getByRole("textbox", { name: "Target branch" });
+  await expect.element(name).toBeDisabled();
+  await expect.element(form).not.toBeInTheDocument();
+  await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+
+  await name.fill("Checkout QA");
+  await story.fill(storyUrl);
+  await bindButton.click();
+  await expect
+    .element(form.getByRole("alert").getByText("Unable to load the Feishu story"))
+    .toBeVisible();
+  await expect.element(story).toHaveValue(storyUrl);
+  await form.getByRole("textbox", { name: "Feishu group chat ID (optional)" }).fill(chatId);
+  await bindButton.click();
+
+  await expect
+    .element(drawer.getByRole("link", { name: "Improve checkout" }))
+    .toHaveAttribute("href", storyUrl);
+  await expect.element(drawer.getByText("#123")).toBeVisible();
+  await expect.element(drawer.getByText("checkout-web")).toBeVisible();
+  await expect.element(drawer.getByText("Local match", { exact: true })).toBeVisible();
+  await expect.element(drawer.getByText("checkout-api")).toBeVisible();
+  await expect.element(drawer.getByText("feature/payments")).toBeVisible();
+  await expect.element(drawer.getByText("No local match")).toBeVisible();
+  await expect.element(targetBranch).toHaveValue("feature/checkout");
+  await expect.element(name).toHaveValue("Checkout QA");
+  await expect.element(story).toHaveValue("");
+  expect(bind).toHaveBeenCalledTimes(2);
+  expect(readConfig).toHaveBeenCalledTimes(2);
+  expect(readOverview).toHaveBeenCalledTimes(1);
+  expect(saveConfig).not.toHaveBeenCalled();
+
+  await targetBranch.fill("release/checkout");
+  await drawer.getByRole("button", { name: "Save settings" }).click();
+  await expect.element(drawer).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
+  await expect(saveConfig.mock.results[0]?.value).resolves.toEqual({
+    projects: [{ ...bound, name: "Checkout QA", targetBranch: "release/checkout" }],
   });
 });
 

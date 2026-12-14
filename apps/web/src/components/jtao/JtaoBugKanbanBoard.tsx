@@ -18,6 +18,7 @@ import {
   CheckCircle2Icon,
   CircleHelpIcon,
   ClipboardCheckIcon,
+  CloudDownloadIcon,
   GripVerticalIcon,
   InboxIcon,
   Link2Icon,
@@ -36,6 +37,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { syncBugs } from "./bugApi";
 import { refreshBugOverview, useBugOverview } from "./bugStore";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
@@ -297,6 +299,7 @@ export function JtaoBugKanbanBoard({
   const startBugThread = useStartBugThread();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -326,6 +329,37 @@ export function JtaoBugKanbanBoard({
     }
   }
 
+  async function syncBoard() {
+    if (!canOperate || syncing) return;
+    setSyncing(true);
+    try {
+      const { summary } = await syncBugs();
+      await refreshBoard();
+      const { created, updated, unchanged, errors } = summary;
+      const [firstError] = errors;
+      if (firstError) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Bug sync completed with errors`,
+          description: firstError.error,
+        });
+      } else {
+        toastManager.add({
+          type: "success",
+          title: gt`Bugs synced`,
+          description: gt`Created ${{ created }} · Updated ${{ updated }} · Unchanged ${{ unchanged }}`,
+        });
+      }
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not sync bugs`,
+        description: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+    setSyncing(false);
+  }
+
   function handleDrop({ active, over }: DragEndEvent) {
     setDraggingId(null);
     if (!canOperate || resolvingCard || over?.id !== "resolved") return;
@@ -337,11 +371,26 @@ export function JtaoBugKanbanBoard({
 
   return (
     <>
-      <WorkspacePageHeader electron={isElectron} className="justify-between border-b border-border">
+      <WorkspacePageHeader
+        electron={isElectron}
+        className="@container justify-between border-b border-border"
+      >
         <h1 className="truncate text-sm font-semibold">
           <T>Bug board</T>
         </h1>
         <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+          {canOperate && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={syncing}
+              aria-busy={syncing}
+              onClick={() => void syncBoard()}
+            >
+              {syncing ? <Spinner aria-hidden /> : <CloudDownloadIcon aria-hidden />}
+              <T>Sync bugs</T>
+            </Button>
+          )}
           <Button
             variant="outline"
             size="icon-sm"

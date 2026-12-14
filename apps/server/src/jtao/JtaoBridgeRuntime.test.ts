@@ -229,10 +229,24 @@ describe("JtaoBridgeHttp", () => {
       denied: "read",
       responseStatus: 202,
     },
+    {
+      path: "/bugs/projects/bind",
+      method: "POST",
+      allowed: "operate",
+      denied: "read",
+      responseStatus: 200,
+    },
+    {
+      path: "/bugs/projects/unbind",
+      method: "POST",
+      allowed: "operate",
+      denied: "read",
+      responseStatus: 200,
+    },
   ])(
     "authorizes and proxies $method $path",
     async ({ path, method, allowed, denied, responseStatus }) => {
-      const payload = { status: "pending", qrUrl: "https://accounts.feishu.cn/authorize" };
+      const payload = { path };
       const upstream = vi.fn<typeof globalThis.fetch>(async () =>
         Response.json(payload, { status: responseStatus }),
       );

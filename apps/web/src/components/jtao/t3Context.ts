@@ -31,7 +31,7 @@ export function pathsOverlap(a: string, b: string): boolean {
   return normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`);
 }
 
-export function collectProjectRepoPaths(
+function collectProjectRepoPaths(
   project: Pick<RepoScopeProjectLike, "workspaceRoot" | "trackedFolders">,
   worktreePath?: string | null,
 ): string[] {

@@ -29,7 +29,8 @@ export type JtaoEnsureResult =
   | { readonly ok: true; readonly status: JtaoStatus; readonly backendUrl: string }
   | { readonly ok: false; readonly status: JtaoStatus };
 
-const LISTENING_URL_PATTERN = /jtao ui listening on (http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):\d+)/i;
+const LISTENING_URL_PATTERN =
+  /jtao ui listening on (http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):\d+)/i;
 const STARTUP_TIMEOUT_MS = 6_000;
 const SHUTDOWN_KILL_DELAY_MS = 1_500;
 const EXTRA_HOME_BIN_DIRS = [
@@ -179,9 +180,7 @@ export function classifyJtaoStartFailure(
     binaryPath,
     backendUrl: null,
     reason: "start_failed",
-    error:
-      trimmed ||
-      `jtao ui 启动失败${exitCode !== null ? `（退出码 ${exitCode}）` : ""}`,
+    error: trimmed || `jtao ui 启动失败${exitCode !== null ? `（退出码 ${exitCode}）` : ""}`,
     hint: "请检查 jtao 可执行文件是否正常，或设置 JTAO_BIN / JTAO_UI_BACKEND 环境变量。",
   };
 }
@@ -319,7 +318,7 @@ function spawnManagedJtao(
   });
 }
 
-export const make = Effect.acquireRelease(
+const make = Effect.acquireRelease(
   Effect.sync(() => {
     let managed: ManagedBackend | null = null;
     let inflightStart: Promise<JtaoEnsureResult> | null = null;

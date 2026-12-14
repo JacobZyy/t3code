@@ -32,6 +32,8 @@ const ALLOWED_POST_PATHS = new Set([
   "/bugs/move",
   "/bugs/resolve",
   "/bugs/config",
+  "/bugs/projects/bind",
+  "/bugs/projects/unbind",
   "/bot/toggle",
   "/bot/register/start",
 ]);

@@ -27,7 +27,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as JtaoRuntime from "./JtaoRuntime.ts";
 
-export const JTAO_ROUTE_PREFIX = "/api/jtao";
+const JTAO_ROUTE_PREFIX = "/api/jtao";
 
 const ALLOWED_GET_PATHS = new Set([
   "/overview",
@@ -294,7 +294,7 @@ const makeHandler = Effect.fn("jtao.httpHandler")(function* (
   });
 });
 
-export const routeLayer = Layer.unwrap(
+const routeLayer = Layer.unwrap(
   Effect.map(JtaoRuntime.JtaoRuntime, (runtime) =>
     HttpRouter.add("*", `${JTAO_ROUTE_PREFIX}/*`, makeHandler(runtime)),
   ),

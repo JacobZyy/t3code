@@ -24,6 +24,15 @@ export type BugRepoRole = "frontend" | "backend" | "fullstack";
 
 export type BugDeliveryMode = Exclude<DeliveryMode, "report_only">;
 
+export interface BugBoundRepo {
+  readonly name: string;
+  readonly workspaceRoot?: string;
+  readonly branch?: string;
+  readonly repoRole?: BugRepoRole;
+  readonly gitUrl?: string;
+  readonly state?: string;
+}
+
 export interface BugProjectConfig {
   readonly id: string;
   readonly name: string;
@@ -37,6 +46,13 @@ export interface BugProjectConfig {
   readonly meegleBugType: string;
   readonly meegleResolveFieldKey: string;
   readonly meegleRoleHints?: readonly string[];
+  readonly meegleSimpleName?: string;
+  readonly meegleStoryId?: string;
+  readonly meegleStoryName?: string;
+  readonly meegleStoryUrl?: string;
+  readonly meegleStoryFieldKey?: string;
+  readonly targetBranch?: string;
+  readonly boundRepos?: readonly BugBoundRepo[];
   readonly enabled: boolean;
 }
 
@@ -46,6 +62,8 @@ export interface BugBridgeConfig {
   readonly channelMode: BugChannelMode;
   readonly botEnabled: boolean;
   readonly autoDispatchFix: boolean;
+  readonly repoResolverCommand?: readonly string[];
+  readonly workspaceRoots?: readonly string[];
   readonly projects: readonly BugProjectConfig[];
 }
 
@@ -151,6 +169,26 @@ export interface BugSyncResult {
     readonly errors: readonly { readonly projectId: string; readonly error: string }[];
   };
   readonly snapshot: BugOverviewSnapshot;
+}
+
+export interface BugProjectBindRequest {
+  readonly chatId?: string;
+  readonly storyUrl?: string;
+  readonly projectKey?: string;
+  readonly storyId?: string;
+  readonly workspaceRoot?: string;
+  readonly syncAfterBind?: boolean;
+}
+
+export interface BugProjectBindResult {
+  readonly project: BugProjectConfig;
+  readonly syncSummary?: BugSyncResult["summary"];
+  readonly message?: string;
+}
+
+export interface BugProjectUnbindRequest {
+  readonly chatId?: string;
+  readonly projectId?: string;
 }
 
 export interface BugTriageRequest {

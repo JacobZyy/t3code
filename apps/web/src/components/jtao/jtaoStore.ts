@@ -1,5 +1,7 @@
+import { msg } from "gt-react";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { m } from "../../i18n/messages";
 import {
   fetchJtaoOverview,
   fetchJtaoStatus,
@@ -66,7 +68,10 @@ function publish(next: Partial<JtaoStoreState>) {
 
 function readEverActivated(): boolean {
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(EVER_CONNECTED_STORAGE_KEY) === "1";
+    return (
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(EVER_CONNECTED_STORAGE_KEY) === "1"
+    );
   } catch {
     return false;
   }
@@ -124,7 +129,7 @@ function maybeAutoSyncFromT3(snapshot: OverviewSnapshot) {
     });
 }
 
-export function startOverviewStream(): void {
+function startOverviewStream(): void {
   if (typeof window === "undefined") return;
   if (streamController !== null) return;
   clearReconnectTimer();
@@ -184,13 +189,14 @@ export function startOverviewStream(): void {
       }
       publish({
         connection: "error",
-        error: err instanceof Error ? err.message : "连接 jtao 服务失败",
+        error:
+          err instanceof Error ? err.message : m(msg("Failed to connect to the jtao service.")),
       });
       scheduleReconnect();
     });
 }
 
-export function stopOverviewStream(): void {
+function stopOverviewStream(): void {
   clearReconnectTimer();
   if (streamController) {
     const prev = streamController;
@@ -204,7 +210,11 @@ export async function refreshJtaoOverview(): Promise<OverviewSnapshot | null> {
     const snapshot = await fetchJtaoOverview();
     publish({
       snapshot,
-      connection: streamController ? "live" : state.connection === "idle" ? "live" : state.connection,
+      connection: streamController
+        ? "live"
+        : state.connection === "idle"
+          ? "live"
+          : state.connection,
       error: null,
     });
     return snapshot;
@@ -218,7 +228,7 @@ export async function refreshJtaoOverview(): Promise<OverviewSnapshot | null> {
       return null;
     }
     publish({
-      error: err instanceof Error ? err.message : "刷新工单失败",
+      error: err instanceof Error ? err.message : m(msg("Failed to refresh work items.")),
     });
     return null;
   }
@@ -236,7 +246,7 @@ export async function retryJtaoConnection(): Promise<void> {
     } else {
       publish({
         connection: isHardUnavailable(status) ? "unavailable" : "error",
-        error: status.error ?? "jtao 服务不可用",
+        error: status.error ?? m(msg("The jtao service is unavailable.")),
       });
     }
   } catch (err) {
@@ -251,7 +261,7 @@ export async function retryJtaoConnection(): Promise<void> {
     }
     publish({
       connection: "error",
-      error: err instanceof Error ? err.message : "重启 jtao 服务失败",
+      error: err instanceof Error ? err.message : m(msg("Failed to restart the jtao service.")),
       restarting: false,
     });
   }
@@ -345,6 +355,7 @@ export function useJtaoOverview(options?: { readonly eager?: boolean }): JtaoSto
   const eager = options?.eager ?? false;
   const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers eager consumers with the jtao stream and probes the service for passive consumers
   useEffect(() => {
     if (eager) {
       eagerHolders += 1;

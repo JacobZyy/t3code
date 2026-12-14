@@ -23280,7 +23280,6 @@
   "6cbcde27a9d2cd8a": "Introduce un valor por línea. Las rutas son relativas al repositorio.",
   "ce8cb1bdab40edc0": "Asignación habilitada",
   "73f38dfa3eeb4164": "Chats de Feishu permitidos",
-  "ecd51facb8e514db": "Introduce un ID de chat de Feishu por línea.",
   "38df59f545d3b057": "Asignaciones de proyectos a repositorios",
   "ecb315e0b9b9655d": "Añadir asignación",
   "4ae746614ac74c0b": "No hay asignaciones de proyectos",
@@ -23326,5 +23325,41 @@
   "1afdb0d53cf1ea38": "No hay un proyecto coincidente",
   "54b6e00ddc5233b7": "Añade el repositorio correspondiente a T3 Code para iniciar un hilo.",
   "484cd1a4e7e45010": "Se abrió un borrador de hilo con el contexto de la tarea",
-  "579ef8a7fe1dbcc9": "Asigna primero este error a un repositorio"
+  "579ef8a7fe1dbcc9": "Asigna primero este error a un repositorio",
+  "d014372b6d806108": "Rama de destino",
+  "be8160dc38dbff99": "Vinculación rápida de historia o grupo",
+  "23b0ba366928ee31": "URL de la historia",
+  "de4980689fe95a58": "ID del chat grupal de Feishu (opcional)",
+  "b96ea438511c214e": "Vincular y sincronizar",
+  "f06ce892462dad36": "Historia vinculada, pero falló la sincronización de errores",
+  "4fc66dcc381407d0": "No se pudo vincular la historia",
+  "3e8fb38ee007645f": "Historia vinculada",
+  "130165b0cbfad15e": "Repositorios vinculados",
+  "9e56e5e8b3765c8c": "Coincidencia local",
+  "2aa7ecf108c74e65": "Sin coincidencia local",
+  "335dfeaecc7bb3e3": [
+    "Introduce un ID de chat de Feishu por línea. Los grupos vinculados a asignaciones activas o mediante ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "@bot /bind"
+    },
+    " en Feishu se permiten automáticamente."
+  ],
+  "404dcb89e6857235": "La sincronización de errores terminó con fallos",
+  "6bd4daac085e0227": "Errores sincronizados",
+  "a989c5e826634435": [
+    "Creados ",
+    ["created"],
+    " · Actualizados ",
+    ["updated"],
+    " · Sin cambios ",
+    ["unchanged"]
+  ],
+  "7a21a17155ff9fa0": "No se pudieron sincronizar los errores",
+  "4ed9f06c0a7cc941": "Sincronizar errores",
+  "e0277f817ec65819": "No se pudo conectar al servicio de jtao.",
+  "109295ca5ceeef2c": "No se pudieron actualizar las tareas.",
+  "e3aa371f09039113": "El servicio de jtao no está disponible.",
+  "751a53d5efbde64d": "No se pudo reiniciar el servicio de jtao."
 }

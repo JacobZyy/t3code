@@ -23121,7 +23121,6 @@
   "6cbcde27a9d2cd8a": "Ange ett värde per rad. Sökvägarna är relativa till repot.",
   "ce8cb1bdab40edc0": "Kopplingen är aktiverad",
   "73f38dfa3eeb4164": "Tillåtna Feishu-chattar",
-  "ecd51facb8e514db": "Ange ett Feishu-chatt-ID per rad.",
   "38df59f545d3b057": "Kopplingar mellan projekt och repon",
   "ecb315e0b9b9655d": "Lägg till koppling",
   "4ae746614ac74c0b": "Inga projektkopplingar",
@@ -23167,5 +23166,41 @@
   "1afdb0d53cf1ea38": "Inget matchande projekt",
   "54b6e00ddc5233b7": "Lägg till det aktuella repot i T3 Code för att starta en tråd.",
   "484cd1a4e7e45010": "Ett trådutkast med ärendets kontext öppnades",
-  "579ef8a7fe1dbcc9": "Koppla först felet till ett repo"
+  "579ef8a7fe1dbcc9": "Koppla först felet till ett repo",
+  "d014372b6d806108": "Målgren",
+  "be8160dc38dbff99": "Koppla snabbt en story eller grupp",
+  "23b0ba366928ee31": "Storyns webbadress",
+  "de4980689fe95a58": "Feishu-gruppchattens ID (valfritt)",
+  "b96ea438511c214e": "Koppla och synka",
+  "f06ce892462dad36": "Storyn kopplades, men felsynkningen misslyckades",
+  "4fc66dcc381407d0": "Det gick inte att koppla storyn",
+  "3e8fb38ee007645f": "Kopplad story",
+  "130165b0cbfad15e": "Kopplade kodförråd",
+  "9e56e5e8b3765c8c": "Hittades lokalt",
+  "2aa7ecf108c74e65": "Hittades inte lokalt",
+  "335dfeaecc7bb3e3": [
+    "Ange ett Feishu-chatt-ID per rad. Grupper som kopplats till aktiva mappningar eller via ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "@bot /bind"
+    },
+    " i Feishu tillåts automatiskt."
+  ],
+  "404dcb89e6857235": "Felsynkningen slutfördes med fel",
+  "6bd4daac085e0227": "Fel synkade",
+  "a989c5e826634435": [
+    "Skapade ",
+    ["created"],
+    " · Uppdaterade ",
+    ["updated"],
+    " · Oförändrade ",
+    ["unchanged"]
+  ],
+  "7a21a17155ff9fa0": "Det gick inte att synka felen",
+  "4ed9f06c0a7cc941": "Synka fel",
+  "e0277f817ec65819": "Det gick inte att ansluta till jtao-tjänsten.",
+  "109295ca5ceeef2c": "Det gick inte att uppdatera arbetsobjekten.",
+  "e3aa371f09039113": "jtao-tjänsten är inte tillgänglig.",
+  "751a53d5efbde64d": "Det gick inte att starta om jtao-tjänsten."
 }

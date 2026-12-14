@@ -10,7 +10,8 @@ import {
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { randomUUID } from "../../lib/utils";
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
@@ -22,6 +23,7 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { isJtaoApiError } from "./api";
 import {
+  bindBugProject,
   fetchBotRegistrationStatus,
   fetchBugConfig,
   startBotRegistration,
@@ -32,6 +34,8 @@ import type {
   BugBridgeConfig,
   BugBridgeHealth,
   BugDeliveryMode,
+  BugProjectBindRequest,
+  BugProjectBindResult,
   BugProjectConfig,
   BugRepoRole,
 } from "./bugTypes";
@@ -52,6 +56,7 @@ const PROJECT_FIELDS = [
   { key: "name", label: msg("Mapping name") },
   { key: "meegleProjectKey", label: msg("Feishu project key") },
   { key: "workspaceRoot", label: msg("Repository path on the host") },
+  { key: "targetBranch", label: msg("Target branch") },
   { key: "meegleBugType", label: msg("Feishu bug type") },
   { key: "meegleResolveFieldKey", label: msg("Feishu resolution field key") },
 ] as const;
@@ -67,6 +72,8 @@ type ConfigLoad =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly error: string }
   | { readonly status: "ready"; readonly config: BugBridgeConfig; readonly refreshError?: string };
+
+type ConfigMutation = "save" | "bind" | null;
 
 type RegistrationState = BotRegistrationStatus | { readonly status: "requesting" };
 
@@ -184,6 +191,163 @@ function BotRegistrationPanel({
   );
 }
 
+function QuickBindForm({
+  disabled,
+  binding,
+  onBind,
+}: {
+  readonly disabled: boolean;
+  readonly binding: boolean;
+  readonly onBind: (request: BugProjectBindRequest) => Promise<BugProjectBindResult>;
+}) {
+  const id = useId();
+  const [feedback, setFeedback] = useState<{
+    readonly variant: "error" | "warning";
+    readonly detail: string;
+  } | null>(null);
+
+  async function submit(form: HTMLFormElement) {
+    const fields = new FormData(form);
+    const storyUrl = String(fields.get("storyUrl") ?? "").trim();
+    const chatId = String(fields.get("chatId") ?? "").trim();
+    setFeedback(null);
+    try {
+      const { syncSummary } = await onBind({
+        storyUrl,
+        ...(chatId ? { chatId } : {}),
+        syncAfterBind: true,
+      });
+      form.reset();
+      const syncError = syncSummary?.errors[0];
+      if (syncError) setFeedback({ variant: "warning", detail: syncError.error });
+    } catch (cause) {
+      setFeedback({
+        variant: "error",
+        detail: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  }
+
+  return (
+    <form
+      aria-labelledby={id}
+      className="grid gap-3 rounded-lg border border-border p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled) void submit(event.currentTarget);
+      }}
+    >
+      <h3 id={id} className="text-sm font-semibold">
+        <T>Quick bind story / group</T>
+      </h3>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${id}-story-url`}>
+          <T>Story URL</T>
+        </Label>
+        <Input id={`${id}-story-url`} name="storyUrl" type="url" required disabled={disabled} />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${id}-chat-id`}>
+          <T>Feishu group chat ID (optional)</T>
+        </Label>
+        <Input id={`${id}-chat-id`} name="chatId" disabled={disabled} />
+      </div>
+      <div className="flex justify-end">
+        <Button type="submit" size="sm" disabled={disabled} aria-busy={binding}>
+          {binding && <Spinner aria-hidden />}
+          <T>Bind &amp; sync</T>
+        </Button>
+      </div>
+      {feedback && (
+        <Alert variant={feedback.variant} size="compact">
+          <AlertTitle>
+            {feedback.variant === "warning" ? (
+              <T>Story bound, but bug sync failed</T>
+            ) : (
+              <T>Could not bind the story</T>
+            )}
+          </AlertTitle>
+          <AlertDescription>{feedback.detail}</AlertDescription>
+        </Alert>
+      )}
+    </form>
+  );
+}
+
+function ProjectBindingDetails({ project }: { readonly project: BugProjectConfig }) {
+  const m = useMessages();
+  const { meegleStoryName, meegleStoryId, meegleStoryUrl, boundRepos } = project;
+  const storyLabel = meegleStoryName || meegleStoryId || meegleStoryUrl;
+  const storyUrl =
+    meegleStoryUrl && /^https?:\/\//i.test(meegleStoryUrl) ? meegleStoryUrl : undefined;
+
+  return (
+    <>
+      {storyLabel && (
+        <div className="grid gap-1">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Bound story</T>
+          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {storyUrl ? (
+              <Button
+                variant="outline"
+                size="xs-multiline"
+                className="max-w-full"
+                render={<a href={storyUrl} target="_blank" rel="noreferrer" />}
+              >
+                <span className="min-w-0 text-start wrap-anywhere">{storyLabel}</span>
+                <ArrowUpRightIcon aria-hidden />
+              </Button>
+            ) : (
+              <Badge variant="secondary" className="max-w-full" title={storyLabel}>
+                <span className="truncate">{storyLabel}</span>
+              </Badge>
+            )}
+            {meegleStoryName && meegleStoryId && (
+              <Badge variant="secondary">#{meegleStoryId}</Badge>
+            )}
+          </div>
+        </div>
+      )}
+      {boundRepos && boundRepos.length > 0 && (
+        <div className="grid gap-1">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Bound repositories</T>
+          </p>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {boundRepos.map((repo) => (
+              <li
+                key={`${repo.name}:${repo.gitUrl ?? ""}:${repo.branch ?? ""}`}
+                className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5"
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                  <span className="font-medium wrap-anywhere">{repo.name}</span>
+                  {repo.branch && (
+                    <code className="wrap-anywhere text-muted-foreground">{repo.branch}</code>
+                  )}
+                  {repo.repoRole && (
+                    <span className="text-muted-foreground">{m(REPO_ROLES[repo.repoRole])}</span>
+                  )}
+                </div>
+                {repo.workspaceRoot ? (
+                  <Badge size="sm" variant="success" title={repo.workspaceRoot}>
+                    <T>Local match</T>
+                  </Badge>
+                ) : (
+                  <Badge size="sm" variant="secondary">
+                    <T>No local match</T>
+                  </Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ProjectMapping({
   project,
   disabled,
@@ -194,7 +358,7 @@ function ProjectMapping({
   readonly project: BugProjectConfig;
   readonly disabled: boolean;
   readonly initiallyOpen: boolean;
-  readonly onChange: (project: BugProjectConfig) => void;
+  readonly onChange: (patch: Partial<BugProjectConfig>) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
@@ -220,14 +384,15 @@ function ProjectMapping({
           </Button>
         </div>
         <CollapsiblePanel>
-          <fieldset className="grid gap-3 border-t border-border p-3" disabled={disabled}>
+          <fieldset className="grid min-w-0 gap-3 border-t border-border p-3" disabled={disabled}>
+            <ProjectBindingDetails project={project} />
             {PROJECT_FIELDS.map(({ key, label }) => (
               <div key={key} className="grid gap-1.5">
                 <Label htmlFor={`${id}-${key}`}>{m(label)}</Label>
                 <Input
                   id={`${id}-${key}`}
-                  value={project[key]}
-                  onChange={(event) => onChange({ ...project, [key]: event.target.value })}
+                  value={project[key] ?? ""}
+                  onChange={(event) => onChange({ [key]: event.target.value })}
                 />
               </div>
             ))}
@@ -240,7 +405,7 @@ function ProjectMapping({
                   value={project.repoRole}
                   disabled={disabled}
                   onValueChange={(repoRole) => {
-                    if (repoRole) onChange({ ...project, repoRole });
+                    if (repoRole) onChange({ repoRole });
                   }}
                 >
                   <SelectTrigger id={`${id}-role`}>
@@ -261,7 +426,7 @@ function ProjectMapping({
                   value={project.deliveryMode}
                   disabled={disabled}
                   onValueChange={(deliveryMode) => {
-                    if (deliveryMode) onChange({ ...project, deliveryMode });
+                    if (deliveryMode) onChange({ deliveryMode });
                   }}
                 >
                   <SelectTrigger id={`${id}-delivery`}>
@@ -290,9 +455,7 @@ function ProjectMapping({
                   size="sm"
                   rows={1}
                   value={project[key]?.join("\n") ?? ""}
-                  onChange={(event) =>
-                    onChange({ ...project, [key]: event.target.value.split("\n") })
-                  }
+                  onChange={(event) => onChange({ [key]: event.target.value.split("\n") })}
                 />
               </div>
             ))}
@@ -304,7 +467,7 @@ function ProjectMapping({
                 id={`${id}-enabled`}
                 checked={project.enabled}
                 disabled={disabled}
-                onCheckedChange={(enabled) => onChange({ ...project, enabled })}
+                onCheckedChange={(enabled) => onChange({ enabled })}
               />
             </div>
           </fieldset>
@@ -318,37 +481,50 @@ function BugConfigForm({
   config,
   health,
   canOperate,
-  saving,
+  pending,
   error,
   onSave,
+  onBind,
   children,
 }: {
   readonly config: BugBridgeConfig;
   readonly health: BugBridgeHealth["lark"] | undefined;
   readonly canOperate: boolean;
-  readonly saving: boolean;
+  readonly pending: ConfigMutation;
   readonly error: string | null;
   readonly onSave: (patch: Partial<BugBridgeConfig>) => void;
+  readonly onBind: (request: BugProjectBindRequest) => Promise<BugProjectBindResult>;
   readonly children: ReactNode;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<Partial<Pick<BugBridgeConfig, "allowedChatIds" | "projects">>>(
-    {},
-  );
-  const allowedChatIds = draft.allowedChatIds ?? config.allowedChatIds;
-  const projects = draft.projects ?? config.projects;
-  const hasEdits = draft.allowedChatIds !== undefined || draft.projects !== undefined;
-  const disabled = !canOperate || saving;
+  const [draftChats, setDraftChats] = useState<readonly string[]>();
+  const [newProjects, setNewProjects] = useState<readonly BugProjectConfig[]>([]);
+  const [projectEdits, setProjectEdits] = useState<
+    ReadonlyMap<string, Partial<BugProjectConfig> | null>
+  >(() => new Map());
+  const allowedChatIds = draftChats ?? config.allowedChatIds;
+  const projects = [...config.projects, ...newProjects].flatMap((project) => {
+    const edit = projectEdits.get(project.id);
+    if (edit === null) return [];
+    return edit ? [{ ...project, ...edit }] : [project];
+  });
+  const hasProjectEdits = newProjects.length > 0 || projectEdits.size > 0;
+  const hasEdits = draftChats !== undefined || hasProjectEdits;
+  const disabled = !canOperate || pending !== null;
+
+  function editProject(projectId: string, patch: Partial<BugProjectConfig> | null) {
+    setProjectEdits((edits) =>
+      new Map(edits).set(projectId, patch === null ? null : { ...edits.get(projectId), ...patch }),
+    );
+  }
 
   function save() {
     if (disabled || !hasEdits) return;
     onSave({
-      ...(draft.allowedChatIds !== undefined
-        ? { allowedChatIds: cleanLines(draft.allowedChatIds) }
-        : {}),
-      ...(draft.projects !== undefined
+      ...(draftChats !== undefined ? { allowedChatIds: cleanLines(draftChats) } : {}),
+      ...(hasProjectEdits
         ? {
-            projects: draft.projects.map((project) => ({
+            projects: projects.map((project) => ({
               ...project,
               name: project.name.trim(),
               meegleProjectKey: project.meegleProjectKey.trim(),
@@ -358,6 +534,9 @@ function BugConfigForm({
               feishuChatIds: cleanLines(project.feishuChatIds),
               ownedPaths: cleanLines(project.ownedPaths),
               apiClientPaths: cleanLines(project.apiClientPaths),
+              ...(project.targetBranch !== undefined
+                ? { targetBranch: project.targetBranch.trim() }
+                : {}),
               ...(project.meegleRoleHints
                 ? { meegleRoleHints: cleanLines(project.meegleRoleHints) }
                 : {}),
@@ -368,81 +547,76 @@ function BugConfigForm({
   }
 
   return (
-    <form
-      className="flex min-h-0 flex-1 flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-5">
         <div className="rounded-lg border border-border p-3">
           <BotStatus enabled={config.botEnabled} health={health} />
         </div>
         {children}
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-chats`}>
-            <T>Allowed Feishu chats</T>
-          </Label>
-          <Textarea
-            id={`${id}-chats`}
-            value={allowedChatIds.join("\n")}
-            onChange={(event) =>
-              setDraft({ ...draft, allowedChatIds: event.target.value.split("\n") })
-            }
-            aria-describedby={`${id}-chats-help`}
-            disabled={disabled}
-            rows={2}
-          />
-          <p id={`${id}-chats-help`} className="text-xs text-muted-foreground">
-            <T>Enter one Feishu chat ID per line.</T>
-          </p>
-        </div>
-        <section className="grid gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">
-              <T>Project-to-repository mappings</T>
-            </h3>
-            {canOperate && (
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={saving}
-                onClick={() => setDraft({ ...draft, projects: [...projects, newMapping()] })}
-              >
-                <PlusIcon aria-hidden />
-                <T>Add mapping</T>
-              </Button>
-            )}
-          </div>
-          {projects.map((project) => (
-            <ProjectMapping
-              key={project.id}
-              project={project}
-              initiallyOpen={!project.name || projects.length === 1}
+        {canOperate && (
+          <QuickBindForm disabled={disabled} binding={pending === "bind"} onBind={onBind} />
+        )}
+        <form
+          id={id}
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-chats`}>
+              <T>Allowed Feishu chats</T>
+            </Label>
+            <Textarea
+              id={`${id}-chats`}
+              value={allowedChatIds.join("\n")}
+              onChange={(event) => setDraftChats(event.target.value.split("\n"))}
+              aria-describedby={`${id}-chats-help`}
               disabled={disabled}
-              onChange={(updated) =>
-                setDraft({
-                  ...draft,
-                  projects: projects.map((current) =>
-                    current.id === updated.id ? updated : current,
-                  ),
-                })
-              }
-              onRemove={() =>
-                setDraft({
-                  ...draft,
-                  projects: projects.filter((current) => current.id !== project.id),
-                })
-              }
+              rows={2}
             />
-          ))}
-          {projects.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              <T>No project mappings</T>
+            <p id={`${id}-chats-help`} className="text-xs text-muted-foreground">
+              <T>
+                Enter one Feishu chat ID per line. Groups bound to enabled mappings or linked in
+                Feishu with <code>@bot /bind</code> are allowed automatically.
+              </T>
             </p>
-          )}
-        </section>
+          </div>
+          <section className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                <T>Project-to-repository mappings</T>
+              </h3>
+              {canOperate && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={disabled}
+                  onClick={() => setNewProjects([...newProjects, newMapping()])}
+                >
+                  <PlusIcon aria-hidden />
+                  <T>Add mapping</T>
+                </Button>
+              )}
+            </div>
+            {projects.map((project) => (
+              <ProjectMapping
+                key={project.id}
+                project={project}
+                initiallyOpen={!project.name || projects.length === 1}
+                disabled={disabled}
+                onChange={(patch) => editProject(project.id, patch)}
+                onRemove={() => editProject(project.id, null)}
+              />
+            ))}
+            {projects.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                <T>No project mappings</T>
+              </p>
+            )}
+          </section>
+        </form>
       </div>
       {canOperate && (
         <footer className="space-y-2 border-t border-border p-4">
@@ -452,14 +626,14 @@ function BugConfigForm({
             </Alert>
           )}
           <div className="flex justify-end">
-            <Button type="submit" disabled={disabled || !hasEdits}>
-              {saving && <Spinner />}
+            <Button type="submit" form={id} disabled={disabled || !hasEdits}>
+              {pending === "save" && <Spinner />}
               <T>Save settings</T>
             </Button>
           </div>
         </footer>
       )}
-    </form>
+    </div>
   );
 }
 
@@ -475,7 +649,7 @@ export function BugConfigDrawer({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<ConfigLoad>({ status: "loading" });
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<ConfigMutation>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [registration, setRegistration] = useState<RegistrationState>({ status: "idle" });
   const activeRegistration = useRef<RegistrationAttempt | null>(null);
@@ -511,7 +685,7 @@ export function BugConfigDrawer({
   }
 
   async function beginRegistration() {
-    if (!canOperate || saving || activeRegistration.current) return;
+    if (!canOperate || pending || activeRegistration.current) return;
     const attempt: RegistrationAttempt = { controller: new AbortController() };
     const { signal } = attempt.controller;
     activeRegistration.current = attempt;
@@ -565,7 +739,7 @@ export function BugConfigDrawer({
 
   async function saveConfig(patch: Partial<BugBridgeConfig>) {
     setSaveError(null);
-    setSaving(true);
+    setPending("save");
     try {
       await updateBugConfig(patch);
       setOpen(false);
@@ -573,7 +747,28 @@ export function BugConfigDrawer({
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : String(cause));
     }
-    setSaving(false);
+    setPending(null);
+  }
+
+  function bindProject(request: BugProjectBindRequest) {
+    setPending("bind");
+    return bindBugProject(request)
+      .then(async (result) => {
+        setLoad((current) => {
+          if (current.status !== "ready") return current;
+          const { config } = current;
+          const index = config.projects.findIndex(({ id }) => id === result.project.id);
+          const projects =
+            index < 0
+              ? [...config.projects, result.project]
+              : config.projects.toSpliced(index, 1, result.project);
+          return { status: "ready", config: { ...config, projects } };
+        });
+        await loadConfig({ background: true });
+        onSaved();
+        return result;
+      })
+      .finally(() => setPending(null));
   }
 
   return (
@@ -588,16 +783,18 @@ export function BugConfigDrawer({
         }}
       >
         <Settings2Icon aria-hidden />
-        <T>Bug settings</T>
+        <span className="@max-[360px]:sr-only">
+          <T>Bug settings</T>
+        </span>
       </Button>
       <Sheet
         open={open}
         onOpenChange={(next, details) => {
-          if (saving) details.cancel();
+          if (pending) details.cancel();
           else setOpen(next);
         }}
       >
-        <SheetPopup showCloseButton={!saving}>
+        <SheetPopup showCloseButton={pending === null}>
           <SheetHeader>
             <SheetTitle>
               <T>Bug governance settings</T>
@@ -626,14 +823,15 @@ export function BugConfigDrawer({
               config={load.config}
               health={health}
               canOperate={canOperate}
-              saving={saving}
+              pending={pending}
               error={saveError ?? load.refreshError ?? null}
               onSave={(patch) => void saveConfig(patch)}
+              onBind={bindProject}
             >
               {canOperate && (
                 <BotRegistrationPanel
                   registration={registration}
-                  saving={saving}
+                  saving={pending !== null}
                   onStart={() => void beginRegistration()}
                 />
               )}

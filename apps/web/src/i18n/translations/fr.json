@@ -23387,7 +23387,6 @@
   "6cbcde27a9d2cd8a": "Saisissez une valeur par ligne. Les chemins sont relatifs au dépôt.",
   "ce8cb1bdab40edc0": "Association activée",
   "73f38dfa3eeb4164": "Conversations Feishu autorisées",
-  "ecd51facb8e514db": "Saisissez un ID de conversation Feishu par ligne.",
   "38df59f545d3b057": "Associations entre projets et dépôts",
   "ecb315e0b9b9655d": "Ajouter une association",
   "4ae746614ac74c0b": "Aucune association de projet",
@@ -23433,5 +23432,41 @@
   "1afdb0d53cf1ea38": "Aucun projet correspondant",
   "54b6e00ddc5233b7": "Ajoutez le dépôt correspondant dans T3 Code pour démarrer un fil.",
   "484cd1a4e7e45010": "Brouillon de fil ouvert avec le contexte de la tâche",
-  "579ef8a7fe1dbcc9": "Associez d’abord ce bug à un dépôt"
+  "579ef8a7fe1dbcc9": "Associez d’abord ce bug à un dépôt",
+  "d014372b6d806108": "Branche cible",
+  "be8160dc38dbff99": "Association rapide d’une story ou d’un groupe",
+  "23b0ba366928ee31": "URL de la story",
+  "de4980689fe95a58": "Identifiant du groupe Feishu (facultatif)",
+  "b96ea438511c214e": "Associer et synchroniser",
+  "f06ce892462dad36": "Story associée, mais la synchronisation des bugs a échoué",
+  "4fc66dcc381407d0": "Impossible d’associer la story",
+  "3e8fb38ee007645f": "Story associée",
+  "130165b0cbfad15e": "Dépôts associés",
+  "9e56e5e8b3765c8c": "Dépôt local trouvé",
+  "2aa7ecf108c74e65": "Aucun dépôt local trouvé",
+  "335dfeaecc7bb3e3": [
+    "Saisissez un identifiant de conversation Feishu par ligne. Les groupes associés à des mappages actifs ou via ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "@bot /bind"
+    },
+    " dans Feishu sont automatiquement autorisés."
+  ],
+  "404dcb89e6857235": "La synchronisation des bugs s’est terminée avec des erreurs",
+  "6bd4daac085e0227": "Bugs synchronisés",
+  "a989c5e826634435": [
+    "Créés ",
+    ["created"],
+    " · Mis à jour ",
+    ["updated"],
+    " · Inchangés ",
+    ["unchanged"]
+  ],
+  "7a21a17155ff9fa0": "Impossible de synchroniser les bugs",
+  "4ed9f06c0a7cc941": "Synchroniser les bugs",
+  "e0277f817ec65819": "Impossible de se connecter au service jtao.",
+  "109295ca5ceeef2c": "Impossible d’actualiser les tâches.",
+  "e3aa371f09039113": "Le service jtao est indisponible.",
+  "751a53d5efbde64d": "Impossible de redémarrer le service jtao."
 }
