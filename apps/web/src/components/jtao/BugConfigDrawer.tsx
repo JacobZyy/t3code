@@ -52,6 +52,19 @@ const DELIVERY_MODES = {
   local_only: msg("Local only"),
 };
 
+const SYNC_OPTIONS = [
+  {
+    key: "onlyAssignedToMe",
+    label: msg("Only sync bugs assigned to me"),
+    help: msg("Includes bugs where you’re one of several assignees."),
+  },
+  {
+    key: "groupChatMuted",
+    label: msg("Mute group chats"),
+    help: msg("Update statuses and add comments in Feishu Project without posting to group chats."),
+  },
+] as const;
+
 const PROJECT_FIELDS = [
   { key: "name", label: msg("Mapping name") },
   { key: "meegleProjectKey", label: msg("Feishu project key") },
@@ -497,19 +510,21 @@ function BugConfigForm({
   readonly children: ReactNode;
 }) {
   const id = useId();
-  const [draftChats, setDraftChats] = useState<readonly string[]>();
+  const m = useMessages();
+  const [draft, setDraft] = useState<Partial<BugBridgeConfig>>({});
+  const [draftInterval, setDraftInterval] = useState<string>();
   const [newProjects, setNewProjects] = useState<readonly BugProjectConfig[]>([]);
   const [projectEdits, setProjectEdits] = useState<
     ReadonlyMap<string, Partial<BugProjectConfig> | null>
   >(() => new Map());
-  const allowedChatIds = draftChats ?? config.allowedChatIds;
+  const allowedChatIds = draft.allowedChatIds ?? config.allowedChatIds;
   const projects = [...config.projects, ...newProjects].flatMap((project) => {
     const edit = projectEdits.get(project.id);
     if (edit === null) return [];
     return edit ? [{ ...project, ...edit }] : [project];
   });
   const hasProjectEdits = newProjects.length > 0 || projectEdits.size > 0;
-  const hasEdits = draftChats !== undefined || hasProjectEdits;
+  const hasEdits = Object.keys(draft).length > 0 || draftInterval !== undefined || hasProjectEdits;
   const disabled = !canOperate || pending !== null;
 
   function editProject(projectId: string, patch: Partial<BugProjectConfig> | null) {
@@ -521,7 +536,9 @@ function BugConfigForm({
   function save() {
     if (disabled || !hasEdits) return;
     onSave({
-      ...(draftChats !== undefined ? { allowedChatIds: cleanLines(draftChats) } : {}),
+      ...draft,
+      ...(draft.allowedChatIds ? { allowedChatIds: cleanLines(draft.allowedChatIds) } : {}),
+      ...(draftInterval !== undefined ? { meeglePollIntervalMinutes: Number(draftInterval) } : {}),
       ...(hasProjectEdits
         ? {
             projects: projects.map((project) => ({
@@ -564,6 +581,48 @@ function BugConfigForm({
             save();
           }}
         >
+          <div className="grid gap-4 rounded-lg border border-border p-3">
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor={`${id}-interval`}>
+                  <T>Meegle auto-sync interval (minutes)</T>
+                </Label>
+                <div className="w-20 shrink-0">
+                  <Input
+                    id={`${id}-interval`}
+                    type="number"
+                    min={0}
+                    step={1}
+                    required
+                    value={draftInterval ?? config.meeglePollIntervalMinutes ?? 20}
+                    onChange={(event) => setDraftInterval(event.target.value)}
+                    aria-describedby={`${id}-interval-help`}
+                    disabled={disabled}
+                  />
+                </div>
+              </div>
+              <p id={`${id}-interval-help`} className="text-xs text-muted-foreground">
+                <T>Set to 0 for manual sync only. Syncing manually restarts the interval.</T>
+              </p>
+            </div>
+            {SYNC_OPTIONS.map(({ key, label, help }) => (
+              <div key={key} className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor={`${id}-${key}`}>{m(label)}</Label>
+                  <Switch
+                    id={`${id}-${key}`}
+                    checked={draft[key] ?? config[key] ?? true}
+                    onCheckedChange={(checked) => setDraft({ ...draft, [key]: checked })}
+                    aria-describedby={`${id}-${key}-help`}
+                    disabled={disabled}
+                  />
+                </div>
+                <p id={`${id}-${key}-help`} className="text-xs text-muted-foreground">
+                  {m(help)}
+                </p>
+              </div>
+            ))}
+          </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-chats`}>
               <T>Allowed Feishu chats</T>
@@ -571,7 +630,9 @@ function BugConfigForm({
             <Textarea
               id={`${id}-chats`}
               value={allowedChatIds.join("\n")}
-              onChange={(event) => setDraftChats(event.target.value.split("\n"))}
+              onChange={(event) =>
+                setDraft({ ...draft, allowedChatIds: event.target.value.split("\n") })
+              }
               aria-describedby={`${id}-chats-help`}
               disabled={disabled}
               rows={2}
@@ -783,7 +844,7 @@ export function BugConfigDrawer({
         }}
       >
         <Settings2Icon aria-hidden />
-        <span className="@max-[360px]:sr-only">
+        <span className="@max-[480px]:sr-only">
           <T>Bug settings</T>
         </span>
       </Button>

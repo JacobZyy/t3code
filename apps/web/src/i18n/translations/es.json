@@ -23299,7 +23299,6 @@
   "ca7781e9dc3c7739": "Motivo de resolución",
   "596b9fadac603bd1": "ID de transición de Feishu (opcional)",
   "b9e3d3bad359ca5d": "Responder en el grupo de Feishu",
-  "73ee48a34d24f30e": "Este error ya no está pendiente de una nueva prueba.",
   "8a80d979f1fc0280": "Confirmar resolución",
   "db87a212591b7b51": "Nuevo / En evaluación",
   "97d1be7555f4f883": "Corrección automática",
@@ -23361,5 +23360,16 @@
   "e0277f817ec65819": "No se pudo conectar al servicio de jtao.",
   "109295ca5ceeef2c": "No se pudieron actualizar las tareas.",
   "e3aa371f09039113": "El servicio de jtao no está disponible.",
-  "751a53d5efbde64d": "No se pudo reiniciar el servicio de jtao."
+  "751a53d5efbde64d": "No se pudo reiniciar el servicio de jtao.",
+  "f76cde97a4da7866": "Sincronizar solo los errores asignados a mí",
+  "54ff6feb441b6839": "Se incluyen los errores asignados a ti y a otras personas a la vez.",
+  "eb975fc4754fe0d8": "Silenciar chats de grupo",
+  "c874e3794314a7da": "Actualizar estados y añadir comentarios en Feishu Project sin enviar mensajes a los chats de grupo.",
+  "321c7beab03700e2": "Intervalo de sincronización automática de Meegle (minutos)",
+  "0746f9c2b3dd8d02": "Usa 0 para sincronizar solo de forma manual. Cada sincronización manual reinicia el intervalo.",
+  "3e1306c3804eeee6": "Deja el campo vacío para usar automáticamente la transición a «Resuelto» en Feishu Project.",
+  "1781f4e3c9f6da0d": "No se puede marcar este error como resuelto en este momento.",
+  "d312a876a692755e": "Sincronización automática desactivada",
+  "ee3ad5bf7f232ec5": ["Próxima sincronización ", ["time"]],
+  "1f79ccca0ea6a358": "Sincronización automática activada"
 }

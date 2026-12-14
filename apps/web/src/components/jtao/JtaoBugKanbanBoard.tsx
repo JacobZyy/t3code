@@ -31,6 +31,7 @@ import { useId, useState } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
+import { parseTimestampDate } from "../../timestampFormat";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -74,6 +75,10 @@ const COLUMNS = [
   },
 ] as const;
 
+function isResolvable(card: BugCard) {
+  return card.columnStatus !== "resolved" && card.externalSyncStatus !== "syncing";
+}
+
 function revealLinkedBug(heading: HTMLHeadingElement | null) {
   heading?.scrollIntoView({ block: "nearest", inline: "nearest" });
   heading?.focus({ preventScroll: true });
@@ -94,11 +99,10 @@ function BugBoardCard({
 }) {
   const gt = useGT();
   const headingId = useId();
-  const canDrag =
-    canResolve && card.columnStatus === "pending_verify" && card.externalSyncStatus !== "syncing";
+  const canResolveNow = canResolve && isResolvable(card);
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: card.id,
-    disabled: !canDrag,
+    disabled: !canResolveNow,
   });
   const summary = card.triageSummary || card.description;
   const issueUrl = /^https?:\/\//i.test(card.meegleUrl) ? card.meegleUrl : undefined;
@@ -122,7 +126,7 @@ function BugBoardCard({
         >
           {card.title}
         </h3>
-        {canDrag && (
+        {canResolveNow && (
           <div className="shrink-0 touch-none">
             <Button
               ref={setActivatorNodeRef}
@@ -215,8 +219,13 @@ function BugBoardCard({
             <MessageSquarePlusIcon aria-hidden />
             <T>Intervene in a T3 thread</T>
           </Button>
-          {canDrag && (
-            <Button variant="outline" size="xs" onClick={() => onResolve(card)}>
+          {canResolve && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={!canResolveNow}
+              onClick={() => onResolve(card)}
+            >
               <T>Resolve</T>
             </Button>
           )}
@@ -295,6 +304,7 @@ export function JtaoBugKanbanBoard({
   readonly canOperate: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { snapshot, error } = useBugOverview();
   const startBugThread = useStartBugThread();
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -305,8 +315,11 @@ export function JtaoBugKanbanBoard({
     useSensor(KeyboardSensor),
   );
   const cards = snapshot?.cards;
+  const { pollIntervalMinutes, nextPollAt } = snapshot?.health.meegle ?? {};
+  const nextSync = nextPollAt && parseTimestampDate(nextPollAt)?.toTimeString().slice(0, 5);
   const draggedCard = cards?.find((card) => card.id === draggingId);
   const resolvingCard = cards?.find((card) => card.id === resolvingId);
+  const sourceColumn = COLUMNS.find((column) => column.id === resolvingCard?.columnStatus);
   const buckets: Record<BugColumnStatus, BugCard[]> = {
     triaging: [],
     fixing: [],
@@ -364,7 +377,7 @@ export function JtaoBugKanbanBoard({
     setDraggingId(null);
     if (!canOperate || resolvingCard || over?.id !== "resolved") return;
     const card = cards?.find((candidate) => candidate.id === active.id);
-    if (card?.columnStatus === "pending_verify" && card.externalSyncStatus !== "syncing") {
+    if (card && isResolvable(card)) {
       setResolvingId(card.id);
     }
   }
@@ -378,7 +391,19 @@ export function JtaoBugKanbanBoard({
         <h1 className="truncate text-sm font-semibold">
           <T>Bug board</T>
         </h1>
-        <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+        <div className="flex items-center gap-2 [-webkit-app-region:no-drag] @max-[360px]:gap-1.5">
+          {pollIntervalMinutes !== undefined && (
+            <span
+              role="status"
+              className="text-end text-xs leading-tight text-muted-foreground tabular-nums"
+            >
+              {pollIntervalMinutes === 0
+                ? gt`Auto-sync off`
+                : nextSync
+                  ? gt`Next sync ${{ time: nextSync }}`
+                  : gt`Auto-sync on`}
+            </span>
+          )}
           {canOperate && (
             <Button
               variant="outline"
@@ -388,7 +413,9 @@ export function JtaoBugKanbanBoard({
               onClick={() => void syncBoard()}
             >
               {syncing ? <Spinner aria-hidden /> : <CloudDownloadIcon aria-hidden />}
-              <T>Sync bugs</T>
+              <span className="@max-[480px]:sr-only">
+                <T>Sync bugs</T>
+              </span>
             </Button>
           )}
           <Button
@@ -466,11 +493,12 @@ export function JtaoBugKanbanBoard({
             </div>
           )
         )}
-        {resolvingCard && (
+        {resolvingCard && sourceColumn && (
           <BugResolveDialog
             key={resolvingCard.id}
             card={resolvingCard}
-            canOperate={canOperate}
+            sourceColumnLabel={m(sourceColumn.label)}
+            canResolve={canOperate && isResolvable(resolvingCard)}
             onClose={() => setResolvingId(null)}
             onResolved={() => {
               setResolvingId(null);

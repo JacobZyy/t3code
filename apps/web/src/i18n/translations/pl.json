@@ -24934,7 +24934,6 @@
   "ca7781e9dc3c7739": "Przyczyna rozwiązania",
   "596b9fadac603bd1": "Identyfikator przejścia w Feishu (opcjonalnie)",
   "b9e3d3bad359ca5d": "Odpowiedz w grupie Feishu",
-  "73ee48a34d24f30e": "Ten błąd nie oczekuje już na ponowny test.",
   "8a80d979f1fc0280": "Potwierdź rozwiązanie",
   "db87a212591b7b51": "Nowe / Wstępna analiza",
   "97d1be7555f4f883": "Naprawa automatyczna",
@@ -24996,5 +24995,16 @@
   "e0277f817ec65819": "Nie udało się połączyć z usługą jtao.",
   "109295ca5ceeef2c": "Nie udało się odświeżyć zadań.",
   "e3aa371f09039113": "Usługa jtao jest niedostępna.",
-  "751a53d5efbde64d": "Nie udało się ponownie uruchomić usługi jtao."
+  "751a53d5efbde64d": "Nie udało się ponownie uruchomić usługi jtao.",
+  "f76cde97a4da7866": "Synchronizuj tylko błędy przypisane do mnie",
+  "54ff6feb441b6839": "Obejmuje też błędy przypisane jednocześnie do Ciebie i innych osób.",
+  "eb975fc4754fe0d8": "Wycisz czaty grupowe",
+  "c874e3794314a7da": "Zmieniaj statusy i dodawaj komentarze w Feishu Project bez wysyłania wiadomości na czatach grupowych.",
+  "321c7beab03700e2": "Interwał automatycznej synchronizacji Meegle (minuty)",
+  "0746f9c2b3dd8d02": "Ustaw 0, aby synchronizować tylko ręcznie. Każda ręczna synchronizacja rozpoczyna odliczanie od nowa.",
+  "3e1306c3804eeee6": "Pozostaw pole puste, aby automatycznie wybrać przejście do stanu „Rozwiązany” w Feishu Project.",
+  "1781f4e3c9f6da0d": "Nie można teraz oznaczyć tego błędu jako rozwiązanego.",
+  "d312a876a692755e": "Autosynchronizacja wyłączona",
+  "ee3ad5bf7f232ec5": ["Następna synchronizacja o ", ["time"]],
+  "1f79ccca0ea6a358": "Autosynchronizacja włączona"
 }

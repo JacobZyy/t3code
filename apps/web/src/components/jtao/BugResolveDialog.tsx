@@ -25,12 +25,14 @@ import type { BugCard } from "./bugTypes";
 
 export function BugResolveDialog({
   card,
-  canOperate,
+  sourceColumnLabel,
+  canResolve,
   onClose,
   onResolved,
 }: {
   readonly card: BugCard;
-  readonly canOperate: boolean;
+  readonly sourceColumnLabel: string;
+  readonly canResolve: boolean;
   readonly onClose: () => void;
   readonly onResolved: () => void;
 }) {
@@ -41,13 +43,11 @@ export function BugResolveDialog({
   const [replyInChat, setReplyInChat] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canReply = card.sourceType === "lark_im" && Boolean(card.sourceMessageId);
+  const canReply = card.sourceType === "lark_im" && card.sourceMessageId !== "";
   const hasFeishuIssue = Boolean(card.meegleWorkItemId);
-  const canResolve =
-    card.columnStatus === "pending_verify" && card.externalSyncStatus !== "syncing";
 
   async function confirmResolution() {
-    if (!canOperate || !canResolve || saving || !reason.trim()) return;
+    if (!canResolve || saving || !reason.trim()) return;
     setSaving(true);
     setError(null);
     const requestedTransition = transitionId.trim();
@@ -101,7 +101,7 @@ export function BugResolveDialog({
                 <T>Transition preview</T>
               </h3>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="warning">{gt`Awaiting my retest`}</Badge>
+                <Badge variant="warning">{sourceColumnLabel}</Badge>
                 <ArrowRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
                 <Badge variant="success">
                   <T>Resolved</T>
@@ -150,11 +150,17 @@ export function BugResolveDialog({
                 </Label>
                 <Input
                   id={`${formId}-transition`}
+                  aria-describedby={`${formId}-transition-help`}
                   value={transitionId}
                   onChange={(event) => setTransitionId(event.target.value)}
                   disabled={saving}
                   placeholder={gt`Detect automatically`}
                 />
+                <p id={`${formId}-transition-help`} className="text-xs text-muted-foreground">
+                  <T>
+                    Leave blank to automatically use the “Resolved” transition in Feishu Project.
+                  </T>
+                </p>
               </div>
             )}
             {canReply && (
@@ -173,7 +179,7 @@ export function BugResolveDialog({
             {!canResolve && !saving && (
               <Alert variant="warning">
                 <AlertDescription>
-                  <T>This bug is no longer awaiting retest.</T>
+                  <T>This bug can’t be resolved right now.</T>
                 </AlertDescription>
               </Alert>
             )}
@@ -188,11 +194,7 @@ export function BugResolveDialog({
           <Button variant="outline" onClick={onClose} disabled={saving}>
             <T>Cancel</T>
           </Button>
-          <Button
-            form={formId}
-            type="submit"
-            disabled={!canOperate || !canResolve || saving || !reason.trim()}
-          >
+          <Button form={formId} type="submit" disabled={!canResolve || saving || !reason.trim()}>
             {saving && <Spinner />}
             <T>Confirm resolution</T>
           </Button>

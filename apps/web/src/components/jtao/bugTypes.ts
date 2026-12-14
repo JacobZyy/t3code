@@ -62,6 +62,9 @@ export interface BugBridgeConfig {
   readonly channelMode: BugChannelMode;
   readonly botEnabled: boolean;
   readonly autoDispatchFix: boolean;
+  readonly meeglePollIntervalMinutes?: number;
+  readonly onlyAssignedToMe?: boolean;
+  readonly groupChatMuted?: boolean;
   readonly repoResolverCommand?: readonly string[];
   readonly workspaceRoots?: readonly string[];
   readonly projects: readonly BugProjectConfig[];
@@ -81,6 +84,8 @@ export interface BugBridgeHealth {
   readonly meegle: {
     readonly authenticated: boolean;
     readonly lastSyncAt: string;
+    readonly pollIntervalMinutes?: number;
+    readonly nextPollAt?: string;
     readonly error: string;
   };
   readonly jtao: {

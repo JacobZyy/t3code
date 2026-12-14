@@ -70,7 +70,11 @@ const LARK_HEALTH: BugBridgeHealth["lark"] = {
   hasCredentials: false,
 };
 
-function bugSnapshot(cards: readonly BugCard[], lark = LARK_HEALTH): BugOverviewSnapshot {
+function bugSnapshot(
+  cards: readonly BugCard[],
+  lark = LARK_HEALTH,
+  polling: Pick<BugBridgeHealth["meegle"], "pollIntervalMinutes" | "nextPollAt"> = {},
+): BugOverviewSnapshot {
   return {
     generatedAt: BUG.updatedAt,
     cards,
@@ -88,7 +92,7 @@ function bugSnapshot(cards: readonly BugCard[], lark = LARK_HEALTH): BugOverview
       ok: true,
       version: "test",
       lark,
-      meegle: { authenticated: true, lastSyncAt: "", error: "" },
+      meegle: { authenticated: true, lastSyncAt: "", error: "", ...polling },
       jtao: { available: true, binaryPath: "" },
     },
   };
@@ -129,9 +133,9 @@ function stubBugRequests(
   });
 }
 
-it("opens confirmation on drop and resets the chat reply opt-in after cancellation", async () => {
+it("resolves directly from auto-fixing on drop and resets the chat reply opt-in after cancellation", async () => {
   await page.viewport(1440, 800);
-  let card = BUG;
+  let card: BugCard = { ...BUG, columnStatus: "fixing" };
   const resolve = vi.fn((req: Request) => req.json());
   using _fetch = stubBugRequests(() => bugSnapshot([card]), {
     "/api/jtao-bridge/bugs/resolve": async (request) => {
@@ -145,30 +149,35 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />, {
     container,
   });
-  const pending = screen.getByRole("region", { name: "Awaiting my retest" });
+  const fixing = screen.getByRole("region", { name: "Auto-fixing" });
   const resolved = screen.getByRole("region", { name: "Resolved (synced to Feishu)" });
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
   const reply = dialog.getByRole("switch", { name: "Reply in the Feishu group" });
   const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
 
-  await pending.getByRole("button", { name: "Move bug" }).hover();
-  await commands.pointerDown();
-  await pending.getByRole("heading", { name: "Awaiting my retest" }).hover();
-  await resolved.hover();
-  await commands.pointerUp();
-  await expect.element(dialog).toBeVisible();
+  await fixing.getByRole("button", { name: "Resolve" }).click();
   await expect.element(reason).toHaveValue(BUG.resolutionReasonDraft);
   await expect.element(reply).not.toBeChecked();
   await reply.click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(resolve).not.toHaveBeenCalled();
-  await expect.element(pending.getByText(BUG.title)).toBeVisible();
+  await expect.element(fixing.getByText(BUG.title)).toBeVisible();
 
-  await pending.getByRole("button", { name: "Resolve" }).click();
+  await fixing.getByRole("button", { name: "Move bug" }).hover();
+  await commands.pointerDown();
+  await fixing.getByRole("heading", { name: "Auto-fixing" }).hover();
+  await resolved.hover();
+  await commands.pointerUp();
+  await expect.element(dialog.getByText("Auto-fixing")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }))
+    .toHaveValue("");
   await expect.element(reply).not.toBeChecked();
   await reason.fill("Retested checkout. The address edit keeps the selected variant.");
   await dialog.getByRole("button", { name: "Confirm resolution" }).click();
   await expect.element(resolved.getByText(BUG.title)).toBeVisible();
+  await expect.element(resolved.getByRole("button", { name: "Resolve" })).not.toBeInTheDocument();
+  await expect.element(resolved.getByRole("button", { name: "Move bug" })).not.toBeInTheDocument();
   expect(resolve).toHaveBeenCalledExactlyOnceWith(expect.any(Request));
   await expect(resolve.mock.results[0]?.value).resolves.toEqual({
     bugId: BUG.id,
@@ -177,16 +186,46 @@ it("opens confirmation on drop and resets the chat reply opt-in after cancellati
   });
 });
 
-it("syncs the board, reports counts, and warns about partial sync failures", async () => {
+it("blocks duplicate resolutions and only offers group replies for linked chat messages", async () => {
+  await page.viewport(1440, 800);
+  const cards: BugCard[] = [
+    { ...BUG, columnStatus: "triaging", sourceType: "meegle" },
+    { ...BUG, id: "no-message", columnStatus: "needs_human", sourceMessageId: "" },
+    { ...BUG, id: "syncing", externalSyncStatus: "syncing" },
+  ];
+  using _fetch = stubBugRequests(() => bugSnapshot(cards));
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  const syncing = screen.getByRole("region", { name: "Awaiting my retest" });
+  await expect.element(syncing.getByRole("button", { name: "Resolve" })).toBeDisabled();
+  await expect.element(syncing.getByRole("button", { name: "Move bug" })).not.toBeInTheDocument();
+
+  const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
+  for (const name of ["New / Triaging", "Needs my input"]) {
+    await screen.getByRole("region", { name }).getByRole("button", { name: "Resolve" }).click();
+    await expect.element(dialog.getByText(name)).toBeVisible();
+    await expect
+      .element(dialog.getByRole("switch", { name: "Reply in the Feishu group" }))
+      .not.toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
+it("updates the next sync time after manual sync and reports counts and partial failures", async () => {
   await page.viewport(960, 800);
-  let snapshot = bugSnapshot([]);
+  let snapshot = bugSnapshot([], LARK_HEALTH, {
+    pollIntervalMinutes: 20,
+    nextPollAt: new Date(2026, 11, 10, 9, 5).toISOString(),
+  });
   let errors: BugSyncResult["summary"]["errors"] = [];
   const finishSync = Promise.withResolvers<void>();
   const sync = vi.fn(async (request: Request) => {
     expect(request.method).toBe("POST");
     expect(await request.json()).toEqual({});
     await finishSync.promise;
-    snapshot = bugSnapshot([BUG]);
+    snapshot = bugSnapshot([BUG], LARK_HEALTH, {
+      pollIntervalMinutes: 20,
+      nextPollAt: new Date(2026, 11, 10, 9, 18).toISOString(),
+    });
     return Response.json({
       summary: { projects: 1, created: 1, updated: 0, unchanged: 2, errors },
       snapshot,
@@ -206,10 +245,12 @@ it("syncs the board, reports counts, and warns about partial sync failures", asy
     </ToastProvider>,
   );
 
+  await expect.element(screen.getByText("Next sync 09:05")).toBeVisible();
   await syncButton.click();
   await expect.element(syncButton).toBeDisabled();
   await expect.element(syncButton).toHaveAttribute("aria-busy", "true");
   await act(() => finishSync.resolve());
+  await expect.element(screen.getByText("Next sync 09:18")).toBeVisible();
   await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
   await expect.element(page.getByText("Created 1 · Updated 0 · Unchanged 2")).toBeVisible();
   await expect.element(syncButton).toBeEnabled();
@@ -219,6 +260,10 @@ it("syncs the board, reports counts, and warns about partial sync failures", asy
   await expect.element(page.getByText("Bug sync completed with errors")).toBeVisible();
   await expect.element(page.getByText(errors[0]!.error)).toBeVisible();
   expect(sync).toHaveBeenCalledTimes(2);
+
+  snapshot = bugSnapshot([BUG], LARK_HEALTH, { pollIntervalMinutes: 0 });
+  await screen.getByRole("button", { name: "Refresh bug board" }).click();
+  await expect.element(screen.getByText("Auto-sync off")).toBeVisible();
 });
 
 it("binds a story and group, refreshes the mapping, and saves edits with the binding intact", async () => {
@@ -296,10 +341,25 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   const bindButton = form.getByRole("button", { name: "Bind & sync" });
   const name = drawer.getByRole("textbox", { name: "Mapping name" });
   const targetBranch = drawer.getByRole("textbox", { name: "Target branch" });
+  const interval = drawer.getByRole("spinbutton", { name: "Meegle auto-sync interval (minutes)" });
+  const assigned = drawer.getByRole("switch", { name: "Only sync bugs assigned to me" });
+  const mute = drawer.getByRole("switch", { name: "Mute group chats" });
   await expect.element(name).toBeDisabled();
+  await expect.element(interval).toBeDisabled();
+  await expect.element(assigned).toBeDisabled();
+  await expect.element(mute).toBeDisabled();
   await expect.element(form).not.toBeInTheDocument();
   await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
 
+  const save = drawer.getByRole("button", { name: "Save settings" });
+  await expect.element(save).toBeDisabled();
+  await expect.element(interval).toHaveValue(20);
+  await expect.element(assigned).toBeChecked();
+  await expect.element(mute).toBeChecked();
+  await interval.fill("0");
+  await expect.element(save).toBeEnabled();
+  await assigned.click();
+  await mute.click();
   await name.fill("Checkout QA");
   await story.fill(storyUrl);
   await bindButton.click();
@@ -328,12 +388,24 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   expect(saveConfig).not.toHaveBeenCalled();
 
   await targetBranch.fill("release/checkout");
-  await drawer.getByRole("button", { name: "Save settings" }).click();
+  await save.click();
   await expect.element(drawer).not.toBeInTheDocument();
   await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
   await expect(saveConfig.mock.results[0]?.value).resolves.toEqual({
+    meeglePollIntervalMinutes: 0,
+    onlyAssignedToMe: false,
+    groupChatMuted: false,
     projects: [{ ...bound, name: "Checkout QA", targetBranch: "release/checkout" }],
   });
+
+  await screen.getByRole("button", { name: "Bug settings" }).click();
+  await expect.element(interval).toHaveValue(0);
+  await expect.element(assigned).not.toBeChecked();
+  await expect.element(mute).not.toBeChecked();
+  await mute.click();
+  await save.click();
+  await expect.element(drawer).not.toBeInTheDocument();
+  await expect(saveConfig.mock.results[1]?.value).resolves.toEqual({ groupChatMuted: true });
 });
 
 function BugNavigationView() {
