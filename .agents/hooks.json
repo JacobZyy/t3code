@@ -1,0 +1,23 @@
+{
+  "t3code-oxlint": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/ai-lint-hook.mjs --harness=agy",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../scripts/ai-lint-hook.mjs --harness=agy",
+        "timeout": 30
+      }
+    ]
+  }
+}

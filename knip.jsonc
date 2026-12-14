@@ -32,6 +32,7 @@
       // does not trace.
       "entry": [
         // These fixture scripts are injected into a browser page by path.
+        "ai-lint-hook.mjs",
         "fixtures/*/*.js",
         "knip-schemas.ts",
         "linux-after-pack.ts",

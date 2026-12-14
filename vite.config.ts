@@ -190,6 +190,7 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
+      ".jtao/**",
       ".repos/**",
       "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
@@ -227,6 +228,8 @@ export default defineConfig({
   },
   lint: {
     ignorePatterns: [
+      ".jtao",
+      ".jtao/**",
       ".repos",
       ".repos/**",
       "infra/task-cache/vendor/**",
@@ -705,6 +708,22 @@ export default defineConfig({
         ],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
+        },
+      },
+      {
+        files: ["apps/web/src/components/jtao/**/*.{ts,tsx}", "apps/server/src/jtao/**/*.ts"],
+        excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+        rules: {
+          "eslint/max-lines": ["warn", { max: 400, skipBlankLines: true, skipComments: true }],
+          "eslint/max-lines-per-function": [
+            "warn",
+            { max: 160, skipBlankLines: true, skipComments: true },
+          ],
+          "eslint/complexity": ["warn", 20],
+          "eslint/max-depth": ["warn", 4],
+          "eslint/max-params": ["warn", 4],
+          "eslint/no-nested-ternary": "warn",
+          "react/jsx-max-depth": ["warn", { max: 8 }],
         },
       },
     ],

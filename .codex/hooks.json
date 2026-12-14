@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch|edit_file|write_file|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/ai-lint-hook.mjs --harness=codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/ai-lint-hook.mjs --harness=codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
