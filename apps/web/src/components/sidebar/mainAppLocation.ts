@@ -7,17 +7,19 @@ import { isAssistantPath } from "../assistant/routeState";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
-  return pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/usage";
+  return (
+    pathname === "/settings" ||
+    pathname.startsWith("/settings/") ||
+    pathname === "/usage" ||
+    pathname === "/usage/"
+  );
 }
 
 export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
     isAssistantPath(pathname) ||
-    pathname === "/pull-requests" ||
-    pathname === "/issues" ||
-    pathname === "/workflows" ||
-    pathname === "/jtao"
+    /^\/(pull-requests|issues|workflows|jtao)\/?$/.test(pathname)
   );
 }
 
