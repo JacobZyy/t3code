@@ -22925,13 +22925,7 @@
   "a9cab39c00554711": "jtao work items",
   "e4045df201fd8df9": "Feishu Bug Governance",
   "cc61c0e08d01bcfe": "All",
-  "de7e7eafe0c8b3c7": "New bugs",
   "2263d9174fc07d1d": "Resolved",
-  "babea4a394d08f16": "Search bugs",
-  "7396d44bd1e6a2d7": "Clear search",
-  "6524b58120c35baa": "Filter bugs by status",
-  "53827fd7eee72a56": "Bug list",
-  "0bd5ab116608298f": "No matching bugs",
   "84748f95ab58a145": [
     "Feishu Bug Governance · Total ",
     ["total"],
@@ -23108,5 +23102,345 @@
   "dca7329d87a1f4c5": "Refresh Feishu fields",
   "b7296abb4cd3bc29": ["Also fills ", ["field"]],
   "8441ff5504a7640a": "Feishu fields",
-  "2d82a3f7b9aad446": "Advanced options"
+  "2d82a3f7b9aad446": "Advanced options",
+  "5f996b4a4aa1507c": "Decision questions",
+  "48f7f6416a6849d0": ["jtao repositories found: ", ["discovered"]],
+  "80b0ce503ea4c3a0": "Could not scan folder",
+  "c4812958d99fe99f": "Waiting for dependencies",
+  "e2409a74e480d0c1": "Blocked",
+  "5fd976cf4c845daa": "Awaiting merge",
+  "c2ffaed48015a57d": "Awaiting push",
+  "fd0a7c2b18ce228b": "Not started",
+  "2f86bf3c18f50f91": "Pushed",
+  "512c0fd8ae5f4b68": "Archived",
+  "0b8750209d216fb3": "Search work items",
+  "0f495b9b6f744b5c": "Work item views",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "List",
+  "0fcfe44cf5ebcae5": "Dependency graph",
+  "d94c3373c66f9494": "Scan folder",
+  "73d02dd13ebf9eb9": "Workspace actions",
+  "8354c2135e389181": "Enter folder path to scan",
+  "c5c5ffe3ae7c836c": "Sync from T3 projects",
+  "3b89afbe41e33667": "Folder path",
+  "6bd07987f24eee95": "Scan",
+  "5fd3e9d8430ef53c": "Queued",
+  "c7f7061b6a8f948d": "No queued or paused work items",
+  "f29f7dfa5a918065": "Drag a queued or blocked work item here to start it.",
+  "e286d769ef7d35f9": "No blocked work items or conflicts",
+  "0800f9bd14d0f249": "No merged commits awaiting push",
+  "4e9be27a00f80639": "Drag a work item here from Awaiting push to push the primary branch.",
+  "08b9ffe03860719a": "No archived work items",
+  "4e1781d70e831cb8": "Restore to Completed",
+  "b43c98ccae26841f": "Drag an archived work item here to restore it.",
+  "fb43b88966e7fc13": ["Waiting for upstream work items (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Start a thread from this work item",
+  "d34e472dd7c65292": ["Start a thread from work item ", ["title"]],
+  "eb05ace3f70d882c": "Drop to archive work item",
+  "ad8bb1bae94a8dcd": "Drop to cancel work item",
+  "4ce164a8fb5d1551": [
+    "Drop · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Hide older work items",
+  "9acaa43f7a792001": [
+    "Cancel “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”? This stops all scheduled runs for this work item."
+  ],
+  "6dfff4940f769826": "Confirm cancellation",
+  "8c17561f7da0aefa": "Push required",
+  "d97cdf022c744ffc": "After completion",
+  "628288952c69d1b7": "Pushed ✓",
+  "3cb2fb1d5c7ab3d5": "Merge blocked",
+  "b5d3092978583aa6": "Retried",
+  "5f3b4f83d48c5aaa": "Upstream work item not registered",
+  "71431c77f7a05d63": ["Could not copy ", ["label"]],
+  "a1955f32eaacba0f": ["Copied ", ["label"]],
+  "33f6991b0dac68ff": ["jtao repositories synced: ", ["count"]],
+  "a89600612d1f7050": [
+    "No new .jtao databases found in the T3 projects checked (",
+    ["count"],
+    ")."
+  ],
+  "cfab4492c4e1d9a2": "Sync failed",
+  "f3fb13a2608c7380": "Live sync",
+  "70450f976f95d20f": "Not ready",
+  "283ae749c6d2679f": "Needs intervention",
+  "58d8a8a5dd144055": "Blocked or awaiting merge",
+  "4d77eb3275ae88ab": "No blockers",
+  "a282660cafce2c43": ["Waiting for dependencies: ", ["count"]],
+  "2492b4788cac1413": "Active background tasks",
+  "41e9564e384c9ca4": "Ready to push",
+  "5cdb032dc1e56d9d": "Merged and ready to push",
+  "abb05d197f9e1f77": "All synced",
+  "2558122af1fbb3ab": ["Pushed: ", ["count"]],
+  "45f47d3ba12b483c": ["Steps ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Worktree path",
+  "a6b06ee78000826b": ["Retry ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Updated ", ["time"]],
+  "db19d86aef584fb3": ["Commit hash ", ["hash"]],
+  "826e107e6929cde9": "✓ Copied",
+  "5f5b5120164b4f96": "Work item list",
+  "a7f7c7c39996de84": "Clear current thread filter",
+  "4d906a39e03b86cd": "Clear repository filter for the current thread",
+  "347a4e9659be69d2": "Work item dependencies",
+  "144f278d95a2fc3c": "Work item board",
+  "35bd24d1e3ea501f": ["Install the latest version of jtao with support for ", ["command"], "."],
+  "ff6c392262a3629b": "Start thread",
+  "aab86eba44af3130": "Copy worktree path",
+  "2099c41148e58189": "Retried",
+  "255f3a01f04ce2cb": "Waiting for",
+  "17c811e2c1975f60": "Current step",
+  "2e1c9ebe7fe2cbcc": [
+    "Work items: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Select a card to view steps and logs.",
+  "c49490abf74edfc8": "Select a card to view live steps and logs.",
+  "f860324569e855d2": "Needs immediate attention",
+  "064a3eb04bf109cc": "Running and queued",
+  "c9ff86857bc614c4": "Ready to push",
+  "9d5940c7f1a6967c": "Pending and recent work items",
+  "3218fc5ff3ce2314": [
+    "Show more completed work items (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Filtered",
+  "74ee02fd98e0b03c": [
+    "Current thread: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Reset filters",
+  "6070dcf561b4195a": [
+    "Repositories: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Work items:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    "Could not read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Local jtao service unavailable",
+  "02c96e34d0d7107e": "Check again and start",
+  "da58bb0e59cdfeb2": "Connecting to the local jtao service…",
+  "f48866d2c92b6247": "No jtao work items yet",
+  "b83c890daa856f29": [
+    "Find ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in your T3 Code projects or scan a local folder."
+  ],
+  "a89d7f790eaa5216": [
+    "Dependencies: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Linked work items:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Linked only",
+  "d85f74da0153eaf5": "Select a work item for details · Drag to pan · ⌘/Ctrl + scroll to zoom",
+  "38276839af22a2e1": "No dependencies between work items",
+  "40e565561c031d2a": [
+    "No matching work items declare",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Use the board to track progress and manage delivery."
+  ],
+  "214c6d8954ddb5db": "No work items match these filters.",
+  "bfd211aef6285aa9": "Show all work items",
+  "1c11a862a61259a5": "Could not load the log",
+  "c4af39c66d5117fc": "Log truncated. Showing the last 32 KB.",
+  "c8f8977c55a81ce4": ["No log lines contain “", ["query"], "”."],
+  "a9e9bb0e808553dc": "Conflicting files",
+  "bca16b74a43a1b5a": "Changes in the primary worktree",
+  "d9acd7d47ea791a9": "Committed and awaiting push",
+  "4ed7f40b5929e606": [["branch"], " (ahead by ", ["count"], ") · No commits yet"],
+  "570df42ffc618be4": [["branch"], " · No commits yet"],
+  "1f6b6c5e9ca7fdc7": "No commits yet",
+  "7199dfc6969abee3": "Failures and retries",
+  "8cdc5f8542d83279": "Reason for block",
+  "90ccec40604a0e75": "Passed",
+  "9f6c523d5c8281ea": "In progress",
+  "60f4715699e99332": "Verification command",
+  "3d7bbc303ccd2dd1": "More actions",
+  "9a51c9ac1bb9e7b7": "Run summary",
+  "86df658d6832328e": "Commit hash",
+  "c5ff6aeb71b1b02e": "Archive work item",
+  "4081838b6e16e6ec": "Work item overview",
+  "2a271be530feb75a": ["Elapsed: ", ["time"]],
+  "f9cd847d3bde765b": "No time recorded",
+  "c78f59dccf434de1": "Collapse objective",
+  "28a6360494a732be": "Merge error",
+  "3c9c86c97145a4c2": "Hide raw error",
+  "a1cd75a1483bdbae": "Show raw error",
+  "28f0a5f0c425e587": "Step view",
+  "d24472a9fb45f7f6": "This work item has no nodes yet.",
+  "438d7a4d22c00590": "Filter log by keyword…",
+  "90c8b4333ab4bc05": "Filter run log",
+  "c985d6ead1f96217": "Clear log filter",
+  "3dc10b29f93b0af0": "Run log",
+  "20c3c695e84509b8": "Loading run log…",
+  "ec911762fddbd79c": "No output yet. The task hasn't started or the log is empty.",
+  "ee97d9388a5da031": "Commit message",
+  "c8455e8b62a27dae": "Primary branch status",
+  "9d884ee1f619ed6b": [["branch"], " (commits ahead of remote: ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Git repository with no work item commits yet",
+  "b54a0e5213c069a3": "Isolated worktree path",
+  "8ed8456b1ba1b2e9": "Completed ✓",
+  "f59653c8a151d345": "Run mode and status",
+  "76cf97786e64f327": "Background run has not started",
+  "08e1eb1b93811fc4": "Process ID",
+  "913d5446d9ee0a2c": "No active process",
+  "0a906b60b50b43cf": "Workspace path",
+  "3524e3d6a89b5e00": "Primary repository",
+  "e35a0079875fb2a2": "Log file path",
+  "06833c1a3d034eac": "Source thread",
+  "7ce8f266b60e67e9": "Original transcript file",
+  "8bb48e69ec74d05d": "Last updated",
+  "98efa2e01040fa9f": "Archived at",
+  "219d024b68f9ae77": [
+    "Attempt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Output and handoff summary",
+  "907b69c8a7f51573": "Acceptance criteria",
+  "0aad32fb797b7d68": "Verification command (verifySpec)",
+  "4d09d21ae945c313": "No summary or verification command for this step yet.",
+  "34ef56e172d3bfb7": "This work item has no steps yet.",
+  "9b5df864942c7460": "Cancel run",
+  "a33858b780bd64de": "Copy work item ID",
+  "3a9acec61c948203": "Copy run summary",
+  "5648de6a58fb569a": "Copy full commit hash",
+  "0b2bd2d207318488": "Refresh status",
+  "6aa0d4773e493010": [
+    "Total ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Total retries: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Copy error",
+  "f846408fc6737d84": "Start troubleshooting thread",
+  "943723b0e70de121": [
+    "Blocked step: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "View step details",
+  "8cfd1cdbc773df82": "Running now",
+  "92273ff813a8cbf9": "View live log",
+  "d2795f0500e3b17a": "Dependencies",
+  "b6a7dceb017ad14e": "Push primary branch",
+  "24b3b4a83aad6bbc": "Steps and acceptance",
+  "4d0c5be3b94e349b": "Live log",
+  "bd0ab39534c17730": "Delivery and run details",
+  "ead341fb86fc9b9c": "Step list",
+  "bde9e778cc7007a4": "DAG view",
+  "262e3a76d43b7238": "Select a node to see its acceptance criteria and retries below.",
+  "f5ed5aa5624019b8": "Passed",
+  "622a159ad0eabdcb": "Running",
+  "a0ed30f78ead78f5": "Awaiting scheduling",
+  "25911e4a4804b73e": "Blocked",
+  "a3d18d6c2d280429": [
+    "Current step: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Follow log",
+  "049917398c5c5f0b": "Git delivery and worktree",
+  "1a546297af96b6c9": "Work item dependencies",
+  "0bd2a207be8e648b": "No dependencies",
+  "68b3989105fd4f6a": "Dependent work items",
+  "20406846356628f8": "No other work items depend on this one.",
+  "cf40f8d00d4c5937": "Run environment and origin",
+  "f6415a7e4cff3a8b": "Alive",
+  "c6f02e83a66cd9dd": [["count"], "mo"],
+  "b23f85a777e5e54b": "Merge conflict",
+  "1638027be873b405": "Merge blocked · Rebase conflict",
+  "7788650687ec5661": "Your worktree commits are safe. Resolve the conflicts, then select “Retry merge” to merge into the primary branch.",
+  "1a08037f42ae0305": "Primary worktree has changes",
+  "6c53afcddd584b7d": "Merge blocked · Uncommitted changes in the primary worktree",
+  "2978dc7d5054d677": "Commit or stash the changes in the primary worktree, then select “Retry merge”.",
+  "8547fe2562b67f3a": "Your worktree commits are safe. Resolve the issue, then select “Retry merge”.",
+  "b626c8d7aa0a83b8": "Pause run",
+  "434e56cd74e98446": "Pause",
+  "ee3624f690dee81b": "Run now",
+  "2d465f8d154e02e1": "Resume run",
+  "201d23b39a70d0df": "Resume",
+  "32bea3b8fb21c6f9": "Retry merge",
+  "abb31d6c5223e874": "Retry run",
+  "7eeed239725ce652": "Start run",
+  "b72e8f72cbb9e9b3": "Start",
+  "312e1efb54985cbf": ["Push primary branch (", ["ahead"], ")"],
+  "a79c7371700c9851": "Push primary branch",
+  "eb4b4bdfec9dbb03": "Push",
+  "75c3326107b1764c": "✓ Passed",
+  "3621b68bdaed7854": "Skipped",
+  "2d9019adf309bc07": "Awaiting scheduling",
+  "0e8ee82319aa6389": "Integration step",
+  "226cad5a8500ba98": "Merge gate",
+  "e26a66d3e148753a": "Cancel work item",
+  "1ec5797185801905": "Skip dependencies and run now"
 }

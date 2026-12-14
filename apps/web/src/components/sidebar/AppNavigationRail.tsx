@@ -22,6 +22,7 @@ import {
 } from "../jtao/routeState";
 import { useActiveSessionRepoContext } from "../jtao/useT3JtaoBridge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useSidebarMobile } from "../ui/sidebar";
 import { getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
 
 export type AppSidebarMode = "home" | "jtao" | "bugs";
@@ -97,6 +98,7 @@ function RailButton({
   readonly onClick: () => void;
   readonly children?: ReactNode;
 }) {
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   return (
     <SharedTooltipTrigger
       side="right"
@@ -107,7 +109,10 @@ function RailButton({
           data-testid={`nav-rail-${item}`}
           aria-label={label}
           aria-pressed={active}
-          onClick={onClick}
+          onClick={() => {
+            if (isMobile) setOpenMobile(false);
+            onClick();
+          }}
           className={cn(
             "relative flex size-9 cursor-pointer items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
             active
@@ -171,6 +176,10 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   };
 
   const handleSelectBugs = () => {
+    if (props.mode === "bugs") {
+      void navigate({ to: "/jtao", search: { mode: "bugs" } });
+      return;
+    }
     void navigate({ href: readLastBugsHref() });
   };
 

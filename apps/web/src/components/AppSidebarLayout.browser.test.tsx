@@ -3,9 +3,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../test/render";
-import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
-import { __setClientSettingsForTests } from "../hooks/useSettings";
+import { act, render } from "../../test/render";
+import {
+  SidebarFooter,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "./ui/sidebar";
+import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
@@ -20,6 +26,83 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+
+function NavigationLayout() {
+  return (
+    <AppSidebarLayout>
+      <SidebarInset>
+        <WorkspacePageHeader>
+          <span>Page title</span>
+        </WorkspacePageHeader>
+      </SidebarInset>
+    </AppSidebarLayout>
+  );
+}
+
+describe("board navigation", () => {
+  it("keeps the rail in place and preserves the Home sidebar's width and collapse state", async () => {
+    await page.viewport(1280, 800);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(<NavigationLayout />);
+    const home = screen.getByTestId("nav-rail-home");
+    const workItems = screen.getByTestId("nav-rail-jtao");
+    const bugs = screen.getByTestId("nav-rail-bugs");
+    const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+    const main = screen.getByRole("main");
+    const homeWidth = main.element().getBoundingClientRect().left;
+    const { x, y } = home.element().getBoundingClientRect();
+    expect(homeWidth).toBeGreaterThan(48);
+
+    for (const button of [workItems, bugs]) {
+      await button.click();
+      await expect.element(button).toHaveAttribute("aria-pressed", "true");
+      await expect.element(toggle).not.toBeInTheDocument();
+      expect(screen.container.querySelector('[data-sidebar="rail"]')).toBeNull();
+      expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
+      expect(main.element().getBoundingClientRect().left).toBe(48);
+    }
+    const title = screen.getByText("Page title");
+    const boardTitleLeft = title.element().getBoundingClientRect().left;
+    await home.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(main.element().getBoundingClientRect().left).toBe(homeWidth);
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await act(() => screen.router!.navigate({ to: "/jtao", search: { mode: "bugs" } }));
+    await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
+    expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
+    expect(main.element().getBoundingClientRect().left).toBe(48);
+    expect(title.element().getBoundingClientRect().left).toBe(boardTitleLeft);
+    await userEvent.keyboard("{Control>}b{/Control}");
+    await home.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+  });
+
+  it("closes the mobile navigation sheet after switching and lets each view reopen it", async () => {
+    await page.viewport(375, 800);
+    await using screen = await render(<NavigationLayout />);
+    const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+    const title = screen.getByText("Page title");
+    for (const [mode, href] of [
+      ["bugs", "/jtao?mode=bugs"],
+      ["jtao", "/jtao"],
+      ["home", "/"],
+    ]) {
+      await expect.element(toggle).toBeVisible();
+      expect(title.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        toggle.element().getBoundingClientRect().right,
+      );
+      await toggle.click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByTestId(`nav-rail-${mode}`).click();
+      await expect.element(sheet).not.toBeInTheDocument();
+      expect(screen.router!.state.location.href).toBe(href);
+      expect(screen.getByRole("main").element().getBoundingClientRect().left).toBe(0);
+    }
+  });
+});
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
@@ -67,7 +150,7 @@ describe("sidebar toggle shortcut", () => {
       );
 
       const triggerIcon = screen.container.querySelector<SVGElement>(
-        '[data-sidebar="trigger"] svg',
+        '[data-sidebar-control] [data-sidebar="trigger"] svg',
       )!;
       const footerIcon = screen.container.querySelector<SVGElement>('[data-testid="footer-icon"]')!;
 

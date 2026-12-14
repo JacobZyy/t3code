@@ -8,7 +8,6 @@ import {
   findFocusNode,
   formatDurationMs,
   nodeStatusText,
-  partitionSidebarItems,
   resolveKanbanColumn,
   resolveKanbanDropAction,
   resolvePrimaryAction,
@@ -83,7 +82,7 @@ describe("jtao web helpers", () => {
     expect(formatDurationMs(3_720_000)).toBe("1h 2m");
   });
 
-  it("partitions sidebar items into attention, active, pending, and completed", () => {
+  it("counts attention and delivery states for the work item filters", () => {
     const items = [
       makeItem({ id: "1", state: "blocked" }),
       makeItem({ id: "2", state: "merge_pending" }),
@@ -97,12 +96,6 @@ describe("jtao web helpers", () => {
       }),
       makeItem({ id: "7", state: "paused" }),
     ];
-    const groups = partitionSidebarItems(items);
-    expect(groups.attention.map((i) => i.id)).toEqual(["1", "2"]);
-    expect(groups.active.map((i) => i.id)).toEqual(["3", "4"]);
-    expect(groups.pending.map((i) => i.id)).toEqual(["5", "7"]);
-    expect(groups.completed.map((i) => i.id)).toEqual(["6"]);
-
     const counts = computeFilterCounts(items);
     expect(counts.all).toBe(7);
     expect(counts.attention).toBe(2);
@@ -119,7 +112,10 @@ describe("jtao web helpers", () => {
     expect(resolvePrimaryAction(mergeItem)?.kind).toBe("retry");
 
     const pushable = makeItem({ state: "done", canPush: true, primaryAhead: 2 });
-    expect(resolvePrimaryAction(pushable)).toMatchObject({ kind: "push", label: "推送主分支 (2)" });
+    expect(resolvePrimaryAction(pushable)).toMatchObject({
+      kind: "push",
+      label: "Push primary branch (2)",
+    });
   });
 
   it("derives downstream dependents across projects", () => {
@@ -217,6 +213,7 @@ describe("jtao web helpers", () => {
       workItem: "wi-1",
       node: "N2",
       filter: "blocked",
+      view: "graph",
     });
     expect(parseJtaoRouteSearch({ view: "graph", filter: "running" })).toEqual({
       filter: "running",
@@ -346,43 +343,43 @@ describe("jtao web helpers", () => {
 
     expect(resolveKanbanDropAction(runningItem, "queue")).toEqual({
       action: "pause",
-      label: "暂停执行",
+      label: "Pause run",
     });
     expect(resolveKanbanDropAction(idleItem, "running")).toEqual({
       action: "start",
-      label: "启动执行",
+      label: "Start run",
     });
     expect(resolveKanbanDropAction(pausedItem, "running")).toEqual({
       action: "resume",
-      label: "继续执行",
+      label: "Resume run",
     });
     expect(resolveKanbanDropAction(waitingItem, "running")).toEqual({
       action: "start_now",
-      label: "跳过依赖立即执行",
+      label: "Skip dependencies and run now",
     });
     expect(resolveKanbanDropAction(blockedItem, "running")).toEqual({
       action: "retry",
-      label: "继续重试",
+      label: "Retry run",
     });
     expect(resolveKanbanDropAction(mergeItem, "running")).toEqual({
       action: "retry",
-      label: "重试合入",
+      label: "Retry merge",
     });
     expect(resolveKanbanDropAction(toPushItem, "done")).toEqual({
       action: "push",
-      label: "推送主分支",
+      label: "Push primary branch",
     });
     expect(resolveKanbanDropAction(doneItem, "archive")).toEqual({
       action: "archive",
-      label: "归档工单",
+      label: "Archive work item",
     });
     expect(resolveKanbanDropAction(archivedItem, "done")).toEqual({
       action: "unarchive",
-      label: "取消归档",
+      label: "Unarchive",
     });
     expect(resolveKanbanDropAction(runningItem, "cancel")).toEqual({
       action: "cancel",
-      label: "终止工单",
+      label: "Cancel work item",
       needsConfirm: true,
     });
 

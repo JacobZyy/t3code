@@ -520,6 +520,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
   await expectLinks(dialog);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expectLinks(article);
+  await expect.element(article.getByRole("button", { name: /Unlink/ })).not.toBeInTheDocument();
   await article.getByRole("button", { name: live.title, exact: true }).click();
   expect(screen.router!.state.location.pathname).toBe("/remote/checkout");
   await article.getByRole("link", { name: item.title }).click();
@@ -527,10 +528,14 @@ it("links, opens and unlinks threads and work items by environment and workspace
     workspace: item.workspacePath,
     workItem: item.workItemId,
   });
-  await article.getByRole("button", { name: `Unlink thread ${current.title}` }).click();
-  await expect.element(article.getByText(current.title)).not.toBeInTheDocument();
   await article.getByRole("button", { name: BUG.title }).click();
-  await dialog.getByRole("button", { name: `Unlink work item ${item.title}` }).click();
+  const unlinkThread = dialog.getByRole("button", { name: `Unlink thread ${current.title}` });
+  const unlinkItem = dialog.getByRole("button", { name: `Unlink work item ${item.title}` });
+  await expect.element(unlinkThread).toHaveTextContent("Unlink");
+  await expect.element(unlinkItem).toHaveTextContent("Unlink");
+  await unlinkThread.click();
+  await expect.element(dialog.getByText(current.title)).not.toBeInTheDocument();
+  await unlinkItem.click();
   await expect.element(dialog.getByText(item.title)).not.toBeInTheDocument();
   await expect.element(dialog.getByText(ACTIVE_LINK.title)).toBeVisible();
   await expect.element(dialog.getByText(live.title)).toBeVisible();
@@ -562,6 +567,7 @@ it("keeps missing and archived threads removable without leaving the bug board",
     );
   let card: BugCard = { ...BUG, linkedThreads: [link, archived] };
   using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card }),
     "/api/jtao-bridge/bugs/threads/unlink": async (request) => {
       const { threadId } = await request.json();
       card = {
@@ -582,9 +588,14 @@ it("keeps missing and archived threads removable without leaving the bug board",
     await button.click();
     await expect.element(page.getByText("Thread not found or archived").first()).toBeVisible();
     expect(screen.router!.state.location.href).toBe("/jtao?mode=bugs");
-    await screen.getByRole("button", { name: `Unlink thread ${title}` }).click();
-    await expect.element(button).not.toBeInTheDocument();
   }
+  await screen.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  for (const { title } of [link, archived]) {
+    await dialog.getByRole("button", { name: `Unlink thread ${title}` }).click();
+    await expect.element(dialog.getByText(title)).not.toBeInTheDocument();
+  }
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect.element(screen.getByText("Linked threads")).not.toBeInTheDocument();
 });
 
@@ -646,6 +657,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     ...BUG,
     columnStatus: "out_of_scope",
     boundaryVerdict: "out_of_scope_backend",
+    boundaryReason: "The API dropped the selected variant.",
     meegleUrl: "https://project.feishu.cn/commerce/issue/detail/42",
     linkedWorkItems: [ACTIVE_LINK],
   };
@@ -672,7 +684,11 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     "/api/jtao-bridge/bugs/image": image,
   });
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
-  await screen.getByRole("button", { name: card.title }).click();
+  const article = screen.getByRole("article", { name: card.title });
+  await expect.element(article.getByRole("link", { name: "#42" })).toBeVisible();
+  await expect.element(article.getByText(card.triageSummary)).not.toBeInTheDocument();
+  await expect.element(article.getByText(card.boundaryReason)).not.toBeInTheDocument();
+  await article.getByRole("button", { name: card.title }).click();
   const dialog = page.getByRole("dialog", { name: card.title });
   await expect.element(dialog.getByRole("status")).toHaveTextContent("Loading Feishu details…");
   const request = detail.mock.calls[0]![0];
@@ -742,6 +758,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     .toHaveAttribute("href", "/jtao?workspace=%2Frepos%2Fcommerce&workItem=fix-checkout");
   expect(dialog.element().textContent).toMatch(/Reproduced on staging.*Fix ready for review/);
   await expect.element(dialog.getByText(card.triageSummary)).toBeVisible();
+  await expect.element(dialog.getByText(card.boundaryReason)).toBeVisible();
   await expect
     .element(dialog.getByRole("button", { name: "Intervene in a T3 thread" }))
     .toBeVisible();
@@ -954,10 +971,13 @@ it("falls back to local details and retries failed Feishu sync from the resolved
   const resolved = screen.getByRole("region", { name: "Resolved" });
   const retry = resolved.getByRole("button", { name: "Retry Feishu sync" });
   await expect.element(retry).not.toBeInTheDocument();
+  await expect.element(resolved.getByText("Feishu sync failed")).toBeVisible();
+  await expect.element(resolved.getByText(card.externalSyncError)).not.toBeInTheDocument();
   await resolved.getByRole("button", { name: card.title }).click();
   const detail = page.getByRole("dialog", { name: card.title });
   await expect.element(detail.getByRole("alert").getByText("Meegle offline")).toBeVisible();
   await expect.element(detail.getByText(card.description)).toBeVisible();
+  await expect.element(detail.getByText(card.externalSyncError)).toBeVisible();
   await expect
     .element(detail.getByRole("button", { name: "Retry Feishu sync" }))
     .not.toBeInTheDocument();
@@ -1268,8 +1288,12 @@ it("keeps bug navigation and selection separate from work items", async () => {
     id: "bug-profile",
     title: "Profile name is clipped",
     columnStatus: "needs_human",
+    triageSummary: "",
+    decisionQuestions: ["Should the full name wrap?"],
   } satisfies BugCard;
-  using _fetch = stubBugRequests(() => bugSnapshot([BUG, needsInput]));
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG, needsInput]), {
+    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card: needsInput }),
+  });
   await using screen = await render(
     <SharedTooltipProvider>
       <BugNavigationView />
@@ -1281,8 +1305,6 @@ it("keeps bug navigation and selection separate from work items", async () => {
   const home = screen.getByTestId("nav-rail-home");
   const workItems = screen.getByTestId("nav-rail-jtao");
   const bugs = screen.getByTestId("nav-rail-bugs");
-  const sidebar = screen.getByRole("navigation", { name: "Feishu Bug Governance" });
-  const bugRow = sidebar.getByRole("button", { name: BUG.title });
   const bugHeading = screen.getByRole("heading", { name: BUG.title });
 
   await expect.element(home).toHaveAttribute("aria-pressed", "true");
@@ -1296,17 +1318,19 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
 
-  const retest = sidebar.getByRole("button", { name: "Awaiting my retest 1" });
-  await retest.click();
-  await expect
-    .element(sidebar.getByRole("button", { name: needsInput.title }))
-    .not.toBeInTheDocument();
-  const search = sidebar.getByRole("searchbox", { name: "Search bugs" });
-  await search.fill("profile");
-  await expect.element(sidebar.getByText("No matching bugs")).toBeVisible();
-  await search.fill(BUG.id);
-  await bugRow.click();
-  await expect.element(bugRow).toHaveAttribute("aria-current", "location");
+  await expect.element(screen.getByTestId("jtao-bug-sidebar")).not.toBeInTheDocument();
+  const article = screen.getByRole("article", { name: needsInput.title });
+  await expect.element(article.getByText(needsInput.description)).not.toBeInTheDocument();
+  const question = needsInput.decisionQuestions[0]!;
+  await expect.element(article.getByText(question)).not.toBeInTheDocument();
+  await article.getByRole("button", { name: needsInput.title }).click();
+  const detail = page.getByRole("dialog", { name: needsInput.title });
+  await expect.element(detail.getByRole("heading", { name: "Local triage" })).toBeVisible();
+  await expect.element(detail.getByRole("heading", { name: "Decision questions" })).toBeVisible();
+  await expect.element(detail.getByText(question)).toBeVisible();
+  await detail.getByRole("button", { name: "Close" }).click();
+
+  await act(() => router.navigate({ to: "/jtao", search: { mode: "bugs", bug: BUG.id } }));
   await expect.element(bugHeading).toHaveFocus();
   expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
 
@@ -1314,16 +1338,15 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
   await workItems.click();
   await expect.element(workItems).toHaveAttribute("aria-pressed", "true");
-  await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
+  await expect.element(screen.getByTestId("jtao-sidebar")).not.toBeInTheDocument();
   expect(router.state.location.href).toBe("/jtao");
 
   await home.click();
   await expect.element(home).toHaveAttribute("aria-pressed", "true");
   await bugs.click();
-  await expect.element(bugRow).toHaveAttribute("aria-current", "location");
+  await expect.element(bugHeading).toHaveFocus();
   expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
-  await sidebar.getByRole("button", { name: "Bug board" }).click();
-  await expect.element(bugRow).not.toHaveAttribute("aria-current");
+  await bugs.click();
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
   await expect.element(screen.locator.getByRole("region")).toHaveLength(6);
 });

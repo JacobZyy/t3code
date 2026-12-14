@@ -250,7 +250,7 @@ export function BugResolveDialog({
         else if (!open) onClose();
       }}
     >
-      <DialogPopup showCloseButton={!saving}>
+      <DialogPopup className="max-w-2xl" showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>{retry ? <T>Retry Feishu sync</T> : <T>Resolve Feishu bug</T>}</DialogTitle>
           <DialogDescription>

@@ -2,7 +2,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCorners,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
@@ -11,6 +11,8 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { restrictToWindowEdges } from "@dnd-kit/modifiers";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   ArchiveIcon,
@@ -38,7 +40,7 @@ import {
   STATE_META,
   effectiveStateLabel,
   findFocusNode,
-  formatRelativeTimeZh,
+  formatShortRelativeTime,
   resolveKanbanColumn,
   resolveKanbanDropAction,
   resolvePrimaryAction,
@@ -61,48 +63,48 @@ interface KanbanColumnSpec {
 const STANDARD_COLUMNS: readonly KanbanColumnSpec[] = [
   {
     id: "queue",
-    title: "待处理",
+    title: msg("Queued"),
     dotClass: "bg-muted-foreground/50",
-    emptyText: "暂无待启动或暂停的工单",
+    emptyText: msg("No queued or paused work items"),
   },
   {
     id: "running",
-    title: "执行中",
+    title: msg("Running"),
     dotClass: "bg-primary",
-    emptyText: "拖拽待处理或阻塞工单到此处即可启动",
+    emptyText: msg("Drag a queued or blocked work item here to start it."),
   },
   {
     id: "attention",
-    title: "需介入",
+    title: msg("Needs attention"),
     dotClass: "bg-destructive",
-    emptyText: "当前无阻塞或冲突工单",
+    emptyText: msg("No blocked work items or conflicts"),
   },
   {
     id: "to_push",
-    title: "待推送",
+    title: msg("Awaiting push"),
     dotClass: "bg-info",
-    emptyText: "暂无已合入待推送的提交",
+    emptyText: msg("No merged commits awaiting push"),
   },
   {
     id: "done",
-    title: "已完成",
+    title: msg("Completed"),
     dotClass: "bg-success",
-    emptyText: "将待推送工单拖入此处即可推送主分支",
+    emptyText: msg("Drag a work item here from Awaiting push to push the primary branch."),
   },
 ];
 
 const ARCHIVED_COLUMNS: readonly KanbanColumnSpec[] = [
   {
     id: "archived",
-    title: "已归档",
+    title: msg("Archived"),
     dotClass: "bg-muted-foreground/45",
-    emptyText: "暂无已归档工单",
+    emptyText: msg("No archived work items"),
   },
   {
     id: "done",
-    title: "恢复到已完成",
+    title: msg("Restore to Completed"),
     dotClass: "bg-success",
-    emptyText: "拖拽已归档工单到此处以取消归档",
+    emptyText: msg("Drag an archived work item here to restore it."),
   },
 ];
 
@@ -144,6 +146,7 @@ function KanbanCardContextLine(props: {
   readonly item: WorkItemProgress;
   readonly columnId: KanbanColumnId;
 }) {
+  const gt = useGT();
   const { item, columnId } = props;
   const focusNode = findFocusNode(item);
 
@@ -189,7 +192,9 @@ function KanbanCardContextLine(props: {
     const unmetCount = (item.dependsOn ?? []).filter((dep) => !dep.satisfied).length;
     return (
       <div className="truncate text-2xs text-info-foreground">
-        {unmetCount > 0 ? `等待 ${unmetCount} 个上游工单完成` : "等待前置依赖就绪"}
+        {unmetCount > 0
+          ? gt`Waiting for upstream work items (${{ count: unmetCount }})`
+          : gt`Waiting for dependencies`}
       </div>
     );
   }
@@ -206,7 +211,7 @@ function KanbanCardContextLine(props: {
     );
   }
 
-  if (item.statusLine && item.statusLine !== STATE_META[item.state].label) {
+  if (item.statusLine && item.statusLine !== STATE_META[item.state].statusLine) {
     return <div className="truncate text-2xs text-muted-foreground">{item.statusLine}</div>;
   }
 
@@ -235,8 +240,10 @@ function KanbanCardBody(props: {
   readonly onStartThread?: (item: WorkItemProgress) => void;
 }) {
   const { item, columnId, showProjectBadge, busy, isOverlay, dropPreviewLabel } = props;
+  const gt = useGT();
+  const m = useMessages();
   const meta = STATE_META[item.state];
-  const primaryAction = resolvePrimaryAction(item);
+  const primaryAction = resolvePrimaryAction(item, m);
   const showStateBadge =
     columnId === "queue" ||
     columnId === "attention" ||
@@ -260,7 +267,7 @@ function KanbanCardBody(props: {
               )}
             >
               <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
-              <span>{effectiveStateLabel(item)}</span>
+              <span>{effectiveStateLabel(item, m)}</span>
             </span>
           ) : null}
           <JtaoDeliveryBadge item={item} />
@@ -271,7 +278,7 @@ function KanbanCardBody(props: {
           </span>
         ) : (
           <span className="shrink-0 font-mono text-3xs tabular-nums text-muted-foreground">
-            {formatRelativeTimeZh(item.updatedAt)}
+            {formatShortRelativeTime(item.updatedAt, m)}
           </span>
         )}
       </div>
@@ -298,11 +305,11 @@ function KanbanCardBody(props: {
           >
             <SharedTooltipTrigger
               side="top"
-              label="用此工单发起会话"
+              label={gt`Start a thread from this work item`}
               render={
                 <button
                   type="button"
-                  aria-label={`用工单 ${item.title} 发起会话`}
+                  aria-label={gt`Start a thread from work item ${{ title: item.title }}`}
                   onClick={() => props.onStartThread?.(item)}
                   className="inline-flex size-6 cursor-pointer items-center justify-center rounded border border-border/80 bg-muted/40 text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
                 />
@@ -391,6 +398,8 @@ interface KanbanColumnProps {
 }
 
 function KanbanColumn(props: KanbanColumnProps) {
+  const m = useMessages();
+  const title = m(props.spec.title);
   const { setNodeRef, isOver } = useDroppable({
     id: props.spec.id,
   });
@@ -409,9 +418,9 @@ function KanbanColumn(props: KanbanColumnProps) {
     <section
       ref={setNodeRef}
       data-testid={`jtao-kanban-col-${props.spec.id}`}
-      aria-label={props.spec.title}
+      aria-label={title}
       className={cn(
-        "flex h-full min-h-0 min-w-44 flex-1 flex-col rounded-xl border transition-colors",
+        "flex h-full min-h-0 flex-1 flex-col rounded-xl border transition-colors",
         props.dropAction && isOver
           ? "border-primary bg-primary/8 ring-1 ring-inset ring-primary/35"
           : props.dropAction
@@ -423,7 +432,7 @@ function KanbanColumn(props: KanbanColumnProps) {
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("size-2 shrink-0 rounded-full", props.spec.dotClass)} aria-hidden />
-          <h2 className="truncate text-xs font-semibold text-foreground">{props.spec.title}</h2>
+          <h2 className="truncate text-xs font-semibold text-foreground">{title}</h2>
           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-3xs leading-none tabular-nums text-muted-foreground">
             {props.items.length}
           </span>
@@ -436,15 +445,23 @@ function KanbanColumn(props: KanbanColumnProps) {
               isOver ? "bg-primary text-primary-foreground" : "bg-primary/14 text-primary",
             )}
           >
-            松开 · {props.dropAction.label}
+            <T>
+              Drop · <Var>{m(props.dropAction.label)}</Var>
+            </T>
           </span>
         ) : null}
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
+      {/* Keep the card and drop targets on the same scroll ancestor during horizontal drags. */}
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-2 p-2",
+          isSourceColumn ? "overflow-hidden" : "overflow-y-auto",
+        )}
+      >
         {displayItems.length === 0 ? (
           <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/60 p-4 text-center text-2xs leading-relaxed text-muted-foreground">
-            {props.spec.emptyText}
+            {m(props.spec.emptyText)}
           </div>
         ) : (
           displayItems.map((item) => {
@@ -467,13 +484,15 @@ function KanbanColumn(props: KanbanColumnProps) {
         {hiddenCount > 0 ? (
           <div className="pt-1 text-center">
             <Button type="button" size="xs" variant="outline" onClick={props.onToggleShowAllDone}>
-              展开其余 {hiddenCount} 单
+              <T>
+                Show <Var>{hiddenCount}</Var> more
+              </T>
             </Button>
           </div>
         ) : isDoneColumn && props.showAllDone && props.items.length > INITIAL_DONE_LIMIT ? (
           <div className="pt-1 text-center">
             <Button type="button" size="xs" variant="ghost" onClick={props.onToggleShowAllDone}>
-              收起历史工单
+              <T>Hide older work items</T>
             </Button>
           </div>
         ) : null}
@@ -509,7 +528,7 @@ function ContextualDropDockZone(props: {
       ) : (
         <ArchiveIcon className="size-3.5" />
       )}
-      <span>松开以{props.label}</span>
+      <span>{props.label}</span>
     </div>
   );
 }
@@ -533,6 +552,8 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
   onAction,
   onStartThread,
 }: JtaoKanbanBoardProps) {
+  const m = useMessages();
+  const gt = useGT();
   const [activeDragKey, setActiveDragKey] = useState<string | null>(null);
   const [overTargetId, setOverTargetId] = useState<KanbanDropTargetId | null>(null);
   const [pendingCancelItem, setPendingCancelItem] = useState<WorkItemProgress | null>(null);
@@ -606,7 +627,8 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={pointerWithin}
+      autoScroll={{ threshold: { x: 0.05, y: 0.2 } }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragCancel={handleDragCancel}
@@ -621,7 +643,10 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
             <div className="flex min-w-0 items-center gap-2 text-destructive-foreground">
               <XCircleIcon className="size-4 shrink-0" />
               <span className="truncate font-medium">
-                确认终止工单「{pendingCancelItem.title}」？终止后将停止调度执行。
+                <T>
+                  Cancel “<Var>{pendingCancelItem.title}</Var>”? This stops all scheduled runs for
+                  this work item.
+                </T>
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -635,7 +660,7 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
                   onAction(target, "cancel");
                 }}
               >
-                确认终止
+                <T>Confirm cancellation</T>
               </Button>
               <Button
                 type="button"
@@ -643,13 +668,18 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
                 variant="ghost"
                 onClick={() => setPendingCancelItem(null)}
               >
-                取消
+                <T>Cancel</T>
               </Button>
             </div>
           </div>
         ) : null}
 
-        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]",
+            activeFilter === "archived" ? "*:min-w-44" : "*:min-w-[20.75rem]",
+          )}
+        >
           {columns.map((spec) => {
             const dropAction = activeDragItem
               ? resolveKanbanDropAction(activeDragItem, spec.id)
@@ -675,24 +705,34 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
 
         {canDropArchive || canDropCancel ? (
           <div className="flex shrink-0 items-center gap-3">
-            {canDropArchive ? <ContextualDropDockZone id="archive" label="归档工单" /> : null}
+            {canDropArchive ? (
+              <ContextualDropDockZone id="archive" label={gt`Drop to archive work item`} />
+            ) : null}
             {canDropCancel ? (
-              <ContextualDropDockZone id="cancel" label="终止工单" destructive />
+              <ContextualDropDockZone
+                id="cancel"
+                label={gt`Drop to cancel work item`}
+                destructive
+              />
             ) : null}
           </div>
         ) : null}
       </div>
 
-      <DragOverlay dropAnimation={null}>
+      <DragOverlay
+        className="pointer-events-none"
+        dropAnimation={null}
+        modifiers={[restrictToWindowEdges]}
+      >
         {activeDragItem ? (
-          <div className="w-56 rounded-lg border border-primary/50 bg-card p-2.5 shadow-lg">
+          <div className="rounded-lg border border-primary/50 bg-card p-2.5 shadow-lg">
             <KanbanCardBody
               item={activeDragItem}
               columnId={resolveKanbanColumn(activeDragItem)}
               showProjectBadge={showProjectBadge}
               busy={false}
               isOverlay
-              dropPreviewLabel={activeHoverAction?.label ?? null}
+              dropPreviewLabel={activeHoverAction ? m(activeHoverAction.label) : null}
             />
           </div>
         ) : null}

@@ -108,7 +108,6 @@ function BugBoardCard({
     id: card.id,
     disabled: !canDrag,
   });
-  const summary = card.triageSummary || card.description;
 
   return (
     <article
@@ -121,22 +120,19 @@ function BugBoardCard({
       )}
     >
       <div className="flex items-start justify-between gap-1">
-        <div className="relative min-w-0 space-y-1.5 wrap-anywhere">
-          <h3
-            id={headingId}
-            className="pt-0.5 text-sm leading-snug [--inline-button-text-align:start] [--inline-button-white-space:normal]"
-            ref={focused ? revealLinkedBug : undefined}
-            tabIndex={focused ? -1 : undefined}
+        <h3
+          id={headingId}
+          className="min-w-0 pt-0.5 text-sm leading-snug wrap-anywhere [--inline-button-text-align:start] [--inline-button-white-space:normal]"
+          ref={focused ? revealLinkedBug : undefined}
+          tabIndex={focused ? -1 : undefined}
+        >
+          <InlineButton
+            aria-haspopup="dialog"
+            onClick={() => onOpenDialog({ kind: "detail", id: card.id })}
           >
-            <InlineButton
-              aria-haspopup="dialog"
-              onClick={() => onOpenDialog({ kind: "detail", id: card.id })}
-            >
-              <span className="after:absolute after:inset-0">{card.title}</span>
-            </InlineButton>
-          </h3>
-          {summary && <p className="line-clamp-3 text-xs text-muted-foreground">{summary}</p>}
-        </div>
+            {card.title}
+          </InlineButton>
+        </h3>
         {canDrag && (
           <div className="shrink-0 touch-none">
             <Button
@@ -152,40 +148,19 @@ function BugBoardCard({
           </div>
         )}
       </div>
-      {(card.meegleWorkItemId || card.meegleUrl) && (
-        <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <BugIssueLink card={card} />
-        </div>
-      )}
-      {card.columnStatus === "needs_human" && card.decisionQuestions.length > 0 && (
-        <ul className="list-disc space-y-1 ps-4 text-xs wrap-anywhere text-muted-foreground">
-          {Array.from(new Set(card.decisionQuestions), (question) => (
-            <li key={question}>{question}</li>
-          ))}
-        </ul>
-      )}
-      {card.columnStatus === "out_of_scope" &&
-        card.boundaryReason &&
-        card.boundaryReason !== summary && (
-          <p className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">
-            {card.boundaryReason}
-          </p>
+      <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground empty:hidden">
+        <BugIssueLink card={card} />
+        {card.externalSyncStatus === "syncing" && (
+          <Badge variant="info">
+            <T>Syncing to Feishu</T>
+          </Badge>
         )}
-      {card.externalSyncStatus === "syncing" && (
-        <Badge variant="info">
-          <T>Syncing to Feishu</T>
-        </Badge>
-      )}
-      {retry && (
-        <div className="space-y-1">
+        {retry && (
           <Badge variant="error">
             <T>Feishu sync failed</T>
           </Badge>
-          <p className="text-xs wrap-anywhere text-destructive-foreground">
-            {card.externalSyncError}
-          </p>
-        </div>
-      )}
+        )}
+      </div>
       <BugLinks card={card} canOperate={canOperate} />
       {(card.columnStatus !== "resolved" || (retry && canOperate)) && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -350,7 +325,7 @@ export function JtaoBugKanbanBoard({
     <>
       <WorkspacePageHeader
         electron={isElectron}
-        className="@container justify-between border-b border-border"
+        className="@container justify-between border-b border-border max-sm:gap-2"
       >
         <h1 className="truncate text-sm font-semibold">
           <T>Bug board</T>
@@ -359,7 +334,7 @@ export function JtaoBugKanbanBoard({
           {pollIntervalMinutes !== undefined && (
             <span
               role="status"
-              className="text-end text-xs leading-tight text-muted-foreground tabular-nums"
+              className="text-end text-xs leading-tight text-muted-foreground tabular-nums @max-[270px]:max-w-14 @max-[270px]:text-2xs"
             >
               {pollIntervalMinutes === 0
                 ? gt`Auto-sync off`
@@ -424,7 +399,7 @@ export function JtaoBugKanbanBoard({
             onDragEnd={handleDrop}
           >
             <div className="min-h-0 flex-1 overflow-x-auto">
-              <div className="grid h-full grid-cols-[repeat(6,minmax(12rem,1fr))] gap-2.5">
+              <div className="grid h-full grid-cols-[repeat(6,minmax(20rem,1fr))] gap-2.5">
                 {COLUMNS.map((column) => (
                   <BugBoardColumn
                     key={column.id}

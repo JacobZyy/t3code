@@ -292,9 +292,11 @@ export function BugDetailDialog({
   for (const [index, url] of (detail?.imageUrls ?? []).entries()) {
     if (isBugLink(url) && !images.has(url)) images.set(url, index);
   }
+  const decisionQuestions = [...new Set(card.decisionQuestions)];
   const hasTriage =
     card.triageSummary ||
     card.boundaryReason ||
+    decisionQuestions.length > 0 ||
     card.resolutionReasonFinal ||
     card.externalSyncError;
 
@@ -305,7 +307,7 @@ export function BugDetailDialog({
         if (!open) onClose();
       }}
     >
-      <DialogPopup className="max-w-2xl" showCloseButton={false}>
+      <DialogPopup className="max-w-4xl" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>{card.title}</DialogTitle>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -415,6 +417,18 @@ export function BugDetailDialog({
                 {card.triageSummary && <p className="whitespace-pre-wrap">{card.triageSummary}</p>}
                 {card.boundaryReason && card.boundaryReason !== card.triageSummary && (
                   <p className="whitespace-pre-wrap text-muted-foreground">{card.boundaryReason}</p>
+                )}
+                {decisionQuestions.length > 0 && (
+                  <div>
+                    <h4 className="text-xs text-muted-foreground">
+                      <T>Decision questions</T>
+                    </h4>
+                    <ul className="list-disc space-y-1 ps-4">
+                      {decisionQuestions.map((question) => (
+                        <li key={question}>{question}</li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {card.resolutionReasonFinal && (
                   <div>

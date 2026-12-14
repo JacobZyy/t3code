@@ -23296,13 +23296,7 @@
   "a9cab39c00554711": "jtao-Aufgaben",
   "e4045df201fd8df9": "Feishu-Fehlerverwaltung",
   "cc61c0e08d01bcfe": "Alle",
-  "de7e7eafe0c8b3c7": "Neue Fehler",
   "2263d9174fc07d1d": "Behoben",
-  "babea4a394d08f16": "Fehler suchen",
-  "7396d44bd1e6a2d7": "Suche leeren",
-  "6524b58120c35baa": "Fehler nach Status filtern",
-  "53827fd7eee72a56": "Fehlerliste",
-  "0bd5ab116608298f": "Keine passenden Fehler",
   "84748f95ab58a145": [
     "Feishu-Fehlerverwaltung · Gesamt ",
     ["total"],
@@ -23479,5 +23473,345 @@
   "dca7329d87a1f4c5": "Feishu-Felder aktualisieren",
   "b7296abb4cd3bc29": ["Füllt auch „", ["field"], "“ aus"],
   "8441ff5504a7640a": "Feishu-Felder",
-  "2d82a3f7b9aad446": "Erweiterte Optionen"
+  "2d82a3f7b9aad446": "Erweiterte Optionen",
+  "5f996b4a4aa1507c": "Offene Entscheidungsfragen",
+  "48f7f6416a6849d0": ["Gefundene jtao-Repositorys: ", ["discovered"]],
+  "80b0ce503ea4c3a0": "Ordner konnte nicht gescannt werden",
+  "c4812958d99fe99f": "Wartet auf Abhängigkeiten",
+  "e2409a74e480d0c1": "Blockiert",
+  "5fd976cf4c845daa": "Wartet auf Merge",
+  "c2ffaed48015a57d": "Wartet auf Push",
+  "fd0a7c2b18ce228b": "Nicht gestartet",
+  "2f86bf3c18f50f91": "Gepusht",
+  "512c0fd8ae5f4b68": "Archiviert",
+  "0b8750209d216fb3": "Aufgaben suchen",
+  "0f495b9b6f744b5c": "Aufgabenansichten",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "Liste",
+  "0fcfe44cf5ebcae5": "Abhängigkeitsgraph",
+  "d94c3373c66f9494": "Ordner scannen",
+  "73d02dd13ebf9eb9": "Arbeitsbereichsaktionen",
+  "8354c2135e389181": "Ordnerpfad zum Scannen eingeben",
+  "c5c5ffe3ae7c836c": "Aus T3-Projekten synchronisieren",
+  "3b89afbe41e33667": "Ordnerpfad",
+  "6bd07987f24eee95": "Scannen",
+  "5fd3e9d8430ef53c": "In der Warteschlange",
+  "c7f7061b6a8f948d": "Keine wartenden oder pausierten Aufgaben",
+  "f29f7dfa5a918065": "Ziehe eine wartende oder blockierte Aufgabe hierher, um sie zu starten.",
+  "e286d769ef7d35f9": "Keine blockierten Aufgaben oder Konflikte",
+  "0800f9bd14d0f249": "Keine zusammengeführten Commits warten auf Push",
+  "4e9be27a00f80639": "Ziehe eine Aufgabe aus „Wartet auf Push“ hierher, um den Hauptbranch zu pushen.",
+  "08b9ffe03860719a": "Keine archivierten Aufgaben",
+  "4e1781d70e831cb8": "Als abgeschlossen wiederherstellen",
+  "b43c98ccae26841f": "Ziehe eine archivierte Aufgabe hierher, um sie wiederherzustellen.",
+  "fb43b88966e7fc13": ["Wartet auf vorgelagerte Aufgaben (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Thread zu dieser Aufgabe starten",
+  "d34e472dd7c65292": ["Thread zur Aufgabe „", ["title"], "“ starten"],
+  "eb05ace3f70d882c": "Zum Archivieren der Aufgabe ablegen",
+  "ad8bb1bae94a8dcd": "Zum Abbrechen der Aufgabe ablegen",
+  "4ce164a8fb5d1551": [
+    "Ablegen · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Ältere Aufgaben ausblenden",
+  "9acaa43f7a792001": [
+    "„",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "“ abbrechen? Damit werden alle geplanten Läufe dieser Aufgabe gestoppt."
+  ],
+  "6dfff4940f769826": "Abbruch bestätigen",
+  "8c17561f7da0aefa": "Push erforderlich",
+  "d97cdf022c744ffc": "Nach Abschluss",
+  "628288952c69d1b7": "Gepusht ✓",
+  "3cb2fb1d5c7ab3d5": "Merge blockiert",
+  "b5d3092978583aa6": "Erneut versucht",
+  "5f3b4f83d48c5aaa": "Vorgelagerte Aufgabe nicht registriert",
+  "71431c77f7a05d63": [["label"], " konnte nicht kopiert werden"],
+  "a1955f32eaacba0f": [["label"], " kopiert"],
+  "33f6991b0dac68ff": ["Synchronisierte jtao-Repositorys: ", ["count"]],
+  "a89600612d1f7050": [
+    "Keine neuen .jtao-Datenbanken in den geprüften T3-Projekten (",
+    ["count"],
+    ") gefunden."
+  ],
+  "cfab4492c4e1d9a2": "Synchronisierung fehlgeschlagen",
+  "f3fb13a2608c7380": "Live-Synchronisierung",
+  "70450f976f95d20f": "Nicht bereit",
+  "283ae749c6d2679f": "Eingriff erforderlich",
+  "58d8a8a5dd144055": "Blockiert oder wartet auf Merge",
+  "4d77eb3275ae88ab": "Keine Blockaden",
+  "a282660cafce2c43": ["Wartet auf Abhängigkeiten: ", ["count"]],
+  "2492b4788cac1413": "Aktive Hintergrundaufgaben",
+  "41e9564e384c9ca4": "Bereit zum Push",
+  "5cdb032dc1e56d9d": "Zusammengeführt und bereit zum Push",
+  "abb05d197f9e1f77": "Alles synchronisiert",
+  "2558122af1fbb3ab": ["Gepusht: ", ["count"]],
+  "45f47d3ba12b483c": ["Schritte ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Worktree-Pfad",
+  "a6b06ee78000826b": ["Wiederholung ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Aktualisiert: ", ["time"]],
+  "db19d86aef584fb3": ["Commit-Hash ", ["hash"]],
+  "826e107e6929cde9": "✓ Kopiert",
+  "5f5b5120164b4f96": "Aufgabenliste",
+  "a7f7c7c39996de84": "Filter für aktuellen Thread entfernen",
+  "4d906a39e03b86cd": "Repository-Filter für aktuellen Thread entfernen",
+  "347a4e9659be69d2": "Aufgabenabhängigkeiten",
+  "144f278d95a2fc3c": "Aufgabenboard",
+  "35bd24d1e3ea501f": [
+    "Installiere die neueste jtao-Version mit Unterstützung für ",
+    ["command"],
+    "."
+  ],
+  "ff6c392262a3629b": "Thread starten",
+  "aab86eba44af3130": "Worktree-Pfad kopieren",
+  "2099c41148e58189": "Erneut versucht",
+  "255f3a01f04ce2cb": "Wartet auf",
+  "17c811e2c1975f60": "Aktueller Schritt",
+  "2e1c9ebe7fe2cbcc": [
+    "Aufgaben: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Wähle eine Karte, um Schritte und Logs anzuzeigen.",
+  "c49490abf74edfc8": "Wähle eine Karte, um Schritte und Logs live zu verfolgen.",
+  "f860324569e855d2": "Sofortige Aktion erforderlich",
+  "064a3eb04bf109cc": "Aktiv und in der Warteschlange",
+  "c9ff86857bc614c4": "Bereit zum Push",
+  "9d5940c7f1a6967c": "Ausstehende und letzte Aufgaben",
+  "3218fc5ff3ce2314": [
+    "Weitere abgeschlossene Aufgaben anzeigen (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Gefiltert",
+  "74ee02fd98e0b03c": [
+    "Aktueller Thread: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Filter zurücksetzen",
+  "6070dcf561b4195a": [
+    "Repositorys: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Aufgaben: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " konnte nicht gelesen werden: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Lokaler jtao-Dienst nicht verfügbar",
+  "02c96e34d0d7107e": "Erneut prüfen und starten",
+  "da58bb0e59cdfeb2": "Verbindung zum lokalen jtao-Dienst wird hergestellt…",
+  "f48866d2c92b6247": "Noch keine jtao-Aufgaben",
+  "b83c890daa856f29": [
+    "Suche in deinen T3 Code-Projekten nach ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " oder durchsuche einen lokalen Ordner."
+  ],
+  "a89d7f790eaa5216": [
+    "Abhängigkeiten: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Verknüpfte Aufgaben: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Nur verknüpfte",
+  "d85f74da0153eaf5": "Aufgabe für Details auswählen · Ziehen zum Verschieben · ⌘/Strg + Scrollen zum Zoomen",
+  "38276839af22a2e1": "Keine Abhängigkeiten zwischen Aufgaben",
+  "40e565561c031d2a": [
+    "Keine passende Aufgabe deklariert ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Verfolge den Fortschritt und verwalte die Auslieferung auf dem Board."
+  ],
+  "214c6d8954ddb5db": "Keine Aufgaben entsprechen diesen Filtern.",
+  "bfd211aef6285aa9": "Alle Aufgaben anzeigen",
+  "1c11a862a61259a5": "Log konnte nicht geladen werden",
+  "c4af39c66d5117fc": "Log gekürzt. Die letzten 32 KB werden angezeigt.",
+  "c8f8977c55a81ce4": ["Keine Logzeile enthält „", ["query"], "“."],
+  "a9e9bb0e808553dc": "Dateien mit Konflikten",
+  "bca16b74a43a1b5a": "Änderungen im Haupt-Worktree",
+  "d9acd7d47ea791a9": "Committet und wartet auf Push",
+  "4ed7f40b5929e606": [["branch"], " (", ["count"], " voraus) · Noch keine Commits"],
+  "570df42ffc618be4": [["branch"], " · Noch keine Commits"],
+  "1f6b6c5e9ca7fdc7": "Noch keine Commits",
+  "7199dfc6969abee3": "Fehler und Wiederholungen",
+  "8cdc5f8542d83279": "Grund der Blockierung",
+  "90ccec40604a0e75": "Bestanden",
+  "9f6c523d5c8281ea": "In Bearbeitung",
+  "60f4715699e99332": "Prüfbefehl",
+  "3d7bbc303ccd2dd1": "Weitere Aktionen",
+  "9a51c9ac1bb9e7b7": "Zusammenfassung des Laufs",
+  "86df658d6832328e": "Commit-Hash",
+  "c5ff6aeb71b1b02e": "Aufgabe archivieren",
+  "4081838b6e16e6ec": "Aufgabenübersicht",
+  "2a271be530feb75a": ["Verstrichen: ", ["time"]],
+  "f9cd847d3bde765b": "Keine Zeit erfasst",
+  "c78f59dccf434de1": "Ziel einklappen",
+  "28a6360494a732be": "Merge-Fehler",
+  "3c9c86c97145a4c2": "Originalfehler ausblenden",
+  "a1cd75a1483bdbae": "Originalfehler anzeigen",
+  "28f0a5f0c425e587": "Schrittansicht",
+  "d24472a9fb45f7f6": "Diese Aufgabe hat noch keine Knoten.",
+  "438d7a4d22c00590": "Log nach Stichwort filtern…",
+  "90c8b4333ab4bc05": "Ausführungslog filtern",
+  "c985d6ead1f96217": "Logfilter löschen",
+  "3dc10b29f93b0af0": "Ausführungslog",
+  "20c3c695e84509b8": "Ausführungslog wird geladen…",
+  "ec911762fddbd79c": "Noch keine Ausgabe. Die Aufgabe wurde noch nicht gestartet oder das Log ist leer.",
+  "ee97d9388a5da031": "Commit-Nachricht",
+  "c8455e8b62a27dae": "Status des Hauptbranchs",
+  "9d884ee1f619ed6b": [["branch"], " (Commits vor Remote: ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Git-Repository ohne Commits für diese Aufgabe",
+  "b54a0e5213c069a3": "Pfad zum isolierten Worktree",
+  "8ed8456b1ba1b2e9": "Abgeschlossen ✓",
+  "f59653c8a151d345": "Ausführungsmodus und Status",
+  "76cf97786e64f327": "Hintergrundlauf noch nicht gestartet",
+  "08e1eb1b93811fc4": "Prozess-ID",
+  "913d5446d9ee0a2c": "Kein aktiver Prozess",
+  "0a906b60b50b43cf": "Pfad zum Arbeitsbereich",
+  "3524e3d6a89b5e00": "Haupt-Repository",
+  "e35a0079875fb2a2": "Pfad zur Logdatei",
+  "06833c1a3d034eac": "Ursprünglicher Thread",
+  "7ce8f266b60e67e9": "Ursprüngliche Transkriptdatei",
+  "8bb48e69ec74d05d": "Zuletzt aktualisiert",
+  "98efa2e01040fa9f": "Archiviert am",
+  "219d024b68f9ae77": [
+    "Versuch ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Ergebnis und Übergabe",
+  "907b69c8a7f51573": "Abnahmekriterien",
+  "0aad32fb797b7d68": "Prüfbefehl (verifySpec)",
+  "4d09d21ae945c313": "Für diesen Schritt gibt es noch keine Zusammenfassung und keinen Prüfbefehl.",
+  "34ef56e172d3bfb7": "Diese Aufgabe hat noch keine Schritte.",
+  "9b5df864942c7460": "Lauf abbrechen",
+  "a33858b780bd64de": "Aufgaben-ID kopieren",
+  "3a9acec61c948203": "Zusammenfassung des Laufs kopieren",
+  "5648de6a58fb569a": "Vollständigen Commit-Hash kopieren",
+  "0b2bd2d207318488": "Status aktualisieren",
+  "6aa0d4773e493010": [
+    "Gesamt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Wiederholungen insgesamt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Fehler kopieren",
+  "f846408fc6737d84": "Thread zur Fehlerbehebung starten",
+  "943723b0e70de121": [
+    "Blockierter Schritt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "Schrittdetails anzeigen",
+  "8cfd1cdbc773df82": "Wird ausgeführt",
+  "92273ff813a8cbf9": "Live-Log anzeigen",
+  "d2795f0500e3b17a": "Abhängigkeiten",
+  "b6a7dceb017ad14e": "Hauptbranch pushen",
+  "24b3b4a83aad6bbc": "Schritte und Abnahme",
+  "4d0c5be3b94e349b": "Live-Log",
+  "bd0ab39534c17730": "Auslieferung und Ausführung",
+  "ead341fb86fc9b9c": "Schrittliste",
+  "bde9e778cc7007a4": "DAG-Ansicht",
+  "262e3a76d43b7238": "Wähle einen Knoten, um unten seine Abnahmekriterien und Wiederholungen zu sehen.",
+  "f5ed5aa5624019b8": "Bestanden",
+  "622a159ad0eabdcb": "Läuft",
+  "a0ed30f78ead78f5": "Wartet auf Einplanung",
+  "25911e4a4804b73e": "Blockiert",
+  "a3d18d6c2d280429": [
+    "Aktueller Schritt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Log folgen",
+  "049917398c5c5f0b": "Git-Auslieferung und Worktree",
+  "1a546297af96b6c9": "Aufgabenabhängigkeiten",
+  "0bd2a207be8e648b": "Keine Abhängigkeiten",
+  "68b3989105fd4f6a": "Abhängige Aufgaben",
+  "20406846356628f8": "Keine anderen Aufgaben hängen von dieser Aufgabe ab.",
+  "cf40f8d00d4c5937": "Ausführungsumgebung und Herkunft",
+  "f6415a7e4cff3a8b": "Aktiv",
+  "c6f02e83a66cd9dd": [["count"], " Mon."],
+  "b23f85a777e5e54b": "Merge-Konflikt",
+  "1638027be873b405": "Merge blockiert · Rebase-Konflikt",
+  "7788650687ec5661": "Deine Worktree-Commits bleiben erhalten. Löse die Konflikte und wähle „Merge wiederholen“, um die Änderungen in den Hauptbranch zu übernehmen.",
+  "1a08037f42ae0305": "Änderungen im Haupt-Worktree",
+  "6c53afcddd584b7d": "Merge blockiert · Nicht committete Änderungen im Haupt-Worktree",
+  "2978dc7d5054d677": "Committe die Änderungen im Haupt-Worktree oder lege sie per Stash ab. Wähle dann „Merge wiederholen“.",
+  "8547fe2562b67f3a": "Deine Worktree-Commits bleiben erhalten. Behebe das Problem und wähle „Merge wiederholen“.",
+  "b626c8d7aa0a83b8": "Lauf pausieren",
+  "434e56cd74e98446": "Pausieren",
+  "ee3624f690dee81b": "Jetzt ausführen",
+  "2d465f8d154e02e1": "Lauf fortsetzen",
+  "201d23b39a70d0df": "Fortsetzen",
+  "32bea3b8fb21c6f9": "Merge wiederholen",
+  "abb31d6c5223e874": "Lauf wiederholen",
+  "7eeed239725ce652": "Lauf starten",
+  "b72e8f72cbb9e9b3": "Starten",
+  "312e1efb54985cbf": ["Hauptbranch pushen (", ["ahead"], ")"],
+  "a79c7371700c9851": "Hauptbranch pushen",
+  "eb4b4bdfec9dbb03": "Pushen",
+  "75c3326107b1764c": "✓ Bestanden",
+  "3621b68bdaed7854": "Übersprungen",
+  "2d9019adf309bc07": "Wartet auf Einplanung",
+  "0e8ee82319aa6389": "Integrationsschritt",
+  "226cad5a8500ba98": "Merge-Prüfung",
+  "e26a66d3e148753a": "Aufgabe abbrechen",
+  "1ec5797185801905": "Abhängigkeiten überspringen und jetzt ausführen"
 }

@@ -1,3 +1,5 @@
+import { useNavigate } from "@tanstack/react-router";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   ArrowUpRightIcon,
@@ -5,6 +7,7 @@ import {
   CheckIcon,
   Columns3Icon,
   CopyIcon,
+  EllipsisIcon,
   FolderSearchIcon,
   GitBranchIcon,
   GitCommitHorizontalIcon,
@@ -12,12 +15,14 @@ import {
   LayoutDashboardIcon,
   LayoutListIcon,
   Link2Icon,
+  ListFilterIcon,
   Loader2Icon,
   MessageSquarePlusIcon,
   PauseIcon,
   PlayIcon,
   RefreshCwIcon,
   RotateCcwIcon,
+  SettingsIcon,
   UploadIcon,
   XIcon,
   ZapIcon,
@@ -25,9 +30,20 @@ import {
 import { memo, useState } from "react";
 
 import { isElectron } from "../../env";
+import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
@@ -42,14 +58,20 @@ import {
   effectiveStateLabel,
   findFocusNode,
   formatDurationMs,
-  formatRelativeTimeZh,
+  formatShortRelativeTime,
   isDonePushed,
   isDoneToPush,
   matchesJtaoFilter,
+  matchesJtaoSearch,
   resolvePrimaryAction,
   workItemKey,
 } from "./format";
-import { retryJtaoConnection, runJtaoScan, runJtaoSyncFromT3 } from "./jtaoStore";
+import {
+  refreshJtaoOverview,
+  retryJtaoConnection,
+  runJtaoScan,
+  runJtaoSyncFromT3,
+} from "./jtaoStore";
 import { itemMatchesRepoScope, type ResolvedRepoScope } from "./t3Context";
 import type {
   JtaoBackendStatus,
@@ -147,7 +169,7 @@ export interface JtaoOverviewBoardProps {
 
 export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   snapshot,
-  visibleItems,
+  visibleItems: scopedMatches,
   activeFilter,
   repoScope,
   sessionScopeOption,
@@ -165,21 +187,35 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   onUseSessionScope,
   onClearSessionScope,
   onViewModeChange,
-  onResetFilters,
+  onResetFilters: resetScope,
   onAction,
   onStartThread,
 }: JtaoOverviewBoardProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const navigate = useNavigate();
+  const [scanPath, setScanPath] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [onlyLinked, setOnlyLinked] = useState(true);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const workspaces = snapshot?.workspaces ?? [];
   const allItems = snapshot?.items ?? [];
+  const workspaceBusy = scanning || syncingFromT3;
+  const showManualScan = () => setScanPath(scanPath ?? "~/Documents");
   const scopedItems = allItems.filter((item) =>
     itemMatchesRepoScope(item, repoScope.workspacePaths),
   );
   const scopedFilterCounts = computeFilterCounts(scopedItems);
   const totalFilterCounts = computeFilterCounts(allItems);
+  const visibleItems = query.trim()
+    ? scopedMatches.filter((item) => matchesJtaoSearch(item, query))
+    : scopedMatches;
+  const onResetFilters = () => {
+    setQuery("");
+    resetScope();
+  };
 
   const allItemsByKey = new Map<string, WorkItemProgress>();
   for (const item of allItems) {
@@ -209,7 +245,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         rawEdges.push({
           from: fromKey,
           to: toKey,
-          label: dep.require === "pushed" ? "需推送" : "完成后",
+          label: dep.require === "pushed" ? gt`Push required` : gt`After completion`,
           tone: dependencyTone(dep, "waiting"),
         });
       }
@@ -225,16 +261,16 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       tag: `${item.doneNodes}/${item.totalNodes}`,
       title: item.title,
       meta: isDonePushed(item)
-        ? "已推送 ✓"
+        ? gt`Pushed ✓`
         : isDoneToPush(item)
-          ? "待推送"
-          : effectiveStateLabel(item),
+          ? gt`Awaiting push`
+          : effectiveStateLabel(item, m),
       tone: workItemTone(item.state),
       badge:
         item.integration && item.state !== "merge_pending"
-          ? "合入阻塞"
+          ? gt`Merge blocked`
           : item.nodes.some((n) => n.retryCount > 0) && item.state !== "done"
-            ? "含重试"
+            ? gt`Retried`
             : undefined,
       progressRatio: item.totalNodes > 0 ? item.doneNodes / item.totalNodes : 0,
       interactive: true,
@@ -263,9 +299,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             displayMap.set(fromKey, {
               id: fromKey,
               eyebrow: dep.projectLabel,
-              tag: dep.status === "merge_pending" ? "待合入" : dep.status,
+              tag: dep.status === "merge_pending" ? gt`Awaiting merge` : dep.status,
               title: dep.title || dep.workItemId,
-              meta: dep.reason || "未注册上游",
+              meta: dep.reason || gt`Upstream work item not registered`,
               tone: dependencyTone(dep, "pending"),
               interactive: false,
             });
@@ -293,11 +329,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const handleCopy = async (key: string, label: string, value: string) => {
     const ok = await copyTextSafe(value);
     if (!ok) {
-      toastManager.add({ type: "error", title: `复制 ${label} 失败` });
+      toastManager.add({ type: "error", title: gt`Could not copy ${{ label }}` });
       return;
     }
     setCopiedKey(key);
-    toastManager.add({ type: "success", title: `已复制 ${label}` });
+    toastManager.add({ type: "success", title: gt`Copied ${{ label }}` });
     window.setTimeout(() => {
       setCopiedKey((current) => (current === key ? null : current));
     }, 1_800);
@@ -310,35 +346,36 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         type: res.discovered > 0 ? "success" : "info",
         title:
           res.discovered > 0
-            ? `已同步 ${res.discovered} 个 jtao 仓库`
-            : `已检查 ${res.checked} 个 T3 项目，未发现新的 .jtao 工单库`,
+            ? gt`jtao repositories synced: ${{ count: res.discovered }}`
+            : gt`No new .jtao databases found in the T3 projects checked (${{ count: res.checked }}).`,
       });
     } catch (err) {
       toastManager.add({
         type: "error",
-        title: err instanceof Error ? err.message : "同步失败",
+        title: err instanceof Error ? err.message : gt`Sync failed`,
       });
     }
   };
 
-  const handleScan = async () => {
+  const handleScan = async (path?: string) => {
     const picker = window.desktopBridge?.pickFolder;
-    if (typeof picker !== "function") {
-      toastManager.add({ type: "info", title: "请在左侧搜索栏右侧菜单中输入目录路径扫描" });
+    if (path === undefined && !picker) {
+      showManualScan();
       return;
     }
     try {
-      const picked = await picker();
-      if (!picked) return;
-      const res = await runJtaoScan(picked);
+      const root = path ?? (await picker?.());
+      if (!root) return;
+      const { discovered } = await runJtaoScan(root);
+      setScanPath(null);
       toastManager.add({
         type: "success",
-        title: `扫描完成，发现 ${res.discovered} 个 jtao 仓库`,
+        title: gt`jtao repositories found: ${{ discovered }}`,
       });
     } catch (err) {
       toastManager.add({
         type: "error",
-        title: err instanceof Error ? err.message : "扫描失败",
+        title: err instanceof Error ? err.message : gt`Could not scan folder`,
       });
     }
   };
@@ -375,12 +412,12 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
 
   const liveBadge =
     connection === "live"
-      ? { dot: "bg-success", text: "实时同步" }
+      ? { dot: "bg-success", text: gt`Live sync` }
       : connection === "connecting"
-        ? { dot: "bg-warning", text: "连接中" }
+        ? { dot: "bg-warning", text: gt`Connecting` }
         : connection === "unavailable"
-          ? { dot: "bg-muted-foreground/40", text: "未就绪" }
-          : { dot: "bg-destructive", text: "重连中" };
+          ? { dot: "bg-muted-foreground/40", text: gt`Not ready` }
+          : { dot: "bg-destructive", text: gt`Reconnecting` };
 
   const kpiCards: ReadonlyArray<{
     readonly filterKey: JtaoFilterKey;
@@ -393,9 +430,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   }> = [
     {
       filterKey: "attention",
-      title: "需人工介入",
+      title: gt`Needs intervention`,
       count: scopedFilterCounts.attention,
-      sublabel: scopedFilterCounts.attention > 0 ? "阻塞 / 待合入" : "当前无阻塞",
+      sublabel: scopedFilterCounts.attention > 0 ? gt`Blocked or awaiting merge` : gt`No blockers`,
       activeToneClass: "border-destructive/45 bg-destructive/8",
       accentTextClass:
         scopedFilterCounts.attention > 0 ? "text-destructive-foreground" : "text-foreground",
@@ -403,28 +440,30 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     },
     {
       filterKey: "running",
-      title: "执行中",
+      title: gt`Running`,
       count: scopedFilterCounts.running,
       sublabel:
-        scopedFilterCounts.waiting > 0 ? `等待依赖 ${scopedFilterCounts.waiting}` : "后台活跃任务",
+        scopedFilterCounts.waiting > 0
+          ? gt`Waiting for dependencies: ${{ count: scopedFilterCounts.waiting }}`
+          : gt`Active background tasks`,
       activeToneClass: "border-primary/45 bg-primary/8",
       accentTextClass: scopedFilterCounts.running > 0 ? "text-primary" : "text-foreground",
       dotClass: scopedFilterCounts.running > 0 ? "bg-primary" : "bg-muted-foreground/40",
     },
     {
       filterKey: "to_push",
-      title: "待推送交付",
+      title: gt`Ready to push`,
       count: scopedFilterCounts.to_push,
-      sublabel: scopedFilterCounts.to_push > 0 ? "已合入，待推送远端" : "已全部同步",
+      sublabel: scopedFilterCounts.to_push > 0 ? gt`Merged and ready to push` : gt`All synced`,
       activeToneClass: "border-info/45 bg-info/8",
       accentTextClass: scopedFilterCounts.to_push > 0 ? "text-info-foreground" : "text-foreground",
       dotClass: scopedFilterCounts.to_push > 0 ? "bg-info" : "bg-muted-foreground/40",
     },
     {
       filterKey: "done",
-      title: "已完成",
+      title: gt`Completed`,
       count: scopedFilterCounts.done,
-      sublabel: `已推送 ${scopedFilterCounts.pushed}`,
+      sublabel: gt`Pushed: ${{ count: scopedFilterCounts.pushed }}`,
       activeToneClass: "border-success/45 bg-success/8",
       accentTextClass: "text-foreground",
       dotClass: "bg-success",
@@ -436,7 +475,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const busy = busyKeys.has(key);
     const mergePending = item.state === "merge_pending";
     const meta = STATE_META[item.state];
-    const primaryAction = resolvePrimaryAction(item);
+    const primaryAction = resolvePrimaryAction(item, m);
     const integration = item.integration;
     const integrationCopy = integration ? INTEGRATION_COPY[integration.status] : null;
     const focusNode = findFocusNode(item);
@@ -479,13 +518,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 )}
               >
                 <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
-                {effectiveStateLabel(item)}
+                {effectiveStateLabel(item, m)}
               </span>
               <span className="rounded border border-border/80 bg-card/80 px-1.5 py-0.5 font-mono text-muted-foreground">
                 {item.projectLabel}
               </span>
               <span className="font-mono tabular-nums text-muted-foreground">
-                {item.doneNodes}/{item.totalNodes} 步骤
+                {gt`Steps ${{ done: item.doneNodes }}/${{ total: item.totalNodes }}`}
               </span>
             </div>
             <h3 className="text-sm leading-snug font-semibold text-foreground">{item.title}</h3>
@@ -501,13 +540,15 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border bg-card/90 px-2 text-2xs font-medium text-foreground transition-colors hover:bg-card"
             >
               <MessageSquarePlusIcon className="size-3 text-muted-foreground" />
-              <span>发起会话</span>
+              <span>
+                <T>Start thread</T>
+              </span>
             </button>
             {integration?.worktreePath ? (
               <button
                 type="button"
                 onClick={() =>
-                  void handleCopy(`wt-${key}`, "Worktree 路径", integration.worktreePath!)
+                  void handleCopy(`wt-${key}`, gt`Worktree path`, integration.worktreePath!)
                 }
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border bg-card/90 px-2 text-2xs font-medium text-foreground transition-colors hover:bg-card"
               >
@@ -516,7 +557,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 ) : (
                   <CopyIcon className="size-3 text-muted-foreground" />
                 )}
-                <span>复制 Worktree</span>
+                <span>
+                  <T>Copy worktree path</T>
+                </span>
               </button>
             ) : null}
             {primaryAction ? (
@@ -550,7 +593,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                     mergePending ? "text-warning-foreground" : "text-destructive-foreground",
                   )}
                 />
-                <span>{integrationCopy.title}</span>
+                <span>{m(integrationCopy.title)}</span>
                 {integration?.targetBranch ? (
                   <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
                     <GitBranchIcon className="size-2.5" />
@@ -558,7 +601,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   </span>
                 ) : null}
               </div>
-              <p className="text-2xs text-muted-foreground">{integrationCopy.hint}</p>
+              <p className="text-2xs text-muted-foreground">{m(integrationCopy.hint)}</p>
               {files ? (
                 <div className="flex flex-wrap gap-1 pt-0.5">
                   {files.slice(0, 4).map((file) => (
@@ -571,7 +614,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   ))}
                   {files.length > 4 ? (
                     <span className="px-1 font-mono text-3xs text-muted-foreground">
-                      +{files.length - 4} 文件
+                      <T>
+                        +<Var>{files.length - 4}</Var> more
+                      </T>
                     </span>
                   ) : null}
                 </div>
@@ -589,7 +634,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 ) : null}
                 {focusNode.retryCount > 0 ? (
                   <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-3xs text-warning-foreground">
-                    重试 {focusNode.retryCount}/{focusNode.maxRetries}
+                    {gt`Retry ${{ count: focusNode.retryCount }}/${{ max: focusNode.maxRetries }}`}
                   </span>
                 ) : null}
               </div>
@@ -607,7 +652,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         <div className="flex items-center gap-2.5 text-2xs text-muted-foreground">
           <JtaoStepProgressBar item={item} className="flex-1" />
           <span className="shrink-0 font-mono tabular-nums">
-            更新于 {formatRelativeTimeZh(item.updatedAt)}
+            {gt`Updated ${{ time: formatRelativeTimeLabel(item.updatedAt, undefined, m) }}`}
           </span>
         </div>
       </div>
@@ -618,7 +663,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const key = workItemKey(item.workspacePath, item.id);
     const busy = busyKeys.has(key);
     const meta = STATE_META[item.state];
-    const primaryAction = resolvePrimaryAction(item);
+    const primaryAction = resolvePrimaryAction(item, m);
     const focusNode = findFocusNode(item);
     const retriedNodeCount = item.nodes.filter((n) => n.retryCount > 0).length;
 
@@ -649,14 +694,14 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 )}
               >
                 <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
-                {effectiveStateLabel(item)}
+                {effectiveStateLabel(item, m)}
               </span>
               <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 font-mono text-muted-foreground">
                 {item.projectLabel}
               </span>
               {retriedNodeCount > 0 ? (
                 <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-3xs font-medium text-warning-foreground">
-                  含重试
+                  <T>Retried</T>
                 </span>
               ) : null}
             </div>
@@ -671,11 +716,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           >
             <SharedTooltipTrigger
               side="top"
-              label="用此工单发起会话"
+              label={gt`Start a thread from this work item`}
               render={
                 <button
                   type="button"
-                  aria-label={`用工单 ${item.title} 发起会话`}
+                  aria-label={gt`Start a thread from work item ${{ title: item.title }}`}
                   onClick={() => onStartThread(item)}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-border bg-card/90 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
                 />
@@ -709,7 +754,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             className="flex flex-wrap items-center gap-1.5 text-2xs"
             onClick={(event) => event.stopPropagation()}
           >
-            <span className="text-muted-foreground">等待前置：</span>
+            <span className="text-muted-foreground">
+              <T>Waiting for</T>
+            </span>
             {item.dependsOn.map((dep) => {
               const depKey = workItemKey(dep.workspacePath, dep.workItemId);
               const depTarget = allItemsByKey.get(depKey);
@@ -742,7 +789,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </div>
         ) : focusNode ? (
           <div className="rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs">
-            <span className="text-2xs text-muted-foreground">当前步骤：</span>
+            <span className="text-2xs text-muted-foreground">
+              <T>Current step</T>
+            </span>
             <span className="font-medium text-foreground/95">{focusNode.title}</span>
           </div>
         ) : (
@@ -767,7 +816,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             />
           ) : (
             <span className="shrink-0 font-mono tabular-nums">
-              {formatRelativeTimeZh(item.updatedAt)}
+              {formatShortRelativeTime(item.updatedAt, m)}
             </span>
           )}
         </div>
@@ -778,7 +827,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const renderPushRow = (item: WorkItemProgress) => {
     const key = workItemKey(item.workspacePath, item.id);
     const busy = busyKeys.has(key);
-    const primaryAction = resolvePrimaryAction(item);
+    const primaryAction = resolvePrimaryAction(item, m);
     const branchName = item.commit?.branch || item.primaryBranch;
 
     return (
@@ -819,14 +868,16 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   event.stopPropagation();
                   void handleCopy(
                     `push-hash-${key}`,
-                    `提交哈希 ${item.commit!.shortHash}`,
+                    gt`Commit hash ${{ hash: item.commit!.shortHash }}`,
                     item.commit!.hash,
                   );
                 }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded border border-border/80 bg-card px-1.5 py-0.5 font-mono text-2xs text-foreground/85 hover:border-foreground/30"
               >
                 <GitCommitHorizontalIcon className="size-3 text-muted-foreground" />
-                <span>{copiedKey === `push-hash-${key}` ? "✓ 已复制" : item.commit.shortHash}</span>
+                <span>
+                  {copiedKey === `push-hash-${key}` ? gt`✓ Copied` : item.commit.shortHash}
+                </span>
               </button>
             ) : null}
             {item.commit?.message ? (
@@ -866,14 +917,14 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const key = workItemKey(item.workspacePath, item.id);
     const busy = busyKeys.has(key);
     const meta = STATE_META[item.state];
-    const primaryAction = resolvePrimaryAction(item);
+    const primaryAction = resolvePrimaryAction(item, m);
     const deliveryTag = isDonePushed(item)
-      ? "已推送"
+      ? gt`Pushed`
       : isDoneToPush(item)
-        ? "待推送"
+        ? gt`Awaiting push`
         : item.state === "done"
-          ? "已完成"
-          : effectiveStateLabel(item);
+          ? gt`Completed`
+          : effectiveStateLabel(item, m);
 
     return (
       <div
@@ -927,7 +978,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         ) : null}
 
         <span className="w-10 shrink-0 text-right font-mono text-2xs tabular-nums text-muted-foreground">
-          {formatRelativeTimeZh(item.updatedAt)}
+          {formatShortRelativeTime(item.updatedAt, m)}
         </span>
 
         {primaryAction ? (
@@ -966,7 +1017,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   {group.label}
                 </span>
                 <span className="font-mono text-2xs tabular-nums text-muted-foreground">
-                  {group.items.length} 单
+                  <T>
+                    Work items: <Var>{group.items.length}</Var>
+                  </T>
                 </span>
                 <span className="h-px flex-1 bg-border/60" />
               </div>
@@ -985,8 +1038,12 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       return (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">需人工介入 ({visibleItems.length})</span>
-            <span>点击卡片进入步骤与日志详情</span>
+            <span className="font-medium text-foreground">
+              {gt`Needs intervention`} ({visibleItems.length})
+            </span>
+            <span>
+              <T>Select a card to view steps and logs.</T>
+            </span>
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {visibleItems.map(renderAttentionCard)}
@@ -1000,9 +1057,12 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         <section className="space-y-2.5">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="font-medium text-foreground">
-              {activeFilter === "running" ? "执行中" : "等待依赖"} ({visibleItems.length})
+              {activeFilter === "running" ? gt`Running` : gt`Waiting for dependencies`} (
+              {visibleItems.length})
             </span>
-            <span>点击卡片查看实时步骤与日志</span>
+            <span>
+              <T>Select a card to view live steps and logs.</T>
+            </span>
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {visibleItems.map(renderLiveRunCard)}
@@ -1015,7 +1075,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       return (
         <section className="space-y-2">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">待推送交付 ({visibleItems.length})</span>
+            <span className="font-medium text-foreground">
+              {gt`Ready to push`} ({visibleItems.length})
+            </span>
           </div>
           <div className="space-y-2">{visibleItems.map(renderPushRow)}</div>
         </section>
@@ -1026,7 +1088,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       return (
         <section className="space-y-2">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">工单列表 ({visibleItems.length})</span>
+            <span className="font-medium text-foreground">
+              {gt`Work item list`} ({visibleItems.length})
+            </span>
           </div>
           <div className="space-y-1.5">{visibleItems.map(renderOperationalRow)}</div>
         </section>
@@ -1045,7 +1109,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           <section className="space-y-2.5">
             <div className="flex items-center gap-2">
               <span className="size-2 rounded-full bg-destructive" aria-hidden />
-              <h2 className="text-xs font-semibold tracking-wide text-foreground">需立即处理</h2>
+              <h2 className="text-xs font-semibold tracking-wide text-foreground">
+                <T>Needs immediate attention</T>
+              </h2>
               <span className="font-mono text-2xs tabular-nums text-muted-foreground">
                 {attentionItems.length}
               </span>
@@ -1061,7 +1127,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <div className="flex items-center gap-2">
               <span className="size-2 rounded-full bg-primary" aria-hidden />
               <h2 className="text-xs font-semibold tracking-wide text-foreground">
-                正在执行与排队
+                <T>Running and queued</T>
               </h2>
               <span className="font-mono text-2xs tabular-nums text-muted-foreground">
                 {liveItems.length}
@@ -1077,7 +1143,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           <section className="space-y-2">
             <div className="flex items-center gap-2">
               <span className="size-2 rounded-full bg-info" aria-hidden />
-              <h2 className="text-xs font-semibold tracking-wide text-foreground">待推送交付</h2>
+              <h2 className="text-xs font-semibold tracking-wide text-foreground">
+                <T>Ready to push</T>
+              </h2>
               <span className="font-mono text-2xs tabular-nums text-muted-foreground">
                 {toPushItems.length}
               </span>
@@ -1091,7 +1159,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-xs font-semibold tracking-wide text-foreground">
-                  待处理与近期工单
+                  <T>Pending and recent work items</T>
                 </h2>
                 <span className="font-mono text-2xs tabular-nums text-muted-foreground">
                   {combinedTail.length}
@@ -1103,7 +1171,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   onClick={() => setShowAllCompleted(true)}
                   className="cursor-pointer text-xs font-medium text-primary hover:underline"
                 >
-                  展开其余 {hiddenCompletedCount} 条已完成
+                  <T>
+                    Show more completed work items (<Var>{hiddenCompletedCount}</Var>)
+                  </T>
                 </button>
               ) : showAllCompleted && completedItems.length > INITIAL_COMPLETED_LIMIT ? (
                 <button
@@ -1111,7 +1181,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   onClick={() => setShowAllCompleted(false)}
                   className="cursor-pointer text-xs text-muted-foreground hover:text-foreground"
                 >
-                  收起历史工单
+                  <T>Hide older work items</T>
                 </button>
               ) : null}
             </div>
@@ -1124,7 +1194,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   variant="outline"
                   onClick={() => setShowAllCompleted(true)}
                 >
-                  展开其余 {hiddenCompletedCount} 条已完成工单
+                  <T>
+                    Show more completed work items (<Var>{hiddenCompletedCount}</Var>)
+                  </T>
                 </Button>
               </div>
             ) : null}
@@ -1134,8 +1206,58 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     );
   };
 
-  const showRepoBar =
-    workspaces.length > 1 || sessionScopeOption !== null || activeFilter !== "all";
+  const filterLabels: Record<JtaoFilterKey, string> = {
+    all: gt`All`,
+    attention: gt`Needs attention`,
+    running: gt`Running`,
+    waiting: gt`Waiting for dependencies`,
+    blocked: gt`Blocked`,
+    merge_pending: gt`Awaiting merge`,
+    to_push: gt`Awaiting push`,
+    paused: gt`Paused`,
+    idle: gt`Not started`,
+    done: gt`Completed`,
+    pushed: gt`Pushed`,
+    cancelled: gt`Cancelled`,
+    archived: gt`Archived`,
+  };
+  const workItemFilters = (
+    <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+      <div className="min-w-0 flex-1 sm:w-48">
+        <Input
+          type="search"
+          size="compact"
+          value={query}
+          aria-label={gt`Search work items`}
+          placeholder={gt`Search work items`}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+        />
+      </div>
+      <Menu>
+        <MenuTrigger render={<Button size="compact" variant="outline" />}>
+          <ListFilterIcon aria-hidden />
+          <span className="max-w-32 truncate">{filterLabels[activeFilter]}</span>
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuRadioGroup
+            value={activeFilter}
+            onValueChange={(key: JtaoFilterKey) => onFilterChange(key === "all" ? undefined : key)}
+          >
+            {(Object.keys(filterLabels) as JtaoFilterKey[]).map((key) => (
+              <MenuRadioItem key={key} value={key} closeOnClick>
+                <span className="flex items-center justify-between gap-4">
+                  {filterLabels[key]}
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {scopedFilterCounts[key]}
+                  </span>
+                </span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
   const showProjectBadge = repoScope.mode === "all" || (repoScope.workspacePaths?.length ?? 0) > 1;
 
   const operationsTopStrip = (
@@ -1161,7 +1283,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   <span className={cn("size-1.5 rounded-full", card.dotClass)} />
                   <span>{card.title}</span>
                 </span>
-                {selected ? <span className="font-mono text-3xs text-primary">已筛选</span> : null}
+                {selected ? (
+                  <span className="font-mono text-3xs text-primary">
+                    <T>Filtered</T>
+                  </span>
+                ) : null}
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span
@@ -1179,9 +1305,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         })}
       </div>
 
-      {/* Single-row Session Quick-Filter + Project Filter Bar */}
-      {showRepoBar ? (
-        <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {workItemFilters}
+        <div className="flex min-w-0 flex-1 items-center gap-3 empty:hidden">
           {workspaces.length > 1 || sessionScopeOption !== null ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {sessionScopeOption ? (
@@ -1192,18 +1318,22 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   >
                     <span className="inline-flex items-center gap-1.5 py-1 pl-2.5">
                       <Link2Icon className="size-3 shrink-0" />
-                      <span>当前会话：{sessionScopeOption.title}</span>
+                      <span>
+                        <T>
+                          Current thread: <Var>{sessionScopeOption.title}</Var>
+                        </T>
+                      </span>
                       <span className="font-mono text-2xs tabular-nums opacity-80">
                         {sessionScopeOption.matchedCount}
                       </span>
                     </span>
                     <SharedTooltipTrigger
                       side="top"
-                      label="取消当前会话快筛"
+                      label={gt`Clear current thread filter`}
                       render={
                         <button
                           type="button"
-                          aria-label="取消当前会话仓库筛选"
+                          aria-label={gt`Clear repository filter for the current thread`}
                           data-testid="jtao-session-scope-clear"
                           onClick={onClearSessionScope}
                           className="mr-1 ml-0.5 inline-flex size-5 cursor-pointer items-center justify-center rounded transition-colors hover:bg-primary/20 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
@@ -1221,7 +1351,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                     className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <Link2Icon className="size-3 shrink-0" />
-                    <span>当前会话：{sessionScopeOption.title}</span>
+                    <span>
+                      <T>
+                        Current thread: <Var>{sessionScopeOption.title}</Var>
+                      </T>
+                    </span>
                     <span className="font-mono text-2xs tabular-nums opacity-75">
                       {sessionScopeOption.matchedCount}
                     </span>
@@ -1240,7 +1374,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                     : "border-border/80 bg-card/70 text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span>全部仓库</span>
+                <span>
+                  <T>All repositories</T>
+                </span>
                 <span className="font-mono text-2xs tabular-nums opacity-80">
                   {statusMatchedAll.length}
                 </span>
@@ -1268,21 +1404,19 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 );
               })}
             </div>
-          ) : (
-            <div />
-          )}
+          ) : null}
 
-          {activeFilter !== "all" || repoScope.mode !== "all" ? (
+          {query || activeFilter !== "all" || repoScope.mode !== "all" ? (
             <button
               type="button"
               onClick={onResetFilters}
-              className="shrink-0 cursor-pointer text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              className="ms-auto shrink-0 cursor-pointer text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             >
-              重置筛选
+              <T>Reset filters</T>
             </button>
           ) : null}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 
@@ -1291,9 +1425,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       {/* 52px Top Bar */}
       <WorkspacePageHeader
         electron={isElectron}
-        className="justify-between border-b border-border/70 px-5"
+        className="justify-between border-b border-border/70"
       >
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5 max-sm:[&>svg]:hidden">
           {viewMode === "graph" ? (
             <GitForkIcon className="size-4 shrink-0 text-muted-foreground" />
           ) : viewMode === "list" ? (
@@ -1302,12 +1436,16 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <Columns3Icon className="size-4 shrink-0 text-muted-foreground" />
           )}
           <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
-            {viewMode === "graph" ? "工单依赖图" : viewMode === "list" ? "工单列表" : "工单看板"}
+            {viewMode === "graph"
+              ? gt`Work item dependencies`
+              : viewMode === "list"
+                ? gt`Work item list`
+                : gt`Work item board`}
           </h1>
           {repoScope.label ? (
             <span
               className={cn(
-                "inline-flex max-w-48 items-center gap-1 truncate rounded-md border px-2 py-0.5 font-mono text-2xs",
+                "hidden max-w-48 items-center gap-1 truncate rounded-md border px-2 py-0.5 font-mono text-2xs sm:inline-flex",
                 repoScope.mode === "session"
                   ? "border-primary/35 bg-primary/10 text-primary"
                   : "border-border bg-muted/60 text-muted-foreground",
@@ -1318,14 +1456,17 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             </span>
           ) : null}
           <span className="hidden font-mono text-xs tabular-nums text-muted-foreground sm:inline">
-            {workspaces.length} 仓库 · {totalFilterCounts.all} 单
+            <T>
+              Repositories: <Var>{workspaces.length}</Var> · Work items:{" "}
+              <Var>{totalFilterCounts.all}</Var>
+            </T>
           </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
           <div
             role="group"
-            aria-label="总览视图切换"
+            aria-label={gt`Work item views`}
             className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-2xs"
           >
             <button
@@ -1340,7 +1481,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               )}
             >
               <Columns3Icon className="size-3" />
-              <span>看板</span>
+              <span className="max-sm:sr-only">{gt`Kanban`}</span>
             </button>
             <button
               type="button"
@@ -1354,7 +1495,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               )}
             >
               <LayoutListIcon className="size-3" />
-              <span>列表</span>
+              <span className="max-sm:sr-only">{gt`List`}</span>
             </button>
             <button
               type="button"
@@ -1367,7 +1508,8 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span>依赖图</span>
+              <GitForkIcon className="size-3 sm:hidden" />
+              <span className="max-sm:sr-only">{gt`Dependency graph`}</span>
               {depEdgeCount > 0 ? (
                 <span className="font-mono text-3xs tabular-nums opacity-75">{depEdgeCount}</span>
               ) : null}
@@ -1383,7 +1525,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             type="button"
             size="xs"
             variant="outline"
-            disabled={scanning}
+            disabled={workspaceBusy}
             onClick={() => void handleScan()}
           >
             {scanning ? (
@@ -1391,16 +1533,68 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             ) : (
               <FolderSearchIcon className="size-3" />
             )}
-            <span>扫描目录</span>
+            <span className="max-sm:sr-only">{gt`Scan folder`}</span>
           </Button>
+          <Menu>
+            <MenuTrigger
+              render={<Button variant="ghost" size="icon-sm" aria-label={gt`Workspace actions`} />}
+            >
+              <EllipsisIcon aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem disabled={workspaceBusy} onClick={showManualScan}>
+                <FolderSearchIcon aria-hidden />
+                {gt`Enter folder path to scan`}
+              </MenuItem>
+              <MenuItem disabled={workspaceBusy} onClick={() => void handleSync()}>
+                <Link2Icon aria-hidden />
+                {gt`Sync from T3 projects`}
+              </MenuItem>
+              <MenuItem onClick={() => void refreshJtaoOverview()}>
+                <RefreshCwIcon aria-hidden />
+                {gt`Refresh`}
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem onClick={() => void navigate({ to: "/settings" })}>
+                <SettingsIcon aria-hidden />
+                {gt`Settings`}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         </div>
       </WorkspacePageHeader>
+
+      {scanPath !== null && (
+        <form
+          className="flex items-center gap-2 border-b border-border px-3 py-2 sm:px-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleScan(scanPath.trim());
+          }}
+        >
+          <Input
+            font="mono"
+            aria-label={gt`Folder path`}
+            value={scanPath}
+            disabled={scanning}
+            onChange={(event) => setScanPath(event.currentTarget.value)}
+          />
+          <Button type="submit" size="sm" disabled={workspaceBusy || !scanPath.trim()}>
+            {gt`Scan`}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={scanning} onClick={() => setScanPath(null)}>
+            {gt`Cancel`}
+          </Button>
+        </form>
+      )}
 
       {workspaceErrors.length > 0 ? (
         <div className="mx-5 mt-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">
           {workspaceErrors.map((ws) => (
             <div key={ws.path}>
-              无法读取 {ws.label}：{ws.error}
+              <T>
+                Could not read <Var>{ws.label}</Var>: <Var>{ws.error}</Var>
+              </T>
             </div>
           ))}
         </div>
@@ -1414,9 +1608,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               <LayoutDashboardIcon className="size-5 text-muted-foreground" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-sm font-semibold text-foreground">本地 jtao 服务未就绪</h2>
+              <h2 className="text-sm font-semibold text-foreground">
+                <T>Local jtao service unavailable</T>
+              </h2>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                {backendStatus?.hint ?? error ?? "请确认已安装支持 `jtao ui` 的最新版本。"}
+                {backendStatus?.hint ??
+                  error ??
+                  gt`Install the latest version of jtao with support for ${{ command: "jtao ui" }}.`}
               </p>
               {backendStatus?.binaryPath ? (
                 <p className="pt-1 font-mono text-2xs text-muted-foreground/80">
@@ -1436,13 +1634,17 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               ) : (
                 <RefreshCwIcon className="size-3.5" />
               )}
-              <span>重新检测并启动</span>
+              <span>
+                <T>Check again and start</T>
+              </span>
             </Button>
           </div>
         ) : snapshot === null ? (
           <div className="m-auto flex flex-col items-center gap-2.5 text-sm text-muted-foreground">
             <Loader2Icon className="size-5 animate-spin" />
-            <span>正在连接本地 jtao 工单服务…</span>
+            <span>
+              <T>Connecting to the local jtao service…</T>
+            </span>
           </div>
         ) : allItems.length === 0 ? (
           <div className="m-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card/50 p-8 text-center">
@@ -1450,42 +1652,50 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               <LayoutDashboardIcon className="size-5 text-muted-foreground" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-sm font-semibold text-foreground">还没有可展示的 jtao 工单</h2>
+              <h2 className="text-sm font-semibold text-foreground">
+                <T>No jtao work items yet</T>
+              </h2>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                可以从当前 T3 Code 已添加的项目中自动发现
-                `.jtao/workflow/workflow.db`，或手动扫描本地代码根目录。
+                <T>
+                  Find <Var>.jtao/workflow/workflow.db</Var> in your T3 Code projects or scan a
+                  local folder.
+                </T>
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <Button
                 type="button"
                 size="sm"
-                disabled={syncingFromT3}
+                disabled={workspaceBusy}
                 onClick={() => void handleSync()}
               >
                 {syncingFromT3 ? <Loader2Icon className="size-3.5 animate-spin" /> : null}
-                <span>从 T3 项目同步</span>
+                <span>{gt`Sync from T3 projects`}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={scanning}
+                disabled={workspaceBusy}
                 onClick={() => void handleScan()}
               >
                 <FolderSearchIcon className="size-3.5" />
-                <span>扫描目录</span>
+                <span>{gt`Scan folder`}</span>
               </Button>
             </div>
           </div>
         ) : viewMode === "graph" ? (
           <div className="flex min-h-0 flex-1 flex-col gap-3 p-5">
+            {workItemFilters}
             {graphData.hasCrossDeps ? (
               <>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-2xs tabular-nums">
-                      {graphData.edges.length} 条依赖链路 · {graphData.linkedItemCount} 个关联工单
+                      <T>
+                        Dependencies: <Var>{graphData.edges.length}</Var> · Linked work items:{" "}
+                        <Var>{graphData.linkedItemCount}</Var>
+                      </T>
                     </span>
                     <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-2xs">
                       <button
@@ -1498,7 +1708,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                             : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        仅依赖 ({graphData.linkedItemCount})
+                        <T>Linked only</T> ({graphData.linkedItemCount})
                       </button>
                       <button
                         type="button"
@@ -1510,12 +1720,12 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                             : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        全部 ({visibleItems.length})
+                        {gt`All`} ({visibleItems.length})
                       </button>
                     </div>
                   </div>
                   <span className="hidden text-2xs sm:inline">
-                    点击工单节点进入详情 · 拖拽平移 · ⌘/Ctrl + 滚轮缩放
+                    <T>Select a work item for details · Drag to pan · ⌘/Ctrl + scroll to zoom</T>
                   </span>
                 </div>
                 <JtaoDagCanvas
@@ -1538,10 +1748,17 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   <GitForkIcon className="size-5 text-muted-foreground" />
                 </div>
                 <div className="space-y-1">
-                  <h2 className="text-sm font-semibold text-foreground">暂无跨工单依赖连线</h2>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    <T>No dependencies between work items</T>
+                  </h2>
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    当前筛选下没有声明 <code className="font-mono">depends_on</code>{" "}
-                    的工单；日常进度与交付操作可直接在「看板」视图完成。
+                    <T>
+                      No matching work items declare{" "}
+                      <code className="font-mono">
+                        <Var>depends_on</Var>
+                      </code>
+                      . Use the board to track progress and manage delivery.
+                    </T>
                   </p>
                 </div>
                 <Button
@@ -1550,7 +1767,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   variant="outline"
                   onClick={() => onViewModeChange("kanban")}
                 >
-                  返回工单看板
+                  <T>Back to the work item board</T>
                 </Button>
               </div>
             )}
@@ -1560,9 +1777,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <div className="shrink-0">{operationsTopStrip}</div>
             {visibleItems.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 py-14 text-center text-xs text-muted-foreground">
-                <span>当前筛选条件下没有匹配的工单</span>
+                <span>
+                  <T>No work items match these filters.</T>
+                </span>
                 <Button type="button" size="xs" variant="outline" onClick={onResetFilters}>
-                  显示全部工单
+                  <T>Show all work items</T>
                 </Button>
               </div>
             ) : (
@@ -1584,9 +1803,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
 
               {visibleItems.length === 0 ? (
                 <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 py-14 text-center text-xs text-muted-foreground">
-                  <span>当前筛选条件下没有匹配的工单</span>
+                  <span>
+                    <T>No work items match these filters.</T>
+                  </span>
                   <Button type="button" size="xs" variant="outline" onClick={onResetFilters}>
-                    显示全部工单
+                    <T>Show all work items</T>
                   </Button>
                 </div>
               ) : (

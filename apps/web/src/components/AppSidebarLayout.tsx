@@ -19,6 +19,7 @@ import {
   undoLatestThreadAction,
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -42,8 +43,6 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { JtaoBugSidebar } from "./jtao/JtaoBugSidebar";
-import { JtaoSidebar } from "./jtao/JtaoSidebar";
 import { AppNavigationRail, useAppSidebarMode } from "./sidebar/AppNavigationRail";
 import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
@@ -431,12 +430,14 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarMode = useAppSidebarMode();
-  const sidebarLabel = {
-    home: gt`Threads`,
-    jtao: gt`jtao work items`,
-    bugs: gt`Feishu Bug Governance`,
-  }[sidebarMode];
-  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
+  const showThreads = sidebarMode === "home";
+  const isMobile = useMediaQuery("max-md");
+  const fixedRail = !showThreads && !isMobile;
+  const sidebarArea = workspaceAreaProps(
+    "sidebar",
+    0,
+    showThreads ? gt`Threads` : gt`Switch main views`,
+  );
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -471,15 +472,23 @@ export function AppSidebarLayout({
     subscribeToWindowFullscreen,
     readWindowFullscreen,
   );
+  const reserveTrafficLights = isMacosDesktop && !isWindowFullscreen;
+  const toggleBelowRail = !showThreads && isMobile && reserveTrafficLights;
   const windowControlsInsetStyle = (
-    isMacosDesktop && !isWindowFullscreen
-      ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
-      : {}
+    reserveTrafficLights ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--sidebar-width": showThreads
+      ? `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`
+      : "var(--sidebar-width-icon)",
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
+    // Only the part of the native controls beyond the rail overlaps the board header.
+    ...(fixedRail && {
+      "--workspace-gutter-start":
+        "max(var(--workspace-gutter), calc(var(--workspace-controls-left) - var(--sidebar-width-icon)))",
+      "--workspace-titlebar-content-left": "var(--workspace-gutter-start)",
+    }),
   } as CSSProperties;
 
   return (
@@ -492,41 +501,58 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+            {showThreads && (
+              <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+            )}
             <Sidebar
               side="left"
-              collapsible="offcanvas"
+              collapsible={showThreads ? "offcanvas" : "icon"}
+              className={
+                showThreads ? undefined : "max-md:w-[calc(3rem+env(safe-area-inset-left))]"
+              }
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
+              resizable={
+                showThreads && {
+                  collapseOnResize: true,
+                  maxWidth: sidebarMaximumWidth,
+                  minWidth: sidebarMinimumWidth,
+                  shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                    nextWidth <= currentWidth ||
+                    wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                  onResize: setSidebarWidth,
+                }
+              }
               style={windowControlsInsetStyle}
             >
-              <SidebarChromeHeader isElectron={isElectron} />
+              {fixedRail || toggleBelowRail ? (
+                <div
+                  className={cn(
+                    "h-(--workspace-topbar-height) shrink-0",
+                    isElectron && "drag-region",
+                  )}
+                />
+              ) : (
+                <SidebarChromeHeader isElectron={isElectron} />
+              )}
               <div className="flex min-h-0 flex-1 overflow-hidden">
                 <AppNavigationRail mode={sidebarMode} />
-                {sidebarMode === "bugs" && <JtaoBugSidebar />}
-                {sidebarMode === "jtao" && <JtaoSidebar />}
-                {sidebarMode === "home" && (
-                  <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />
-                )}
+                {showThreads && <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />}
               </div>
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
+              {showThreads && <SidebarRail onDoubleClick={resetSidebarWidth} />}
+              {toggleBelowRail && (
+                <div className="flex justify-center pb-2">
+                  <SidebarTrigger aria-label={gt`Toggle main sidebar`} />
+                </div>
+              )}
             </Sidebar>
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar && !fixedRail} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

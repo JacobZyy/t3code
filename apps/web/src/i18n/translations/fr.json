@@ -23332,13 +23332,7 @@
   "a9cab39c00554711": "Tâches jtao",
   "e4045df201fd8df9": "Gestion des bugs Feishu",
   "cc61c0e08d01bcfe": "Tous",
-  "de7e7eafe0c8b3c7": "Nouveaux bugs",
   "2263d9174fc07d1d": "Résolu",
-  "babea4a394d08f16": "Rechercher des bugs",
-  "7396d44bd1e6a2d7": "Effacer la recherche",
-  "6524b58120c35baa": "Filtrer les bugs par statut",
-  "53827fd7eee72a56": "Liste des bugs",
-  "0bd5ab116608298f": "Aucun bug correspondant",
   "84748f95ab58a145": [
     "Gestion des bugs Feishu · Total ",
     ["total"],
@@ -23515,5 +23509,346 @@
   "dca7329d87a1f4c5": "Actualiser les champs Feishu",
   "b7296abb4cd3bc29": ["Remplit aussi le champ ", ["field"]],
   "8441ff5504a7640a": "Champs Feishu",
-  "2d82a3f7b9aad446": "Options avancées"
+  "2d82a3f7b9aad446": "Options avancées",
+  "5f996b4a4aa1507c": "Questions à trancher",
+  "48f7f6416a6849d0": ["Dépôts jtao trouvés : ", ["discovered"]],
+  "80b0ce503ea4c3a0": "Impossible d’analyser le dossier",
+  "c4812958d99fe99f": "En attente des dépendances",
+  "e2409a74e480d0c1": "Bloquées",
+  "5fd976cf4c845daa": "En attente de fusion",
+  "c2ffaed48015a57d": "En attente d’envoi",
+  "fd0a7c2b18ce228b": "Non démarrées",
+  "2f86bf3c18f50f91": "Envoyées",
+  "512c0fd8ae5f4b68": "Archivé",
+  "0b8750209d216fb3": "Rechercher des tâches",
+  "0f495b9b6f744b5c": "Vues des tâches",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "Liste",
+  "0fcfe44cf5ebcae5": "Graphe des dépendances",
+  "d94c3373c66f9494": "Analyser un dossier",
+  "73d02dd13ebf9eb9": "Actions de l’espace de travail",
+  "8354c2135e389181": "Saisir le chemin du dossier à analyser",
+  "c5c5ffe3ae7c836c": "Synchroniser depuis les projets T3",
+  "3b89afbe41e33667": "Chemin du dossier",
+  "6bd07987f24eee95": "Analyser",
+  "5fd3e9d8430ef53c": "En file d’attente",
+  "c7f7061b6a8f948d": "Aucune tâche en attente ou en pause",
+  "f29f7dfa5a918065": "Faites glisser ici une tâche en attente ou bloquée pour la démarrer.",
+  "e286d769ef7d35f9": "Aucune tâche bloquée ni aucun conflit",
+  "0800f9bd14d0f249": "Aucun commit fusionné en attente d’envoi",
+  "4e9be27a00f80639": "Faites glisser ici une tâche depuis « En attente d’envoi » pour envoyer la branche principale.",
+  "08b9ffe03860719a": "Aucune tâche archivée",
+  "4e1781d70e831cb8": "Rétablir dans les tâches terminées",
+  "b43c98ccae26841f": "Faites glisser ici une tâche archivée pour la restaurer.",
+  "fb43b88966e7fc13": ["En attente des tâches en amont (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Démarrer un fil à partir de cette tâche",
+  "d34e472dd7c65292": ["Démarrer un fil à partir de la tâche « ", ["title"], " »"],
+  "eb05ace3f70d882c": "Déposer pour archiver la tâche",
+  "ad8bb1bae94a8dcd": "Déposer pour annuler la tâche",
+  "4ce164a8fb5d1551": [
+    "Déposer · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Masquer les tâches plus anciennes",
+  "9acaa43f7a792001": [
+    "Annuler « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » ? Toutes les exécutions planifiées de cette tâche seront arrêtées."
+  ],
+  "6dfff4940f769826": "Confirmer l’annulation",
+  "8c17561f7da0aefa": "Envoi requis",
+  "d97cdf022c744ffc": "Une fois terminé",
+  "628288952c69d1b7": "Envoyée ✓",
+  "3cb2fb1d5c7ab3d5": "Fusion bloquée",
+  "b5d3092978583aa6": "Nouvelle tentative",
+  "5f3b4f83d48c5aaa": "Tâche en amont non enregistrée",
+  "71431c77f7a05d63": ["Impossible de copier ", ["label"]],
+  "a1955f32eaacba0f": ["Copie effectuée : ", ["label"]],
+  "33f6991b0dac68ff": ["Dépôts jtao synchronisés : ", ["count"]],
+  "a89600612d1f7050": [
+    "Aucune nouvelle base .jtao dans les projets T3 vérifiés (",
+    ["count"],
+    ")."
+  ],
+  "cfab4492c4e1d9a2": "Échec de la synchronisation",
+  "f3fb13a2608c7380": "Synchronisation en direct",
+  "70450f976f95d20f": "Indisponible",
+  "283ae749c6d2679f": "Intervention requise",
+  "58d8a8a5dd144055": "Bloquées ou en attente de fusion",
+  "4d77eb3275ae88ab": "Aucun blocage",
+  "a282660cafce2c43": ["En attente des dépendances : ", ["count"]],
+  "2492b4788cac1413": "Tâches actives en arrière-plan",
+  "41e9564e384c9ca4": "Prêtes à envoyer",
+  "5cdb032dc1e56d9d": "Fusionnées et prêtes à envoyer",
+  "abb05d197f9e1f77": "Tout est synchronisé",
+  "2558122af1fbb3ab": ["Envoyées : ", ["count"]],
+  "45f47d3ba12b483c": ["Étapes ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Chemin du worktree",
+  "a6b06ee78000826b": ["Nouvelle tentative ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Mise à jour : ", ["time"]],
+  "db19d86aef584fb3": ["Empreinte du commit ", ["hash"]],
+  "826e107e6929cde9": "✓ Copié",
+  "5f5b5120164b4f96": "Liste des tâches",
+  "a7f7c7c39996de84": "Effacer le filtre du fil actuel",
+  "4d906a39e03b86cd": "Effacer le filtre de dépôt du fil actuel",
+  "347a4e9659be69d2": "Dépendances des tâches",
+  "144f278d95a2fc3c": "Tableau des tâches",
+  "35bd24d1e3ea501f": [
+    "Installez la dernière version de jtao prenant en charge ",
+    ["command"],
+    "."
+  ],
+  "ff6c392262a3629b": "Démarrer un fil",
+  "aab86eba44af3130": "Copier le chemin du worktree",
+  "2099c41148e58189": "Nouvelle tentative",
+  "255f3a01f04ce2cb": "En attente de",
+  "17c811e2c1975f60": "Étape actuelle",
+  "2e1c9ebe7fe2cbcc": [
+    "Tâches : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Sélectionnez une carte pour voir les étapes et les journaux.",
+  "c49490abf74edfc8": "Sélectionnez une carte pour suivre les étapes et les journaux en direct.",
+  "f860324569e855d2": "À traiter immédiatement",
+  "064a3eb04bf109cc": "En cours et en file d’attente",
+  "c9ff86857bc614c4": "Prêtes à envoyer",
+  "9d5940c7f1a6967c": "Tâches en attente et récentes",
+  "3218fc5ff3ce2314": [
+    "Afficher d’autres tâches terminées (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Filtré",
+  "74ee02fd98e0b03c": [
+    "Fil actuel : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Réinitialiser les filtres",
+  "6070dcf561b4195a": [
+    "Dépôts : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Tâches : ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    "Impossible de lire ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " : ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Service jtao local indisponible",
+  "02c96e34d0d7107e": "Revérifier et démarrer",
+  "da58bb0e59cdfeb2": "Connexion au service jtao local…",
+  "f48866d2c92b6247": "Aucune tâche jtao pour le moment",
+  "b83c890daa856f29": [
+    "Recherchez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans vos projets T3 Code ou analysez un dossier local."
+  ],
+  "a89d7f790eaa5216": [
+    "Dépendances : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Tâches liées : ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Liées uniquement",
+  "d85f74da0153eaf5": "Sélectionnez une tâche pour voir les détails · Faites glisser pour déplacer la vue · ⌘/Ctrl + molette pour zoomer",
+  "38276839af22a2e1": "Aucune dépendance entre les tâches",
+  "40e565561c031d2a": [
+    "Aucune tâche filtrée ne déclare ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Utilisez le tableau pour suivre la progression et gérer la livraison."
+  ],
+  "214c6d8954ddb5db": "Aucune tâche ne correspond à ces filtres.",
+  "bfd211aef6285aa9": "Afficher toutes les tâches",
+  "1c11a862a61259a5": "Impossible de charger le journal",
+  "c4af39c66d5117fc": "Journal tronqué. Seuls les 32 derniers Ko sont affichés.",
+  "c8f8977c55a81ce4": ["Aucune ligne du journal ne contient « ", ["query"], " »."],
+  "a9e9bb0e808553dc": "Fichiers en conflit",
+  "bca16b74a43a1b5a": "Modifications du worktree principal",
+  "d9acd7d47ea791a9": "Commit créé, en attente d’envoi",
+  "4ed7f40b5929e606": [["branch"], " (avance : ", ["count"], ") · Aucun commit pour le moment"],
+  "570df42ffc618be4": [["branch"], " · Aucun commit pour le moment"],
+  "1f6b6c5e9ca7fdc7": "Aucun commit pour le moment",
+  "7199dfc6969abee3": "Échecs et nouvelles tentatives",
+  "8cdc5f8542d83279": "Motif du blocage",
+  "90ccec40604a0e75": "Réussi",
+  "9f6c523d5c8281ea": "En cours",
+  "60f4715699e99332": "Commande de vérification",
+  "3d7bbc303ccd2dd1": "Autres actions",
+  "9a51c9ac1bb9e7b7": "Résumé de l’exécution",
+  "86df658d6832328e": "Empreinte du commit",
+  "c5ff6aeb71b1b02e": "Archiver la tâche",
+  "4081838b6e16e6ec": "Vue d’ensemble de la tâche",
+  "2a271be530feb75a": ["Temps écoulé : ", ["time"]],
+  "f9cd847d3bde765b": "Aucune durée enregistrée",
+  "c78f59dccf434de1": "Réduire l’objectif",
+  "28a6360494a732be": "Erreur de fusion",
+  "3c9c86c97145a4c2": "Masquer l’erreur brute",
+  "a1cd75a1483bdbae": "Afficher l’erreur brute",
+  "28f0a5f0c425e587": "Vue des étapes",
+  "d24472a9fb45f7f6": "Cette tâche n’a pas encore de nœuds.",
+  "438d7a4d22c00590": "Filtrer le journal par mot-clé…",
+  "90c8b4333ab4bc05": "Filtrer le journal d’exécution",
+  "c985d6ead1f96217": "Effacer le filtre du journal",
+  "3dc10b29f93b0af0": "Journal d’exécution",
+  "20c3c695e84509b8": "Chargement du journal d’exécution…",
+  "ec911762fddbd79c": "Aucune sortie pour le moment. La tâche n’a pas démarré ou le journal est vide.",
+  "ee97d9388a5da031": "Message du commit",
+  "c8455e8b62a27dae": "État de la branche principale",
+  "9d884ee1f619ed6b": [["branch"], " (commits d’avance sur le dépôt distant : ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Dépôt Git sans commit pour cette tâche",
+  "b54a0e5213c069a3": "Chemin du worktree isolé",
+  "8ed8456b1ba1b2e9": "Terminée ✓",
+  "f59653c8a151d345": "Mode et état d’exécution",
+  "76cf97786e64f327": "L’exécution en arrière-plan n’a pas démarré",
+  "08e1eb1b93811fc4": "ID du processus",
+  "913d5446d9ee0a2c": "Aucun processus actif",
+  "0a906b60b50b43cf": "Chemin de l’espace de travail",
+  "3524e3d6a89b5e00": "Dépôt principal",
+  "e35a0079875fb2a2": "Chemin du fichier journal",
+  "06833c1a3d034eac": "Fil d’origine",
+  "7ce8f266b60e67e9": "Fichier de transcription d’origine",
+  "8bb48e69ec74d05d": "Dernière mise à jour",
+  "98efa2e01040fa9f": "Date d’archivage",
+  "219d024b68f9ae77": [
+    "Tentative ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Résumé des résultats et de la passation",
+  "907b69c8a7f51573": "Critères d’acceptation",
+  "0aad32fb797b7d68": "Commande de vérification (verifySpec)",
+  "4d09d21ae945c313": "Cette étape n’a pas encore de résumé ni de commande de vérification.",
+  "34ef56e172d3bfb7": "Cette tâche n’a pas encore d’étapes.",
+  "9b5df864942c7460": "Annuler l’exécution",
+  "a33858b780bd64de": "Copier l’ID de la tâche",
+  "3a9acec61c948203": "Copier le résumé de l’exécution",
+  "5648de6a58fb569a": "Copier l’empreinte complète du commit",
+  "0b2bd2d207318488": "Actualiser l’état",
+  "6aa0d4773e493010": [
+    "Total ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Total des nouvelles tentatives : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Copier l’erreur",
+  "f846408fc6737d84": "Démarrer un fil de dépannage",
+  "943723b0e70de121": [
+    "Étape bloquée : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "Voir les détails de l’étape",
+  "8cfd1cdbc773df82": "En cours d’exécution",
+  "92273ff813a8cbf9": "Voir le journal en direct",
+  "d2795f0500e3b17a": "Dépendances",
+  "b6a7dceb017ad14e": "Envoyer la branche principale",
+  "24b3b4a83aad6bbc": "Étapes et validation",
+  "4d0c5be3b94e349b": "Journal en direct",
+  "bd0ab39534c17730": "Détails de livraison et d’exécution",
+  "ead341fb86fc9b9c": "Liste des étapes",
+  "bde9e778cc7007a4": "Vue DAG",
+  "262e3a76d43b7238": "Sélectionnez un nœud pour afficher ses critères d’acceptation et ses nouvelles tentatives ci-dessous.",
+  "f5ed5aa5624019b8": "Réussi",
+  "622a159ad0eabdcb": "En cours",
+  "a0ed30f78ead78f5": "En attente de planification",
+  "25911e4a4804b73e": "Bloquée",
+  "a3d18d6c2d280429": [
+    "Étape actuelle : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Suivre le journal",
+  "049917398c5c5f0b": "Livraison Git et worktree",
+  "1a546297af96b6c9": "Dépendances des tâches",
+  "0bd2a207be8e648b": "Aucune dépendance",
+  "68b3989105fd4f6a": "Tâches dépendantes",
+  "20406846356628f8": "Aucune autre tâche ne dépend de celle-ci.",
+  "cf40f8d00d4c5937": "Environnement d’exécution et origine",
+  "f6415a7e4cff3a8b": "Actif",
+  "c6f02e83a66cd9dd": [["count"], " mois"],
+  "b23f85a777e5e54b": "Conflit de fusion",
+  "1638027be873b405": "Fusion bloquée · Conflit de rebase",
+  "7788650687ec5661": "Les commits du worktree sont conservés. Résolvez les conflits, puis sélectionnez « Réessayer la fusion » pour intégrer les changements à la branche principale.",
+  "1a08037f42ae0305": "Modifications du worktree principal",
+  "6c53afcddd584b7d": "Fusion bloquée · Modifications non commitées dans le worktree principal",
+  "2978dc7d5054d677": "Créez un commit ou mettez de côté les modifications du worktree principal avec stash, puis sélectionnez « Réessayer la fusion ».",
+  "8547fe2562b67f3a": "Les commits du worktree sont conservés. Corrigez le problème, puis sélectionnez « Réessayer la fusion ».",
+  "b626c8d7aa0a83b8": "Suspendre l’exécution",
+  "434e56cd74e98446": "Suspendre",
+  "ee3624f690dee81b": "Exécuter maintenant",
+  "2d465f8d154e02e1": "Reprendre l’exécution",
+  "201d23b39a70d0df": "Reprendre",
+  "32bea3b8fb21c6f9": "Réessayer la fusion",
+  "abb31d6c5223e874": "Réessayer l’exécution",
+  "7eeed239725ce652": "Démarrer l’exécution",
+  "b72e8f72cbb9e9b3": "Démarrer",
+  "312e1efb54985cbf": ["Envoyer la branche principale (", ["ahead"], ")"],
+  "a79c7371700c9851": "Envoyer la branche principale",
+  "eb4b4bdfec9dbb03": "Envoyer",
+  "75c3326107b1764c": "✓ Réussi",
+  "3621b68bdaed7854": "Ignoré",
+  "2d9019adf309bc07": "En attente de planification",
+  "0e8ee82319aa6389": "Étape d’intégration",
+  "226cad5a8500ba98": "Contrôle de fusion",
+  "e26a66d3e148753a": "Annuler la tâche",
+  "1ec5797185801905": "Ignorer les dépendances et exécuter maintenant"
 }

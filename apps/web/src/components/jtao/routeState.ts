@@ -48,8 +48,7 @@ export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSea
   const filter =
     rawFilter && rawFilter !== "all" && VALID_FILTERS.has(rawFilter) ? rawFilter : undefined;
   const rawView = cleanString(raw.view);
-  const view =
-    !(workspace && workItem) && (rawView === "list" || rawView === "graph") ? rawView : undefined;
+  const view = rawView === "list" || rawView === "graph" ? rawView : undefined;
   const rawScope = cleanString(raw.scope);
   const scope = !project && rawScope === "all" ? "all" : undefined;
 

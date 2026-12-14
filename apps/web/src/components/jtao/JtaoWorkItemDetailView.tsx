@@ -1,10 +1,10 @@
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowDownToLineIcon,
-  ArrowLeftIcon,
   ArrowUpRightIcon,
   CheckCircle2Icon,
   CheckIcon,
@@ -32,10 +32,10 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { isElectron } from "../../env";
+import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
+import { DialogHeader, DialogPanel, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
@@ -54,7 +54,6 @@ import {
   findFocusNode,
   formatAbsoluteTime,
   formatDurationMs,
-  formatRelativeTimeZh,
   isMergeAndPushDelivery,
   nodeGateLabel,
   nodeStatusPillClass,
@@ -149,6 +148,7 @@ function MetaField(props: {
   readonly onCopy: (key: string, label: string, value: string) => void;
   readonly badge?: ReactNode;
 }) {
+  const gt = useGT();
   const isCopied = props.copyKey !== undefined && props.copiedKey === props.copyKey;
   return (
     <div className="flex items-start justify-between gap-2 rounded-lg border border-border/50 bg-muted/25 px-3 py-2">
@@ -176,7 +176,7 @@ function MetaField(props: {
           )}
         >
           {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-          <span>{isCopied ? "已复制" : "复制"}</span>
+          <span>{isCopied ? gt`Copied` : gt`Copy`}</span>
         </button>
       ) : null}
     </div>
@@ -188,7 +188,6 @@ export interface JtaoWorkItemDetailViewProps {
   readonly allItems: readonly WorkItemProgress[];
   readonly selectedNodeIdFromUrl?: string | undefined;
   readonly busy: boolean;
-  readonly onBackToBoard: () => void;
   readonly onSelectItem: (workspacePath: string, workItemId: string) => void;
   readonly onSelectNodeId: (nodeId: string) => void;
   readonly onAction: (item: WorkItemProgress, action: WorkItemActionKind) => void;
@@ -200,12 +199,13 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   allItems,
   selectedNodeIdFromUrl,
   busy,
-  onBackToBoard,
   onSelectItem,
   onSelectNodeId,
   onAction,
   onStartThread,
 }: JtaoWorkItemDetailViewProps) {
+  const gt = useGT();
+  const m = useMessages();
   const [activeTab, setActiveTab] = useState<DetailTab>("steps");
   const [stepsView, setStepsView] = useState<StepsViewMode>("list");
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -248,11 +248,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   const handleCopy = async (key: string, label: string, value: string) => {
     const ok = await copyTextSafe(value);
     if (!ok) {
-      toastManager.add({ type: "error", title: `复制 ${label} 失败` });
+      toastManager.add({ type: "error", title: gt`Could not copy ${{ label }}` });
       return;
     }
     setCopiedKey(key);
-    toastManager.add({ type: "success", title: `已复制 ${label}` });
+    toastManager.add({ type: "success", title: gt`Copied ${{ label }}` });
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1_800);
   };
@@ -265,7 +265,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
       setLogError(null);
       if (!silent) setLogLoading(false);
     } catch (err) {
-      setLogError(err instanceof Error ? err.message : "读取日志失败");
+      setLogError(err instanceof Error ? err.message : "");
       if (!silent) setLogLoading(false);
     }
   };
@@ -284,7 +284,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
         if (showSpinner) setLogLoading(false);
       } catch (err) {
         if (cancelled) return;
-        setLogError(err instanceof Error ? err.message : "读取日志失败");
+        setLogError(err instanceof Error ? err.message : "");
         if (showSpinner) setLogLoading(false);
       }
     };
@@ -340,11 +340,14 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
     return {
       id: node.id,
       eyebrow: node.id,
-      tag: nodeGateLabel(node, item.integrationNodeId) ?? node.role,
+      tag: nodeGateLabel(node, item.integrationNodeId, m) ?? node.role,
       title: node.title,
-      meta: nodeStatusText(node, awaitingIntegration),
+      meta: nodeStatusText(node, awaitingIntegration, m),
       tone: awaitingIntegration ? "warning" : nodeTone(node.status),
-      badge: node.retryCount > 0 ? `重试 ${node.retryCount}/${node.maxRetries}` : undefined,
+      badge:
+        node.retryCount > 0
+          ? gt`Retry ${{ count: node.retryCount }}/${{ max: node.maxRetries }}`
+          : undefined,
       interactive: true,
     };
   });
@@ -359,15 +362,17 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
     if (!raw) return "";
     const trimmed = logQuery.trim().toLowerCase();
     if (!trimmed) {
-      return `${logState?.truncated ? "... (已截断，仅展示最近 32 KB 日志)\n" : ""}${raw}`;
+      return logState?.truncated ? `${gt`Log truncated. Showing the last 32 KB.`}\n${raw}` : raw;
     }
     const matched = raw.split("\n").filter((line) => line.toLowerCase().includes(trimmed));
-    return matched.length > 0 ? matched.join("\n") : `未找到包含 "${logQuery.trim()}" 的日志行`;
+    return matched.length > 0
+      ? matched.join("\n")
+      : gt`No log lines contain “${{ query: logQuery.trim() }}”.`;
   })();
 
   const stateMeta = STATE_META[item.state];
-  const stateLabel = effectiveStateLabel(item);
-  const primaryAction = resolvePrimaryAction(item);
+  const stateLabel = effectiveStateLabel(item, m);
+  const primaryAction = resolvePrimaryAction(item, m);
   const mergePending = item.state === "merge_pending";
   const canCancel = item.state !== "done" && item.state !== "cancelled";
   const isTerminal = item.state === "done" || item.state === "cancelled";
@@ -375,9 +380,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   const integrationCopy = integration ? INTEGRATION_COPY[integration.status] : null;
   const integrationFiles =
     integration?.conflictFiles && integration.conflictFiles.length > 0
-      ? { label: "冲突文件", files: integration.conflictFiles }
+      ? { label: gt`Conflicting files`, files: integration.conflictFiles }
       : integration?.dirtyFiles && integration.dirtyFiles.length > 0
-        ? { label: "主工作区改动", files: integration.dirtyFiles }
+        ? { label: gt`Changes in the primary worktree`, files: integration.dirtyFiles }
         : null;
 
   const activeDeps = item.dependsOn ?? [];
@@ -393,18 +398,18 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
   const mergeCommit = mergeAndPush ? item.commit : undefined;
   const commitDelivery = mergeCommit
     ? !mergeCommit.integrated
-      ? { label: "待合入", pillClass: "bg-warning/15 text-warning-foreground" }
+      ? { label: gt`Awaiting merge`, pillClass: "bg-warning/15 text-warning-foreground" }
       : mergeCommit.pushed
-        ? { label: "已推送", pillClass: "bg-success/15 text-success-foreground" }
+        ? { label: gt`Pushed`, pillClass: "bg-success/15 text-success-foreground" }
         : {
-            label: "待推送",
-            metaLabel: "已提交待推送",
+            label: gt`Awaiting push`,
+            metaLabel: gt`Committed and awaiting push`,
             pillClass: "bg-info/15 text-info-foreground",
           }
     : null;
 
   const selectedNodeGate = selectedNode
-    ? nodeGateLabel(selectedNode, item.integrationNodeId)
+    ? nodeGateLabel(selectedNode, item.integrationNodeId, m)
     : undefined;
   const selectedNodeAwaitingMerge =
     mergePending && selectedNode?.id !== undefined && selectedNode.id === item.integrationNodeId;
@@ -425,10 +430,12 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
         commitDelivery ? ` · ${commitDelivery.label}` : ""
       }`
     : item.primaryBranch
-      ? `${item.primaryBranch}${item.primaryAhead ? ` (领先 ${item.primaryAhead})` : ""} · 暂无提交`
+      ? item.primaryAhead
+        ? gt`${{ branch: item.primaryBranch }} (ahead by ${{ count: item.primaryAhead }}) · No commits yet`
+        : gt`${{ branch: item.primaryBranch }} · No commits yet`
       : item.isGitRepo
-        ? "暂无提交"
-        : "非 Git 仓库";
+        ? gt`No commits yet`
+        : gt`Not a Git repository`;
 
   const nodeInspectorBody = selectedNode ? (
     <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-xs">
@@ -444,7 +451,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 nodeStatusPillClass(selectedNode.status, selectedNodeAwaitingMerge),
               )}
             >
-              {nodeStatusText(selectedNode, selectedNodeAwaitingMerge)}
+              {nodeStatusText(selectedNode, selectedNodeAwaitingMerge, m)}
             </span>
             <span className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
               {selectedNode.role}
@@ -464,7 +471,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
             startedAt={selectedNode.startedAt}
             baseElapsedMs={selectedNode.elapsedMs}
             active={selectedNode.status === "active" && item.liveProcess}
-            emptyLabel="暂无"
+            emptyLabel={gt`Unavailable`}
           />
         </span>
       </div>
@@ -491,13 +498,13 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               <AlertTriangleIcon className="size-3.5" />
               <span>
                 {selectedNode.attempts && selectedNode.attempts.length > 0
-                  ? "失败与重试记录"
-                  : "阻塞原因"}
+                  ? gt`Failures and retries`
+                  : gt`Reason for block`}
               </span>
             </span>
             {selectedNode.retryCount > 0 ? (
               <span className="rounded border border-warning/35 bg-warning/15 px-1.5 py-0.5 font-mono text-3xs font-medium text-warning-foreground">
-                重试 {selectedNode.retryCount}/{selectedNode.maxRetries}
+                {gt`Retry ${{ count: selectedNode.retryCount }}/${{ max: selectedNode.maxRetries }}`}
               </span>
             ) : null}
           </div>
@@ -522,7 +529,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex flex-wrap items-center gap-1.5 font-mono">
                         <span className="font-semibold text-foreground">
-                          第 {attempt.attempt} 次
+                          <T>
+                            Attempt <Var>{attempt.attempt}</Var>
+                          </T>
                         </span>
                         <span
                           className={cn(
@@ -535,9 +544,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                           )}
                         >
                           {running
-                            ? "执行中"
+                            ? gt`Running`
                             : success
-                              ? "通过"
+                              ? gt`Passed`
                               : attempt.failureLabel || attempt.outcome || attempt.phaseState}
                         </span>
                         {attempt.failureClass && attempt.failureClass !== "none" ? (
@@ -550,7 +559,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         {attempt.elapsedMs > 0
                           ? formatDurationMs(attempt.elapsedMs)
                           : running
-                            ? "进行中"
+                            ? gt`In progress`
                             : "-"}
                       </span>
                     </div>
@@ -574,7 +583,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
 
       {selectedNode.summary ? (
         <div className="space-y-1">
-          <div className="text-2xs font-medium text-muted-foreground">产出 / 交接摘要</div>
+          <div className="text-2xs font-medium text-muted-foreground">
+            <T>Output and handoff summary</T>
+          </div>
           <div className="rounded-lg border border-border/60 bg-muted/25 p-3 leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
             {selectedNode.summary}
           </div>
@@ -583,7 +594,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
 
       {selectedNode.acceptance ? (
         <div className="space-y-1">
-          <div className="text-2xs font-medium text-muted-foreground">验收标准</div>
+          <div className="text-2xs font-medium text-muted-foreground">
+            <T>Acceptance criteria</T>
+          </div>
           <div className="rounded-lg border border-border/60 bg-muted/25 p-3 leading-relaxed break-words whitespace-pre-wrap text-foreground/85">
             {selectedNode.acceptance}
           </div>
@@ -592,7 +605,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
 
       {selectedNode.verifyCommand ? (
         <div className="space-y-1">
-          <div className="text-2xs font-medium text-muted-foreground">校验命令 (verifySpec)</div>
+          <div className="text-2xs font-medium text-muted-foreground">
+            <T>Verification command (verifySpec)</T>
+          </div>
           <div className="flex items-start justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
             <code className="min-w-0 flex-1 font-mono text-2xs leading-relaxed break-all text-foreground">
               $ {selectedNode.verifyCommand}
@@ -602,7 +617,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               onClick={() =>
                 void handleCopy(
                   `verify-${selectedNode.id}`,
-                  "校验命令",
+                  gt`Verification command`,
                   selectedNode.verifyCommand!,
                 )
               }
@@ -628,29 +643,34 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
       !selectedNode.acceptance &&
       !selectedNode.verifyCommand ? (
         <div className="flex flex-1 items-center justify-center py-8 text-muted-foreground">
-          该步骤尚未产生执行摘要或验收命令
+          <T>No summary or verification command for this step yet.</T>
         </div>
       ) : null}
     </div>
   ) : (
     <div className="flex flex-1 items-center justify-center p-8 text-xs text-muted-foreground">
-      该工单暂无任务步骤
+      <T>This work item has no steps yet.</T>
     </div>
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      {/* Sticky 52px Top Action Bar */}
-      <WorkspacePageHeader
-        electron={isElectron}
-        className="justify-between border-b border-border/70 px-5"
-      >
-        <div className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]">
-          <Button type="button" size="xs" variant="ghost" onClick={onBackToBoard}>
-            <ArrowLeftIcon className="size-3.5" />
-            <span>看板</span>
-          </Button>
-          <span className="text-border">/</span>
+    <>
+      <DialogHeader className="shrink-0 flex-row flex-wrap items-center justify-between">
+        <div className="flex w-full items-start gap-2.5 pe-8">
+          <span
+            className={cn(
+              "mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
+              stateMeta.pillClass,
+            )}
+          >
+            <span className={cn("size-1.5 rounded-full", stateMeta.dotClass)} />
+            <span>{stateLabel}</span>
+          </span>
+          <DialogTitle className="max-h-[3lh] min-w-0 flex-1 overflow-y-auto">
+            {item.title}
+          </DialogTitle>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
           <span className="truncate rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 font-mono text-2xs text-foreground/85">
             {item.projectLabel}
           </span>
@@ -674,7 +694,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+        <div className="flex flex-wrap items-center gap-1.5">
           {confirmCancel ? (
             <div className="flex items-center gap-1 rounded-md border border-destructive/40 bg-destructive/8 p-0.5">
               <Button
@@ -688,7 +708,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 }}
               >
                 {busy ? <Loader2Icon className="size-3 animate-spin" /> : null}
-                <span>确认终止</span>
+                <span>
+                  <T>Confirm cancellation</T>
+                </span>
               </Button>
               <Button
                 type="button"
@@ -697,7 +719,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 disabled={busy}
                 onClick={clearConfirmCancel}
               >
-                取消
+                <T>Cancel</T>
               </Button>
             </div>
           ) : (
@@ -709,7 +731,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 onClick={() => onStartThread(item, selectedNode)}
               >
                 <MessageSquarePlusIcon className="size-3.5" />
-                <span>发起会话</span>
+                <span>
+                  <T>Start thread</T>
+                </span>
               </Button>
 
               {primaryAction ? (
@@ -740,48 +764,67 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   onClick={armConfirmCancel}
                 >
                   <XCircleIcon className="size-3.5" />
-                  <span className="hidden sm:inline">终止</span>
+                  <span className="hidden sm:inline">
+                    <T>Cancel run</T>
+                  </span>
                 </Button>
               ) : null}
 
               <Menu>
                 <MenuTrigger
                   render={
-                    <Button type="button" size="icon-xs" variant="ghost" aria-label="更多操作" />
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt`More actions`}
+                    />
                   }
                 >
                   <MoreHorizontalIcon className="size-4" />
                 </MenuTrigger>
                 <MenuPopup align="end">
                   <MenuItem onClick={() => void handleCopy("menuId", "workItemId", item.id)}>
-                    <MenuItemLabel>复制 workItemId</MenuItemLabel>
+                    <MenuItemLabel>
+                      <T>Copy work item ID</T>
+                    </MenuItemLabel>
                   </MenuItem>
                   <MenuItem
                     onClick={() =>
-                      void handleCopy("menuSummary", "运行摘要", buildRuntimeSummaryText(item))
+                      void handleCopy("menuSummary", gt`Run summary`, buildRuntimeSummaryText(item))
                     }
                   >
-                    <MenuItemLabel>复制运行摘要</MenuItemLabel>
+                    <MenuItemLabel>
+                      <T>Copy run summary</T>
+                    </MenuItemLabel>
                   </MenuItem>
                   {item.commit ? (
                     <MenuItem
-                      onClick={() => void handleCopy("menuCommit", "提交哈希", item.commit!.hash)}
+                      onClick={() =>
+                        void handleCopy("menuCommit", gt`Commit hash`, item.commit!.hash)
+                      }
                     >
-                      <MenuItemLabel>复制完整 Commit Hash</MenuItemLabel>
+                      <MenuItemLabel>
+                        <T>Copy full commit hash</T>
+                      </MenuItemLabel>
                     </MenuItem>
                   ) : null}
                   {item.worktreePath ? (
                     <MenuItem
                       onClick={() =>
-                        void handleCopy("menuWorktree", "Worktree 路径", item.worktreePath!)
+                        void handleCopy("menuWorktree", gt`Worktree path`, item.worktreePath!)
                       }
                     >
-                      <MenuItemLabel>复制 Worktree 路径</MenuItemLabel>
+                      <MenuItemLabel>
+                        <T>Copy worktree path</T>
+                      </MenuItemLabel>
                     </MenuItem>
                   ) : null}
                   <MenuSeparator />
                   <MenuItem onClick={() => void refreshJtaoOverview()}>
-                    <MenuItemLabel>刷新状态</MenuItemLabel>
+                    <MenuItemLabel>
+                      <T>Refresh status</T>
+                    </MenuItemLabel>
                   </MenuItem>
                   {isTerminal ? (
                     <MenuItem
@@ -795,7 +838,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                           ) : (
                             <ArchiveIcon className="size-3.5" />
                           )}
-                          <span>{item.archived ? "取消归档" : "归档工单"}</span>
+                          <span>{item.archived ? gt`Unarchive` : gt`Archive work item`}</span>
                         </span>
                       </MenuItemLabel>
                     </MenuItem>
@@ -805,27 +848,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
             </>
           )}
         </div>
-      </WorkspacePageHeader>
+      </DialogHeader>
 
-      {/* Scrollable workspace body */}
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-5">
-          <section className="space-y-3" aria-label="工单概览">
-            <div className="flex flex-wrap items-start gap-2.5">
-              <span
-                className={cn(
-                  "mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
-                  stateMeta.pillClass,
-                )}
-              >
-                <span className={cn("size-1.5 rounded-full", stateMeta.dotClass)} />
-                <span>{stateLabel}</span>
-              </span>
-              <h1 className="min-w-0 flex-1 text-lg leading-snug font-semibold tracking-tight text-foreground">
-                {item.title}
-              </h1>
-            </div>
-
+      <DialogPanel>
+        <div className="flex flex-col gap-4 wrap-anywhere">
+          <section className="space-y-3" aria-label={gt`Work item overview`}>
             <JtaoWorkItemBugLinks workspacePath={item.workspacePath} workItemId={item.id} />
 
             {/* Compact Inline Telemetry Bar */}
@@ -833,7 +860,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               <div className="inline-flex items-center gap-2">
                 <JtaoStepProgressBar item={item} className="w-24" />
                 <span className="font-mono font-medium tabular-nums text-foreground">
-                  {item.doneNodes}/{item.totalNodes} 步骤
+                  {gt`Steps ${{ done: item.doneNodes }}/${{ total: item.totalNodes }}`}
                 </span>
               </div>
 
@@ -849,14 +876,19 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       className="font-medium text-primary"
                     />
                     {item.totalElapsedMs > 0 ? (
-                      <span>/ 累计 {formatDurationMs(item.totalElapsedMs)}</span>
+                      <span>
+                        /{" "}
+                        <T>
+                          Total <Var>{formatDurationMs(item.totalElapsedMs)}</Var>
+                        </T>
+                      </span>
                     ) : null}
                   </>
                 ) : (
                   <span>
                     {item.totalElapsedMs > 0
-                      ? `耗时 ${formatDurationMs(item.totalElapsedMs)}`
-                      : "未计时"}
+                      ? gt`Elapsed: ${{ time: formatDurationMs(item.totalElapsedMs) }}`
+                      : gt`No time recorded`}
                   </span>
                 )}
               </span>
@@ -893,12 +925,16 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               {totalRetries > 0 ? (
                 <>
                   <span className="text-border">·</span>
-                  <span className="font-mono text-warning-foreground">累计重试 {totalRetries}</span>
+                  <span className="font-mono text-warning-foreground">
+                    <T>
+                      Total retries: <Var>{totalRetries}</Var>
+                    </T>
+                  </span>
                 </>
               ) : null}
 
               <span className="text-border">·</span>
-              <span className="font-mono">更新于 {formatRelativeTimeZh(item.updatedAt)}</span>
+              <span className="font-mono">{gt`Updated ${{ time: formatRelativeTimeLabel(item.updatedAt, undefined, m) }}`}</span>
             </div>
 
             {item.objective ? (
@@ -912,7 +948,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     onClick={() => setObjectiveExpanded((prev) => !prev)}
                     className="mt-1 cursor-pointer text-xs font-medium text-primary/90 hover:text-primary"
                   >
-                    {objectiveExpanded ? "收起目标说明" : "展开全部"}
+                    {objectiveExpanded ? gt`Collapse objective` : gt`Show more`}
                   </button>
                 ) : null}
               </div>
@@ -943,7 +979,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         mergePending ? "text-warning-foreground" : "text-destructive-foreground",
                       )}
                     >
-                      {integrationCopy.title}
+                      {m(integrationCopy.title)}
                     </span>
                     {integration.targetBranch ? (
                       <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-card/80 px-1.5 py-0.5 font-mono text-2xs text-foreground">
@@ -961,22 +997,28 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         onClick={() =>
                           void handleCopy(
                             "alertWorktree",
-                            "Worktree 路径",
+                            gt`Worktree path`,
                             integration.worktreePath!,
                           )
                         }
                       >
                         <CopyIcon className="size-3" />
-                        <span>复制 Worktree</span>
+                        <span>
+                          <T>Copy worktree path</T>
+                        </span>
                       </Button>
                     ) : null}
                     <Button
                       type="button"
                       size="xs"
                       variant="ghost"
-                      onClick={() => void handleCopy("alertErr", "合入报错", integration.detail)}
+                      onClick={() =>
+                        void handleCopy("alertErr", gt`Merge error`, integration.detail)
+                      }
                     >
-                      <span>复制报错</span>
+                      <span>
+                        <T>Copy error</T>
+                      </span>
                     </Button>
                     <Button
                       type="button"
@@ -984,7 +1026,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       variant="ghost"
                       onClick={() => setRawIntegrationOpen((prev) => !prev)}
                     >
-                      <span>{rawIntegrationOpen ? "收起原文" : "原始报错"}</span>
+                      <span>{rawIntegrationOpen ? gt`Hide raw error` : gt`Show raw error`}</span>
                     </Button>
                     <Button
                       type="button"
@@ -993,23 +1035,25 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       onClick={() => onStartThread(item, blockedStepNode)}
                     >
                       <MessageSquarePlusIcon className="size-3" />
-                      <span>发起排查会话</span>
+                      <span>
+                        <T>Start troubleshooting thread</T>
+                      </span>
                     </Button>
                   </div>
                 </div>
 
-                <p className="text-foreground/85">{integrationCopy.hint}</p>
+                <p className="text-foreground/85">{m(integrationCopy.hint)}</p>
 
                 {integrationFiles ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-2xs font-medium text-muted-foreground">
-                      {integrationFiles.label}：
+                      {integrationFiles.label}
                     </span>
                     {integrationFiles.files.map((file) => (
                       <button
                         key={file}
                         type="button"
-                        onClick={() => void handleCopy(`file-${file}`, "文件路径", file)}
+                        onClick={() => void handleCopy(`file-${file}`, gt`File path`, file)}
                         className="cursor-pointer rounded border border-border bg-card px-2 py-0.5 font-mono text-2xs text-foreground transition-colors hover:border-foreground/30"
                       >
                         {file}
@@ -1032,7 +1076,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2 font-semibold text-destructive-foreground">
                     <AlertCircleIcon className="size-4 shrink-0" />
-                    <span>阻塞步骤：{blockedStepNode.title}</span>
+                    <span>
+                      <T>
+                        Blocked step: <Var>{blockedStepNode.title}</Var>
+                      </T>
+                    </span>
                     {blockedStepNode.lastFailureLabel ? (
                       <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-3xs">
                         {blockedStepNode.lastFailureLabel}
@@ -1040,7 +1088,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     ) : null}
                     {blockedStepNode.retryCount > 0 ? (
                       <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-3xs text-warning-foreground">
-                        重试 {blockedStepNode.retryCount}/{blockedStepNode.maxRetries}
+                        {gt`Retry ${{ count: blockedStepNode.retryCount }}/${{ max: blockedStepNode.maxRetries }}`}
                       </span>
                     ) : null}
                   </div>
@@ -1058,7 +1106,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     onClick={() => onStartThread(item, blockedStepNode)}
                   >
                     <MessageSquarePlusIcon className="size-3" />
-                    <span>发起排查会话</span>
+                    <span>
+                      <T>Start troubleshooting thread</T>
+                    </span>
                   </Button>
                   <Button
                     type="button"
@@ -1069,7 +1119,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       setActiveTab("steps");
                     }}
                   >
-                    <span>查看步骤详情</span>
+                    <span>
+                      <T>View step details</T>
+                    </span>
                   </Button>
                 </div>
               </div>
@@ -1077,7 +1129,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/6 px-4 py-2.5 text-xs">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <CircleDotIcon className="size-3.5 shrink-0 text-primary" />
-                  <span className="shrink-0 font-medium text-primary">当前执行</span>
+                  <span className="shrink-0 font-medium text-primary">
+                    <T>Running now</T>
+                  </span>
                   <span className="min-w-0 truncate font-semibold text-foreground">
                     {activeStepNode.title}
                   </span>
@@ -1098,14 +1152,17 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   onClick={() => setActiveTab("log")}
                 >
                   <TerminalIcon className="size-3" />
-                  <span>查看实时日志</span>
+                  <span>
+                    <T>View live log</T>
+                  </span>
                 </Button>
               </div>
             ) : item.state === "waiting" && activeDeps.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-info/25 bg-info/6 px-3.5 py-2.5 text-xs">
                 <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-info-foreground">
                   <GitForkIcon className="size-3.5" />
-                  前置依赖 ({activeDeps.filter((d) => d.satisfied).length}/{activeDeps.length})
+                  <T>Dependencies</T> ({activeDeps.filter((d) => d.satisfied).length}/
+                  {activeDeps.length})
                 </span>
                 {activeDeps.map((dep) => {
                   const key = workItemKey(dep.workspacePath, dep.workItemId);
@@ -1133,7 +1190,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         {dep.projectLabel}/{dep.title || dep.workItemId}
                       </span>
                       {dep.require === "pushed" ? (
-                        <span className="opacity-70">· 需推送</span>
+                        <span className="opacity-70">· {gt`Push required`}</span>
                       ) : null}
                       {exists ? <ArrowUpRightIcon className="size-3 opacity-60" /> : null}
                     </button>
@@ -1167,14 +1224,14 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     onClick={() =>
                       void handleCopy(
                         "heroCommit",
-                        `提交哈希 ${item.commit!.shortHash}`,
+                        gt`Commit hash ${{ hash: item.commit!.shortHash }}`,
                         item.commit!.hash,
                       )
                     }
                     className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-2xs text-foreground hover:border-foreground/30"
                   >
                     <GitCommitHorizontalIcon className="size-3 text-muted-foreground" />
-                    <span>{copiedKey === "heroCommit" ? "✓ 已复制" : item.commit.shortHash}</span>
+                    <span>{copiedKey === "heroCommit" ? gt`✓ Copied` : item.commit.shortHash}</span>
                   </button>
                   {item.commit.message ? (
                     <span className="min-w-0 truncate text-muted-foreground">
@@ -1192,7 +1249,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     onClick={() => onAction(item, "push")}
                   >
                     <UploadIcon className="size-3" />
-                    <span>推送主分支</span>
+                    <span>
+                      <T>Push primary branch</T>
+                    </span>
                   </Button>
                 ) : null}
               </div>
@@ -1201,7 +1260,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
 
           <section className="flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
-              <div role="tablist" aria-label="工单工作区视图" className="flex items-center gap-1">
+              <div
+                role="tablist"
+                aria-label={gt`Work item views`}
+                className="flex items-center gap-1"
+              >
                 <button
                   type="button"
                   role="tab"
@@ -1216,7 +1279,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 >
                   <ListChecksIcon className="size-3.5" />
                   <span>
-                    步骤与验收 ({item.doneNodes}/{item.totalNodes})
+                    <T>Steps and acceptance</T> ({item.doneNodes}/{item.totalNodes})
                   </span>
                   {totalRetries > 0 || item.state === "blocked" ? (
                     <span
@@ -1241,7 +1304,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   )}
                 >
                   <TerminalIcon className="size-3.5" />
-                  <span>实时日志</span>
+                  <span>
+                    <T>Live log</T>
+                  </span>
                   {item.liveProcess ? <span className="size-1.5 rounded-full bg-success" /> : null}
                 </button>
 
@@ -1258,7 +1323,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   )}
                 >
                   <GitCommitHorizontalIcon className="size-3.5" />
-                  <span>交付与运行信息</span>
+                  <span>
+                    <T>Delivery and run details</T>
+                  </span>
                   {integration ? (
                     <span
                       className={cn(
@@ -1273,7 +1340,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               {activeTab === "steps" ? (
                 <div
                   role="group"
-                  aria-label="步骤展示模式"
+                  aria-label={gt`Step view`}
                   className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-2xs"
                 >
                   <button
@@ -1286,7 +1353,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    步骤清单
+                    <T>Step list</T>
                   </button>
                   <button
                     type="button"
@@ -1298,7 +1365,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    DAG 视图
+                    <T>DAG view</T>
                   </button>
                 </div>
               ) : null}
@@ -1311,7 +1378,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   <div className="flex flex-col border-b border-border/60 md:max-h-[34rem] md:overflow-y-auto md:border-r md:border-b-0">
                     {item.nodes.length === 0 ? (
                       <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
-                        该工单暂无步骤
+                        <T>This work item has no steps yet.</T>
                       </div>
                     ) : (
                       <ol className="m-0 divide-y divide-border/40 p-0">
@@ -1319,7 +1386,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                           const selected = selectedNode?.id === node.id;
                           const awaitingIntegration =
                             mergePending && node.id === item.integrationNodeId;
-                          const gate = nodeGateLabel(node, item.integrationNodeId);
+                          const gate = nodeGateLabel(node, item.integrationNodeId, m);
                           return (
                             <li key={node.id} className="list-none">
                               <button
@@ -1349,7 +1416,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                                     </span>
                                     {node.retryCount > 0 ? (
                                       <span className="rounded bg-warning/15 px-1 py-0.5 font-mono font-medium text-warning-foreground">
-                                        重试 {node.retryCount}/{node.maxRetries}
+                                        {gt`Retry ${{ count: node.retryCount }}/${{ max: node.maxRetries }}`}
                                       </span>
                                     ) : null}
                                     <span className="ml-auto font-mono tabular-nums">
@@ -1357,7 +1424,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                                         startedAt={node.startedAt}
                                         baseElapsedMs={node.elapsedMs}
                                         active={node.status === "active" && item.liveProcess}
-                                        emptyLabel={nodeStatusText(node, awaitingIntegration)}
+                                        emptyLabel={nodeStatusText(node, awaitingIntegration, m)}
                                       />
                                     </span>
                                   </div>
@@ -1376,23 +1443,25 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 <div className="flex flex-col divide-y divide-border/60">
                   <div className="space-y-2 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
-                      <span>点击 DAG 节点切换下方验收与重试详情</span>
+                      <span>
+                        <T>Select a node to see its acceptance criteria and retries below.</T>
+                      </span>
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="inline-flex items-center gap-1">
                           <span className="size-1.5 rounded-full bg-success" />
-                          通过
+                          <T>Passed</T>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <span className="size-1.5 rounded-full bg-primary" />
-                          执行中
+                          <T>Running</T>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <span className="size-1.5 rounded-full bg-muted-foreground/45" />
-                          待调度
+                          <T>Awaiting scheduling</T>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <span className="size-1.5 rounded-full bg-destructive" />
-                          阻塞
+                          <T>Blocked</T>
                         </span>
                       </div>
                     </div>
@@ -1403,7 +1472,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       nodeWidth={196}
                       nodeHeight={82}
                       highlightConnectedOnHover
-                      emptyText="该工单暂无任务节点"
+                      emptyText={gt`This work item has no nodes yet.`}
                       onSelect={(nodeId) => selectStepNode(nodeId)}
                     />
                   </div>
@@ -1417,7 +1486,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-primary/5 px-3.5 py-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                       <CircleDotIcon className="size-3.5 text-primary" />
-                      <span>当前步骤：{activeStepNode.title}</span>
+                      <span>
+                        <T>
+                          Current step: <Var>{activeStepNode.title}</Var>
+                        </T>
+                      </span>
                     </span>
                     <LiveElapsed
                       startedAt={activeStepNode.startedAt}
@@ -1435,8 +1508,8 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       type="text"
                       value={logQuery}
                       onChange={(event) => setLogQuery(event.currentTarget.value)}
-                      placeholder="过滤日志关键词…"
-                      aria-label="过滤运行日志"
+                      placeholder={gt`Filter log by keyword…`}
+                      aria-label={gt`Filter run log`}
                       className="min-w-0 flex-1 bg-transparent font-mono text-2xs text-foreground outline-none placeholder:text-muted-foreground/70"
                     />
                     {logQuery ? (
@@ -1444,7 +1517,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         type="button"
                         onClick={() => setLogQuery("")}
                         className="cursor-pointer text-muted-foreground hover:text-foreground"
-                        aria-label="清空日志过滤"
+                        aria-label={gt`Clear log filter`}
                       >
                         <XIcon className="size-3" />
                       </button>
@@ -1468,7 +1541,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       )}
                     >
                       <ArrowDownToLineIcon className="size-3" />
-                      <span>跟随</span>
+                      <span>
+                        <T>Follow log</T>
+                      </span>
                     </button>
                     <Button
                       type="button"
@@ -1484,7 +1559,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         type="button"
                         size="xs"
                         variant="ghost"
-                        onClick={() => void handleCopy("logContent", "运行日志", logState.content)}
+                        onClick={() => void handleCopy("logContent", gt`Run log`, logState.content)}
                       >
                         {copiedKey === "logContent" ? (
                           <CheckIcon className="size-3 text-success-foreground" />
@@ -1496,9 +1571,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   </div>
                 </div>
 
-                {logError ? (
+                {logError !== null ? (
                   <div className="mx-3 mt-2 rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-2xs text-destructive-foreground">
-                    {logError}
+                    {logError || gt`Could not load the log`}
                   </div>
                 ) : null}
 
@@ -1514,8 +1589,8 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   {filteredLogText
                     ? filteredLogText
                     : logLoading
-                      ? "正在加载运行日志…"
-                      : "暂无日志输出（任务尚未启动或日志文件为空）。"}
+                      ? gt`Loading run log…`
+                      : gt`No output yet. The task hasn't started or the log is empty.`}
                 </pre>
               </div>
             ) : (
@@ -1525,7 +1600,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="flex items-center gap-1.5 font-semibold text-foreground">
                       <GitCommitHorizontalIcon className="size-3.5 text-muted-foreground" />
-                      <span>Git 交付与 Worktree</span>
+                      <span>
+                        <T>Git delivery and worktree</T>
+                      </span>
                     </h3>
                     <span className="font-mono text-2xs text-muted-foreground">
                       {gitMetaSummary}
@@ -1535,7 +1612,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     {item.commit ? (
                       <>
                         <MetaField
-                          label="提交哈希"
+                          label={gt`Commit hash`}
                           value={item.commit.hash}
                           copyKey="metaCommitHash"
                           copyValue={item.commit.hash}
@@ -1555,7 +1632,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                           }
                         />
                         <MetaField
-                          label="目标分支"
+                          label={gt`Target branch`}
                           value={branchName || "-"}
                           copiedKey={copiedKey}
                           onCopy={(k, l, v) => void handleCopy(k, l, v)}
@@ -1563,7 +1640,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                         {item.commit.message ? (
                           <div className="md:col-span-2">
                             <MetaField
-                              label="Commit Message"
+                              label={gt`Commit message`}
                               value={item.commit.message}
                               mono={false}
                               copyKey="metaCommitMsg"
@@ -1576,13 +1653,15 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       </>
                     ) : (
                       <MetaField
-                        label="主分支状态"
+                        label={gt`Primary branch status`}
                         value={
                           item.primaryBranch
-                            ? `${item.primaryBranch}${item.primaryAhead ? `（领先远端 ${item.primaryAhead} 个提交）` : ""}`
+                            ? item.primaryAhead
+                              ? gt`${{ branch: item.primaryBranch }} (commits ahead of remote: ${{ count: item.primaryAhead }})`
+                              : item.primaryBranch
                             : item.isGitRepo
-                              ? "Git 仓库（尚未生成工单提交）"
-                              : "非 Git 仓库"
+                              ? gt`Git repository with no work item commits yet`
+                              : gt`Not a Git repository`
                         }
                         mono={false}
                         copiedKey={copiedKey}
@@ -1592,7 +1671,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     {item.worktreePath ? (
                       <div className="md:col-span-2">
                         <MetaField
-                          label="隔离 Worktree 路径"
+                          label={gt`Isolated worktree path`}
                           value={item.worktreePath}
                           copyKey="metaWorktree"
                           copyValue={item.worktreePath}
@@ -1608,16 +1687,18 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                   <section className="space-y-2 border-t border-border/60 pt-4">
                     <h3 className="flex items-center gap-1.5 font-semibold text-foreground">
                       <GitForkIcon className="size-3.5 text-muted-foreground" />
-                      <span>上下游工单依赖</span>
+                      <span>
+                        <T>Work item dependencies</T>
+                      </span>
                     </h3>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <div className="text-2xs font-medium text-muted-foreground">
-                          前置依赖 ({activeDeps.length})
+                          <T>Dependencies</T> ({activeDeps.length})
                         </div>
                         {activeDeps.length === 0 ? (
                           <div className="rounded-lg bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-                            无前置依赖
+                            <T>No dependencies</T>
                           </div>
                         ) : (
                           activeDeps.map((dep) => {
@@ -1658,8 +1739,8 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                                 >
                                   {dep.satisfied
                                     ? dep.require === "pushed"
-                                      ? "已推送 ✓"
-                                      : "已完成 ✓"
+                                      ? gt`Pushed ✓`
+                                      : gt`Completed ✓`
                                     : dep.reason || dep.status}
                                 </span>
                               </button>
@@ -1670,11 +1751,11 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
 
                       <div className="space-y-1.5">
                         <div className="text-2xs font-medium text-muted-foreground">
-                          下游被依赖 ({downstream.length})
+                          <T>Dependent work items</T> ({downstream.length})
                         </div>
                         {downstream.length === 0 ? (
                           <div className="rounded-lg bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-                            暂无其他工单等待此工单
+                            <T>No other work items depend on this one.</T>
                           </div>
                         ) : (
                           downstream.map(({ item: child, require }) => (
@@ -1691,7 +1772,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                                 <span className="font-medium text-foreground">{child.title}</span>
                               </span>
                               <span className="inline-flex shrink-0 items-center gap-1 font-mono text-3xs text-muted-foreground">
-                                <span>{require === "pushed" ? "需推送" : "完成后"}</span>
+                                <span>
+                                  {require === "pushed" ? gt`Push required` : gt`After completion`}
+                                </span>
                                 <ArrowUpRightIcon className="size-3" />
                               </span>
                             </button>
@@ -1705,7 +1788,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                 <section className="space-y-2 border-t border-border/60 pt-4">
                   <h3 className="flex items-center gap-1.5 font-semibold text-foreground">
                     <TerminalIcon className="size-3.5 text-muted-foreground" />
-                    <span>运行环境与溯源</span>
+                    <span>
+                      <T>Run environment and origin</T>
+                    </span>
                   </h3>
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     <MetaField
@@ -1718,26 +1803,26 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     />
                     <MetaField
                       label="runId"
-                      value={item.runId || "未启动"}
+                      value={item.runId || gt`Not started`}
                       copyKey={item.runId ? "metaRunId" : undefined}
                       copyValue={item.runId}
                       copiedKey={copiedKey}
                       onCopy={(k, l, v) => void handleCopy(k, l, v)}
                     />
                     <MetaField
-                      label="运行模式与状态"
+                      label={gt`Run mode and status`}
                       value={
                         item.mode
                           ? `${item.mode.toUpperCase()}${item.provider ? ` · ${item.provider}` : ""}${item.runStatus ? ` (${item.runStatus})` : ""}`
-                          : "尚未启动后台运行"
+                          : gt`Background run has not started`
                       }
                       mono={false}
                       copiedKey={copiedKey}
                       onCopy={(k, l, v) => void handleCopy(k, l, v)}
                     />
                     <MetaField
-                      label="进程 PID"
-                      value={item.ownerPid ? String(item.ownerPid) : "无活跃进程"}
+                      label={gt`Process ID`}
+                      value={item.ownerPid ? String(item.ownerPid) : gt`No active process`}
                       copyKey={item.ownerPid ? "metaPid" : undefined}
                       copyValue={item.ownerPid ? String(item.ownerPid) : undefined}
                       copiedKey={copiedKey}
@@ -1745,13 +1830,13 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       badge={
                         item.liveProcess ? (
                           <span className="rounded bg-success/15 px-1.5 py-0.5 text-3xs text-success-foreground">
-                            存活
+                            <T>Alive</T>
                           </span>
                         ) : null
                       }
                     />
                     <MetaField
-                      label="工作区路径"
+                      label={gt`Workspace path`}
                       value={item.workspacePath}
                       copyKey="metaWs"
                       copyValue={item.workspacePath}
@@ -1760,7 +1845,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     />
                     {item.projectPath && item.projectPath !== item.workspacePath ? (
                       <MetaField
-                        label="所属主仓库"
+                        label={gt`Primary repository`}
                         value={item.projectPath}
                         copyKey="metaProj"
                         copyValue={item.projectPath}
@@ -1770,7 +1855,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     ) : null}
                     {item.logPath ? (
                       <MetaField
-                        label="日志文件路径"
+                        label={gt`Log file path`}
                         value={item.logPath}
                         copyKey="metaLogPath"
                         copyValue={item.logPath}
@@ -1780,7 +1865,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     ) : null}
                     {item.originSessionId ? (
                       <MetaField
-                        label="来源会话"
+                        label={gt`Source thread`}
                         value={item.originSessionId}
                         copyKey="metaOriginSession"
                         copyValue={item.originSessionId}
@@ -1797,7 +1882,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                     ) : null}
                     {item.originTranscriptPath ? (
                       <MetaField
-                        label="原会话记录文件"
+                        label={gt`Original transcript file`}
                         value={item.originTranscriptPath}
                         copyKey="metaTranscript"
                         copyValue={item.originTranscriptPath}
@@ -1806,15 +1891,15 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
                       />
                     ) : null}
                     <MetaField
-                      label="最后更新时间"
-                      value={formatAbsoluteTime(item.updatedAt)}
+                      label={gt`Last updated`}
+                      value={formatAbsoluteTime(item.updatedAt, m)}
                       copiedKey={copiedKey}
                       onCopy={(k, l, v) => void handleCopy(k, l, v)}
                     />
                     {item.archivedAt ? (
                       <MetaField
-                        label="归档时间"
-                        value={formatAbsoluteTime(item.archivedAt)}
+                        label={gt`Archived at`}
+                        value={formatAbsoluteTime(item.archivedAt, m)}
                         copiedKey={copiedKey}
                         onCopy={(k, l, v) => void handleCopy(k, l, v)}
                       />
@@ -1825,7 +1910,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
             )}
           </section>
         </div>
-      </div>
-    </div>
+      </DialogPanel>
+    </>
   );
 });

@@ -23225,13 +23225,7 @@
   "a9cab39c00554711": "Tareas de jtao",
   "e4045df201fd8df9": "Gestión de errores de Feishu",
   "cc61c0e08d01bcfe": "Todos",
-  "de7e7eafe0c8b3c7": "Errores nuevos",
   "2263d9174fc07d1d": "Resuelto",
-  "babea4a394d08f16": "Buscar errores",
-  "7396d44bd1e6a2d7": "Borrar búsqueda",
-  "6524b58120c35baa": "Filtrar errores por estado",
-  "53827fd7eee72a56": "Lista de errores",
-  "0bd5ab116608298f": "No hay errores que coincidan",
   "84748f95ab58a145": [
     "Gestión de errores de Feishu · Total ",
     ["total"],
@@ -23408,5 +23402,342 @@
   "dca7329d87a1f4c5": "Actualizar campos de Feishu",
   "b7296abb4cd3bc29": ["También completa el campo ", ["field"]],
   "8441ff5504a7640a": "Campos de Feishu",
-  "2d82a3f7b9aad446": "Opciones avanzadas"
+  "2d82a3f7b9aad446": "Opciones avanzadas",
+  "5f996b4a4aa1507c": "Preguntas por decidir",
+  "48f7f6416a6849d0": ["Repositorios de jtao encontrados: ", ["discovered"]],
+  "80b0ce503ea4c3a0": "No se pudo escanear la carpeta",
+  "c4812958d99fe99f": "En espera de dependencias",
+  "e2409a74e480d0c1": "Bloqueadas",
+  "5fd976cf4c845daa": "Pendientes de fusión",
+  "c2ffaed48015a57d": "Pendientes de envío",
+  "fd0a7c2b18ce228b": "Sin iniciar",
+  "2f86bf3c18f50f91": "Enviadas",
+  "512c0fd8ae5f4b68": "Archivado",
+  "0b8750209d216fb3": "Buscar tareas",
+  "0f495b9b6f744b5c": "Vistas de tareas",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "Lista",
+  "0fcfe44cf5ebcae5": "Grafo de dependencias",
+  "d94c3373c66f9494": "Escanear carpeta",
+  "73d02dd13ebf9eb9": "Acciones del espacio de trabajo",
+  "8354c2135e389181": "Introducir la ruta de la carpeta a escanear",
+  "c5c5ffe3ae7c836c": "Sincronizar desde proyectos de T3",
+  "3b89afbe41e33667": "Ruta de la carpeta",
+  "6bd07987f24eee95": "Escanear",
+  "5fd3e9d8430ef53c": "En cola",
+  "c7f7061b6a8f948d": "No hay tareas en cola ni en pausa",
+  "f29f7dfa5a918065": "Arrastra aquí una tarea en cola o bloqueada para iniciarla.",
+  "e286d769ef7d35f9": "No hay tareas bloqueadas ni conflictos",
+  "0800f9bd14d0f249": "No hay commits fusionados pendientes de envío",
+  "4e9be27a00f80639": "Arrastra aquí una tarea de «Pendientes de envío» para enviar la rama principal.",
+  "08b9ffe03860719a": "No hay tareas archivadas",
+  "4e1781d70e831cb8": "Restaurar en Completadas",
+  "b43c98ccae26841f": "Arrastra aquí una tarea archivada para restaurarla.",
+  "fb43b88966e7fc13": ["Esperando a las tareas previas (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Iniciar un hilo con esta tarea",
+  "d34e472dd7c65292": ["Iniciar un hilo con la tarea «", ["title"], "»"],
+  "eb05ace3f70d882c": "Suelta para archivar la tarea",
+  "ad8bb1bae94a8dcd": "Suelta para cancelar la tarea",
+  "4ce164a8fb5d1551": [
+    "Soltar · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Ocultar tareas anteriores",
+  "9acaa43f7a792001": [
+    "¿Cancelar «",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "»? Se detendrán todas las ejecuciones programadas de esta tarea."
+  ],
+  "6dfff4940f769826": "Confirmar cancelación",
+  "8c17561f7da0aefa": "Requiere envío",
+  "d97cdf022c744ffc": "Al completar",
+  "628288952c69d1b7": "Enviada ✓",
+  "3cb2fb1d5c7ab3d5": "Fusión bloqueada",
+  "b5d3092978583aa6": "Reintentada",
+  "5f3b4f83d48c5aaa": "Tarea previa sin registrar",
+  "71431c77f7a05d63": ["No se pudo copiar ", ["label"]],
+  "a1955f32eaacba0f": ["Se copió ", ["label"]],
+  "33f6991b0dac68ff": ["Repositorios de jtao sincronizados: ", ["count"]],
+  "a89600612d1f7050": [
+    "No se encontraron nuevas bases de datos .jtao en los proyectos de T3 revisados (",
+    ["count"],
+    ")."
+  ],
+  "cfab4492c4e1d9a2": "Error de sincronización",
+  "f3fb13a2608c7380": "Sincronización en vivo",
+  "70450f976f95d20f": "Sin preparar",
+  "283ae749c6d2679f": "Requiere intervención",
+  "58d8a8a5dd144055": "Bloqueadas o pendientes de fusión",
+  "4d77eb3275ae88ab": "Sin bloqueos",
+  "a282660cafce2c43": ["En espera de dependencias: ", ["count"]],
+  "2492b4788cac1413": "Tareas activas en segundo plano",
+  "41e9564e384c9ca4": "Listas para enviar",
+  "5cdb032dc1e56d9d": "Fusionadas y listas para enviar",
+  "abb05d197f9e1f77": "Todo sincronizado",
+  "2558122af1fbb3ab": ["Enviadas: ", ["count"]],
+  "45f47d3ba12b483c": ["Pasos ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Ruta del worktree",
+  "a6b06ee78000826b": ["Reintento ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Actualización: ", ["time"]],
+  "db19d86aef584fb3": ["Hash del commit ", ["hash"]],
+  "826e107e6929cde9": "✓ Copiado",
+  "5f5b5120164b4f96": "Lista de tareas",
+  "a7f7c7c39996de84": "Quitar el filtro del hilo actual",
+  "4d906a39e03b86cd": "Quitar el filtro de repositorios del hilo actual",
+  "347a4e9659be69d2": "Dependencias de tareas",
+  "144f278d95a2fc3c": "Tablero de tareas",
+  "35bd24d1e3ea501f": ["Instala la última versión de jtao compatible con ", ["command"], "."],
+  "ff6c392262a3629b": "Iniciar hilo",
+  "aab86eba44af3130": "Copiar ruta del worktree",
+  "2099c41148e58189": "Reintentada",
+  "255f3a01f04ce2cb": "Esperando a",
+  "17c811e2c1975f60": "Paso actual",
+  "2e1c9ebe7fe2cbcc": [
+    "Tareas: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Selecciona una tarjeta para ver los pasos y registros.",
+  "c49490abf74edfc8": "Selecciona una tarjeta para ver los pasos y registros en vivo.",
+  "f860324569e855d2": "Requiere atención inmediata",
+  "064a3eb04bf109cc": "En ejecución y en cola",
+  "c9ff86857bc614c4": "Listas para enviar",
+  "9d5940c7f1a6967c": "Tareas pendientes y recientes",
+  "3218fc5ff3ce2314": [
+    "Mostrar más tareas completadas (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Filtrado",
+  "74ee02fd98e0b03c": [
+    "Hilo actual: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Restablecer filtros",
+  "6070dcf561b4195a": [
+    "Repositorios: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Tareas: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    "No se pudo leer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Servicio local de jtao no disponible",
+  "02c96e34d0d7107e": "Volver a comprobar e iniciar",
+  "da58bb0e59cdfeb2": "Conectando al servicio local de jtao…",
+  "f48866d2c92b6247": "Aún no hay tareas de jtao",
+  "b83c890daa856f29": [
+    "Busca ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en tus proyectos de T3 Code o analiza una carpeta local."
+  ],
+  "a89d7f790eaa5216": [
+    "Dependencias: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Tareas vinculadas: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Solo vinculadas",
+  "d85f74da0153eaf5": "Selecciona una tarea para ver detalles · Arrastra para desplazarte · ⌘/Ctrl + rueda para acercar o alejar",
+  "38276839af22a2e1": "No hay dependencias entre tareas",
+  "40e565561c031d2a": [
+    "Ninguna tarea filtrada declara ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Usa el tablero para seguir el progreso y gestionar la entrega."
+  ],
+  "214c6d8954ddb5db": "Ninguna tarea coincide con estos filtros.",
+  "bfd211aef6285aa9": "Mostrar todas las tareas",
+  "1c11a862a61259a5": "No se pudo cargar el registro",
+  "c4af39c66d5117fc": "Registro truncado. Se muestran los últimos 32 KB.",
+  "c8f8977c55a81ce4": ["Ninguna línea del registro contiene «", ["query"], "»."],
+  "a9e9bb0e808553dc": "Archivos en conflicto",
+  "bca16b74a43a1b5a": "Cambios en el worktree principal",
+  "d9acd7d47ea791a9": "Commit creado, pendiente de envío",
+  "4ed7f40b5929e606": [["branch"], " (adelanto: ", ["count"], ") · Aún no hay commits"],
+  "570df42ffc618be4": [["branch"], " · Aún no hay commits"],
+  "1f6b6c5e9ca7fdc7": "Aún no hay commits",
+  "7199dfc6969abee3": "Fallos y reintentos",
+  "8cdc5f8542d83279": "Motivo del bloqueo",
+  "90ccec40604a0e75": "Superado",
+  "9f6c523d5c8281ea": "En curso",
+  "60f4715699e99332": "Comando de verificación",
+  "3d7bbc303ccd2dd1": "Más acciones",
+  "9a51c9ac1bb9e7b7": "Resumen de ejecución",
+  "86df658d6832328e": "Hash del commit",
+  "c5ff6aeb71b1b02e": "Archivar tarea",
+  "4081838b6e16e6ec": "Resumen de la tarea",
+  "2a271be530feb75a": ["Tiempo transcurrido: ", ["time"]],
+  "f9cd847d3bde765b": "Sin tiempo registrado",
+  "c78f59dccf434de1": "Contraer objetivo",
+  "28a6360494a732be": "Error de fusión",
+  "3c9c86c97145a4c2": "Ocultar error original",
+  "a1cd75a1483bdbae": "Mostrar error original",
+  "28f0a5f0c425e587": "Vista de pasos",
+  "d24472a9fb45f7f6": "Esta tarea aún no tiene nodos.",
+  "438d7a4d22c00590": "Filtrar registro por palabra clave…",
+  "90c8b4333ab4bc05": "Filtrar registro de ejecución",
+  "c985d6ead1f96217": "Borrar filtro del registro",
+  "3dc10b29f93b0af0": "Registro de ejecución",
+  "20c3c695e84509b8": "Cargando registro de ejecución…",
+  "ec911762fddbd79c": "Aún no hay resultados. La tarea no ha empezado o el registro está vacío.",
+  "ee97d9388a5da031": "Mensaje del commit",
+  "c8455e8b62a27dae": "Estado de la rama principal",
+  "9d884ee1f619ed6b": [["branch"], " (commits por delante del remoto: ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Repositorio Git sin commits de la tarea",
+  "b54a0e5213c069a3": "Ruta del worktree aislado",
+  "8ed8456b1ba1b2e9": "Completada ✓",
+  "f59653c8a151d345": "Modo y estado de ejecución",
+  "76cf97786e64f327": "La ejecución en segundo plano no ha comenzado",
+  "08e1eb1b93811fc4": "ID del proceso",
+  "913d5446d9ee0a2c": "Sin procesos activos",
+  "0a906b60b50b43cf": "Ruta del espacio de trabajo",
+  "3524e3d6a89b5e00": "Repositorio principal",
+  "e35a0079875fb2a2": "Ruta del archivo de registro",
+  "06833c1a3d034eac": "Hilo de origen",
+  "7ce8f266b60e67e9": "Archivo de transcripción original",
+  "8bb48e69ec74d05d": "Última actualización",
+  "98efa2e01040fa9f": "Fecha de archivo",
+  "219d024b68f9ae77": [
+    "Intento ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Resumen de resultados y traspaso",
+  "907b69c8a7f51573": "Criterios de aceptación",
+  "0aad32fb797b7d68": "Comando de verificación (verifySpec)",
+  "4d09d21ae945c313": "Este paso aún no tiene resumen ni comando de verificación.",
+  "34ef56e172d3bfb7": "Esta tarea aún no tiene pasos.",
+  "9b5df864942c7460": "Cancelar ejecución",
+  "a33858b780bd64de": "Copiar ID de tarea",
+  "3a9acec61c948203": "Copiar resumen de ejecución",
+  "5648de6a58fb569a": "Copiar hash completo del commit",
+  "0b2bd2d207318488": "Actualizar estado",
+  "6aa0d4773e493010": [
+    "Total ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Reintentos totales: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Copiar error",
+  "f846408fc6737d84": "Iniciar hilo de diagnóstico",
+  "943723b0e70de121": [
+    "Paso bloqueado: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "Ver detalles del paso",
+  "8cfd1cdbc773df82": "En ejecución",
+  "92273ff813a8cbf9": "Ver registro en vivo",
+  "d2795f0500e3b17a": "Dependencias",
+  "b6a7dceb017ad14e": "Enviar rama principal",
+  "24b3b4a83aad6bbc": "Pasos y aceptación",
+  "4d0c5be3b94e349b": "Registro en vivo",
+  "bd0ab39534c17730": "Detalles de entrega y ejecución",
+  "ead341fb86fc9b9c": "Lista de pasos",
+  "bde9e778cc7007a4": "Vista de DAG",
+  "262e3a76d43b7238": "Selecciona un nodo para ver debajo sus criterios de aceptación y reintentos.",
+  "f5ed5aa5624019b8": "Superado",
+  "622a159ad0eabdcb": "En ejecución",
+  "a0ed30f78ead78f5": "Pendiente de programación",
+  "25911e4a4804b73e": "Bloqueado",
+  "a3d18d6c2d280429": [
+    "Paso actual: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Seguir registro",
+  "049917398c5c5f0b": "Entrega de Git y worktree",
+  "1a546297af96b6c9": "Dependencias de tareas",
+  "0bd2a207be8e648b": "Sin dependencias",
+  "68b3989105fd4f6a": "Tareas dependientes",
+  "20406846356628f8": "Ninguna otra tarea depende de esta.",
+  "cf40f8d00d4c5937": "Entorno de ejecución y origen",
+  "f6415a7e4cff3a8b": "Activo",
+  "c6f02e83a66cd9dd": [["count"], " mes."],
+  "b23f85a777e5e54b": "Conflicto de fusión",
+  "1638027be873b405": "Fusión bloqueada · Conflicto de rebase",
+  "7788650687ec5661": "Se conservaron los commits del worktree. Resuelve los conflictos y selecciona «Reintentar fusión» para fusionar los cambios en la rama principal.",
+  "1a08037f42ae0305": "Cambios en el worktree principal",
+  "6c53afcddd584b7d": "Fusión bloqueada · Cambios sin confirmar en el worktree principal",
+  "2978dc7d5054d677": "Confirma los cambios del worktree principal o guárdalos con stash y selecciona «Reintentar fusión».",
+  "8547fe2562b67f3a": "Se conservaron los commits del worktree. Resuelve el problema y selecciona «Reintentar fusión».",
+  "b626c8d7aa0a83b8": "Pausar ejecución",
+  "434e56cd74e98446": "Pausar",
+  "ee3624f690dee81b": "Ejecutar ahora",
+  "2d465f8d154e02e1": "Reanudar ejecución",
+  "201d23b39a70d0df": "Reanudar",
+  "32bea3b8fb21c6f9": "Reintentar fusión",
+  "abb31d6c5223e874": "Reintentar ejecución",
+  "7eeed239725ce652": "Iniciar ejecución",
+  "b72e8f72cbb9e9b3": "Iniciar",
+  "312e1efb54985cbf": ["Enviar rama principal (", ["ahead"], ")"],
+  "a79c7371700c9851": "Enviar rama principal",
+  "eb4b4bdfec9dbb03": "Enviar",
+  "75c3326107b1764c": "✓ Superado",
+  "3621b68bdaed7854": "Omitido",
+  "2d9019adf309bc07": "Pendiente de programación",
+  "0e8ee82319aa6389": "Paso de integración",
+  "226cad5a8500ba98": "Control de fusión",
+  "e26a66d3e148753a": "Cancelar tarea",
+  "1ec5797185801905": "Omitir dependencias y ejecutar ahora"
 }

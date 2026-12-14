@@ -1,3 +1,7 @@
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "../../i18n/messages";
+import { formatRelativeElapsed, relativeTimeElapsedMs } from "../../timestampFormat";
 import type {
   IntegrationBlockStatus,
   JtaoFilterKey,
@@ -81,24 +85,17 @@ export function formatDurationMs(ms: number): string {
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
-export function formatRelativeTimeZh(iso: string | undefined, nowMs = Date.now()): string {
-  if (!iso) return "";
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 45) return "刚刚";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h`;
-  const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 30) return `${diffDay}d`;
-  const diffMonth = Math.floor(diffDay / 30);
-  return `${diffMonth}mo`;
+export function formatShortRelativeTime(iso: string, resolve: MessageResolver): string {
+  const elapsed = relativeTimeElapsedMs(iso);
+  if (elapsed === null) return "";
+  const count = Math.floor(elapsed / (30 * 86_400_000));
+  return count > 0
+    ? resolve(msg({ context: "months, abbreviated" })`${{ count }}mo`)
+    : formatRelativeElapsed(elapsed, resolve).value;
 }
 
-export function formatAbsoluteTime(iso: string | undefined): string {
-  if (!iso) return "暂无";
+export function formatAbsoluteTime(iso: string | undefined, resolve: MessageResolver): string {
+  if (!iso) return resolve(msg("Unavailable"));
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   return new Date(parsed).toLocaleString();
@@ -118,8 +115,9 @@ export function computeLiveElapsedMs(
 }
 
 export interface StateMeta {
+  // jtao status lines and the follow-up prompt use the original wording regardless of UI locale.
+  readonly statusLine: string;
   readonly label: string;
-  readonly shortLabel: string;
   readonly dotClass: string;
   readonly textClass: string;
   readonly pillClass: string;
@@ -128,24 +126,24 @@ export interface StateMeta {
 
 export const STATE_META: Record<ProgressState, StateMeta> = {
   running: {
-    label: "执行中",
-    shortLabel: "执行中",
+    statusLine: "执行中",
+    label: msg("Running"),
     dotClass: "bg-primary",
     textClass: "text-primary",
     pillClass: "border-primary/30 bg-primary/10 text-primary dark:bg-primary/18",
     pulse: true,
   },
   waiting: {
-    label: "等待依赖",
-    shortLabel: "等待依赖",
+    statusLine: "等待依赖",
+    label: msg("Waiting for dependencies"),
     dotClass: "bg-info",
     textClass: "text-info-foreground",
     pillClass: "border-info/30 bg-info/10 text-info-foreground dark:bg-info/18",
     pulse: true,
   },
   blocked: {
-    label: "已阻塞",
-    shortLabel: "阻塞",
+    statusLine: "已阻塞",
+    label: msg("Blocked"),
     dotClass: "bg-destructive",
     textClass: "text-destructive-foreground",
     pillClass:
@@ -153,40 +151,40 @@ export const STATE_META: Record<ProgressState, StateMeta> = {
     pulse: false,
   },
   merge_pending: {
-    label: "待合入",
-    shortLabel: "待合入",
+    statusLine: "待合入",
+    label: msg("Awaiting merge"),
     dotClass: "bg-warning",
     textClass: "text-warning-foreground",
     pillClass: "border-warning/30 bg-warning/10 text-warning-foreground dark:bg-warning/18",
     pulse: false,
   },
   paused: {
-    label: "已暂停",
-    shortLabel: "已暂停",
+    statusLine: "已暂停",
+    label: msg("Paused"),
     dotClass: "bg-warning/80",
     textClass: "text-warning-foreground",
     pillClass: "border-warning/25 bg-warning/8 text-warning-foreground dark:bg-warning/14",
     pulse: false,
   },
   idle: {
-    label: "待开始",
-    shortLabel: "待开始",
+    statusLine: "待开始",
+    label: msg("Not started"),
     dotClass: "bg-muted-foreground/45",
     textClass: "text-muted-foreground",
     pillClass: "border-border bg-muted/60 text-muted-foreground",
     pulse: false,
   },
   done: {
-    label: "已完成",
-    shortLabel: "已完成",
+    statusLine: "已完成",
+    label: msg("Completed"),
     dotClass: "bg-success",
     textClass: "text-success-foreground",
     pillClass: "border-success/30 bg-success/10 text-success-foreground dark:bg-success/18",
     pulse: false,
   },
   cancelled: {
-    label: "已终止",
-    shortLabel: "已终止",
+    statusLine: "已终止",
+    label: msg("Cancelled"),
     dotClass: "bg-muted-foreground/35",
     textClass: "text-muted-foreground",
     pillClass: "border-border bg-muted/40 text-muted-foreground",
@@ -196,30 +194,41 @@ export const STATE_META: Record<ProgressState, StateMeta> = {
 
 export const INTEGRATION_COPY: Record<
   IntegrationBlockStatus,
-  { readonly badge: string; readonly title: string; readonly hint: string }
+  {
+    readonly statusLine: string;
+    readonly label: string;
+    readonly title: string;
+    readonly hint: string;
+  }
 > = {
   conflict: {
-    badge: "合入冲突",
-    title: "合入阻塞 · Rebase 冲突",
-    hint: "Worktree 提交已保留，解决冲突后点击「重试合入」即可合入主分支。",
+    statusLine: "合入冲突",
+    label: msg("Merge conflict"),
+    title: msg("Merge blocked · Rebase conflict"),
+    hint: msg(
+      "Your worktree commits are safe. Resolve the conflicts, then select “Retry merge” to merge into the primary branch.",
+    ),
   },
   "dirty-primary": {
-    badge: "主区有改动",
-    title: "合入阻塞 · 主工作区存在未提交改动",
-    hint: "请先提交或清理主工作区的未提交改动，再点击「重试合入」。",
+    statusLine: "主区有改动",
+    label: msg("Primary worktree has changes"),
+    title: msg("Merge blocked · Uncommitted changes in the primary worktree"),
+    hint: msg("Commit or stash the changes in the primary worktree, then select “Retry merge”."),
   },
   blocked: {
-    badge: "合入阻塞",
-    title: "合入阻塞",
-    hint: "Worktree 提交已保留，排查处理后可点击「重试合入」。",
+    statusLine: "合入阻塞",
+    label: msg("Merge blocked"),
+    title: msg("Merge blocked"),
+    hint: msg("Your worktree commits are safe. Resolve the issue, then select “Retry merge”."),
   },
 };
 
-export function effectiveStateLabel(item: WorkItemProgress): string {
-  if (item.state === "blocked" && item.integration) {
-    return INTEGRATION_COPY[item.integration.status]?.badge ?? "合入阻塞";
-  }
-  return STATE_META[item.state].label;
+export function effectiveStateLabel(item: WorkItemProgress, resolve?: MessageResolver): string {
+  const state =
+    item.state === "blocked" && item.integration
+      ? (INTEGRATION_COPY[item.integration.status] ?? INTEGRATION_COPY.blocked)
+      : STATE_META[item.state];
+  return resolve ? resolve(state.label) : state.statusLine;
 }
 
 export interface PrimaryActionSpec {
@@ -230,38 +239,64 @@ export interface PrimaryActionSpec {
   readonly disabled?: boolean;
 }
 
-export function resolvePrimaryAction(item: WorkItemProgress): PrimaryActionSpec | null {
+export function resolvePrimaryAction(
+  item: WorkItemProgress,
+  resolve: MessageResolver = m,
+): PrimaryActionSpec | null {
   switch (item.state) {
     case "running":
-      return { kind: "pause", label: "暂停执行", compactLabel: "暂停", tone: "warning" };
+      return {
+        kind: "pause",
+        label: resolve(msg("Pause run")),
+        compactLabel: resolve(msg("Pause")),
+        tone: "warning",
+      };
     case "waiting":
-      return { kind: "start_now", label: "立即执行", compactLabel: "立即", tone: "info" };
+      return {
+        kind: "start_now",
+        label: resolve(msg("Run now")),
+        compactLabel: resolve(msg("Run now")),
+        tone: "info",
+      };
     case "paused":
-      return { kind: "resume", label: "继续执行", compactLabel: "继续", tone: "primary" };
+      return {
+        kind: "resume",
+        label: resolve(msg("Resume run")),
+        compactLabel: resolve(msg("Resume")),
+        tone: "primary",
+      };
     case "merge_pending":
       return {
         kind: "retry",
-        label: "重试合入",
-        compactLabel: "重试合入",
+        label: resolve(msg("Retry merge")),
+        compactLabel: resolve(msg("Retry merge")),
         tone: "warning",
         disabled: item.liveProcess,
       };
     case "blocked":
       return {
         kind: "retry",
-        label: item.integration ? "重试合入" : "继续重试",
-        compactLabel: "重试",
+        label: item.integration ? resolve(msg("Retry merge")) : resolve(msg("Retry run")),
+        compactLabel: resolve(msg("Retry")),
         tone: "destructive",
       };
     case "idle":
-      return { kind: "start", label: "启动执行", compactLabel: "启动", tone: "primary" };
+      return {
+        kind: "start",
+        label: resolve(msg("Start run")),
+        compactLabel: resolve(msg("Start")),
+        tone: "primary",
+      };
     case "done":
       if (item.canPush && isMergeAndPushDelivery(item)) {
-        const ahead = item.primaryAhead && item.primaryAhead > 0 ? ` (${item.primaryAhead})` : "";
+        const ahead = item.primaryAhead ?? 0;
         return {
           kind: "push",
-          label: `推送主分支${ahead}`,
-          compactLabel: "推送",
+          label:
+            ahead > 0
+              ? resolve(msg`Push primary branch (${{ ahead }})`)
+              : resolve(msg("Push primary branch")),
+          compactLabel: resolve(msg("Push")),
           tone: "info",
         };
       }
@@ -302,20 +337,26 @@ export function findFocusNode(item: WorkItemProgress): NodeProgress | null {
   return item.nodes.find((n) => n.id === id) ?? item.nodes[0] ?? null;
 }
 
-export function nodeStatusText(node: NodeProgress, awaitingIntegration: boolean): string {
-  if (awaitingIntegration) return "待合入";
+export function nodeStatusText(
+  node: NodeProgress,
+  awaitingIntegration: boolean,
+  resolve?: MessageResolver,
+): string {
+  if (awaitingIntegration) return resolve?.(msg("Awaiting merge")) ?? "待合入";
   switch (node.status) {
     case "done":
-      return node.elapsedMs > 0 ? `✓ ${formatDurationMs(node.elapsedMs)}` : "✓ 通过";
+      return node.elapsedMs > 0
+        ? `✓ ${formatDurationMs(node.elapsedMs)}`
+        : (resolve?.(msg("✓ Passed")) ?? "✓ 通过");
     case "active":
-      return "执行中";
+      return resolve?.(msg("Running")) ?? "执行中";
     case "blocked":
     case "failed":
-      return node.lastFailureLabel || "阻塞";
+      return node.lastFailureLabel || (resolve?.(msg("Blocked")) ?? "阻塞");
     case "skipped":
-      return "已跳过";
+      return resolve?.(msg("Skipped")) ?? "已跳过";
     default:
-      return "待调度";
+      return resolve?.(msg("Awaiting scheduling")) ?? "待调度";
   }
 }
 
@@ -367,9 +408,13 @@ export async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
-export function nodeGateLabel(node: NodeProgress, integrationNodeId?: string): string | undefined {
-  if (node.id === integrationNodeId) return "合入节点";
-  if (node.nodeKind === "merge_gate") return "合并门禁";
+export function nodeGateLabel(
+  node: NodeProgress,
+  integrationNodeId: string | undefined,
+  resolve: MessageResolver,
+): string | undefined {
+  if (node.id === integrationNodeId) return resolve(msg("Integration step"));
+  if (node.nodeKind === "merge_gate") return resolve(msg("Merge gate"));
   return undefined;
 }
 
@@ -409,36 +454,6 @@ export function buildRuntimeSummaryText(item: WorkItemProgress): string {
     lines.push(`originSession: ${item.originClient || "session"}:${item.originSessionId}`);
   }
   return lines.join("\n");
-}
-
-export type JtaoSidebarGroupKey = "attention" | "active" | "pending" | "completed";
-
-export interface JtaoSidebarGroups {
-  readonly attention: WorkItemProgress[];
-  readonly active: WorkItemProgress[];
-  readonly pending: WorkItemProgress[];
-  readonly completed: WorkItemProgress[];
-}
-
-export function partitionSidebarItems(items: readonly WorkItemProgress[]): JtaoSidebarGroups {
-  const groups: JtaoSidebarGroups = {
-    attention: [],
-    active: [],
-    pending: [],
-    completed: [],
-  };
-  for (const item of items) {
-    if (item.state === "blocked" || item.state === "merge_pending") {
-      groups.attention.push(item);
-    } else if (item.state === "running" || item.state === "waiting") {
-      groups.active.push(item);
-    } else if (item.state === "paused" || item.state === "idle" || isDoneToPush(item)) {
-      groups.pending.push(item);
-    } else {
-      groups.completed.push(item);
-    }
-  }
-  return groups;
 }
 
 export function resolveRailIndicatorTone(
@@ -512,44 +527,44 @@ export function resolveKanbanDropAction(
   if (target === resolveKanbanColumn(item)) return null;
 
   if (item.archived) {
-    return target === "done" ? { action: "unarchive", label: "取消归档" } : null;
+    return target === "done" ? { action: "unarchive", label: msg("Unarchive") } : null;
   }
 
   if (target === "archive") {
     return item.state === "done" || item.state === "cancelled"
-      ? { action: "archive", label: "归档工单" }
+      ? { action: "archive", label: msg("Archive work item") }
       : null;
   }
 
   if (target === "cancel") {
     return item.state !== "done" && item.state !== "cancelled"
-      ? { action: "cancel", label: "终止工单", needsConfirm: true }
+      ? { action: "cancel", label: msg("Cancel work item"), needsConfirm: true }
       : null;
   }
 
   if (target === "queue") {
-    return item.state === "running" ? { action: "pause", label: "暂停执行" } : null;
+    return item.state === "running" ? { action: "pause", label: msg("Pause run") } : null;
   }
 
   if (target === "running") {
     switch (item.state) {
       case "idle":
-        return { action: "start", label: "启动执行" };
+        return { action: "start", label: msg("Start run") };
       case "paused":
-        return { action: "resume", label: "继续执行" };
+        return { action: "resume", label: msg("Resume run") };
       case "waiting":
-        return { action: "start_now", label: "跳过依赖立即执行" };
+        return { action: "start_now", label: msg("Skip dependencies and run now") };
       case "merge_pending":
-        return { action: "retry", label: "重试合入" };
+        return { action: "retry", label: msg("Retry merge") };
       case "blocked":
-        return { action: "retry", label: "继续重试" };
+        return { action: "retry", label: msg("Retry run") };
       default:
         return null;
     }
   }
 
   if (target === "done") {
-    return isDoneToPush(item) ? { action: "push", label: "推送主分支" } : null;
+    return isDoneToPush(item) ? { action: "push", label: msg("Push primary branch") } : null;
   }
 
   return null;

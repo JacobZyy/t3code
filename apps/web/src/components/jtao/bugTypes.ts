@@ -205,7 +205,7 @@ export interface BugDetailResponse {
   readonly detailError?: string;
 }
 
-export interface BugCounts {
+interface BugCounts {
   readonly total: number;
   readonly triaging: number;
   readonly fixing: number;

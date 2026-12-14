@@ -23066,13 +23066,7 @@
   "a9cab39c00554711": "Arbetsobjekt i jtao",
   "e4045df201fd8df9": "Felhantering i Feishu",
   "cc61c0e08d01bcfe": "Alla",
-  "de7e7eafe0c8b3c7": "Nya buggar",
   "2263d9174fc07d1d": "Löst",
-  "babea4a394d08f16": "Sök efter buggar",
-  "7396d44bd1e6a2d7": "Rensa sökning",
-  "6524b58120c35baa": "Filtrera buggar efter status",
-  "53827fd7eee72a56": "Bugglista",
-  "0bd5ab116608298f": "Inga matchande buggar",
   "84748f95ab58a145": [
     "Felhantering i Feishu · Totalt ",
     ["total"],
@@ -23249,5 +23243,342 @@
   "dca7329d87a1f4c5": "Uppdatera Feishu-fält",
   "b7296abb4cd3bc29": ["Fyller även i ", ["field"]],
   "8441ff5504a7640a": "Feishu-fält",
-  "2d82a3f7b9aad446": "Avancerade alternativ"
+  "2d82a3f7b9aad446": "Avancerade alternativ",
+  "5f996b4a4aa1507c": "Frågor att ta ställning till",
+  "48f7f6416a6849d0": ["Hittade jtao-arkiv: ", ["discovered"]],
+  "80b0ce503ea4c3a0": "Det gick inte att genomsöka mappen",
+  "c4812958d99fe99f": "Väntar på beroenden",
+  "e2409a74e480d0c1": "Blockerade",
+  "5fd976cf4c845daa": "Väntar på sammanslagning",
+  "c2ffaed48015a57d": "Väntar på push",
+  "fd0a7c2b18ce228b": "Ej påbörjade",
+  "2f86bf3c18f50f91": "Pushade",
+  "512c0fd8ae5f4b68": "Arkiverat",
+  "0b8750209d216fb3": "Sök arbetsobjekt",
+  "0f495b9b6f744b5c": "Vyer för arbetsobjekt",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "Lista",
+  "0fcfe44cf5ebcae5": "Beroendegraf",
+  "d94c3373c66f9494": "Genomsök mapp",
+  "73d02dd13ebf9eb9": "Åtgärder för arbetsytan",
+  "8354c2135e389181": "Ange sökväg till mappen att genomsöka",
+  "c5c5ffe3ae7c836c": "Synkronisera från T3-projekt",
+  "3b89afbe41e33667": "Mappsökväg",
+  "6bd07987f24eee95": "Genomsök",
+  "5fd3e9d8430ef53c": "I kö",
+  "c7f7061b6a8f948d": "Inga arbetsobjekt i kö eller pausade",
+  "f29f7dfa5a918065": "Dra hit ett köat eller blockerat arbetsobjekt för att starta det.",
+  "e286d769ef7d35f9": "Inga blockerade arbetsobjekt eller konflikter",
+  "0800f9bd14d0f249": "Inga sammanslagna incheckningar väntar på push",
+  "4e9be27a00f80639": "Dra hit ett arbetsobjekt från ”Väntar på push” för att pusha huvudgrenen.",
+  "08b9ffe03860719a": "Inga arkiverade arbetsobjekt",
+  "4e1781d70e831cb8": "Återställ som slutfört",
+  "b43c98ccae26841f": "Dra hit ett arkiverat arbetsobjekt för att återställa det.",
+  "fb43b88966e7fc13": ["Väntar på föregående arbetsobjekt (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Starta en tråd från det här arbetsobjektet",
+  "d34e472dd7c65292": ["Starta en tråd från arbetsobjektet ”", ["title"], "”"],
+  "eb05ace3f70d882c": "Släpp för att arkivera arbetsobjektet",
+  "ad8bb1bae94a8dcd": "Släpp för att avbryta arbetsobjektet",
+  "4ce164a8fb5d1551": [
+    "Släpp · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Dölj äldre arbetsobjekt",
+  "9acaa43f7a792001": [
+    "Vill du avbryta ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”? Alla schemalagda körningar för det här arbetsobjektet stoppas."
+  ],
+  "6dfff4940f769826": "Bekräfta avbrott",
+  "8c17561f7da0aefa": "Push krävs",
+  "d97cdf022c744ffc": "Efter slutförande",
+  "628288952c69d1b7": "Pushat ✓",
+  "3cb2fb1d5c7ab3d5": "Sammanslagning blockerad",
+  "b5d3092978583aa6": "Nytt försök",
+  "5f3b4f83d48c5aaa": "Föregående arbetsobjekt är inte registrerat",
+  "71431c77f7a05d63": ["Kunde inte kopiera ", ["label"]],
+  "a1955f32eaacba0f": ["Kopierade ", ["label"]],
+  "33f6991b0dac68ff": ["Synkroniserade jtao-arkiv: ", ["count"]],
+  "a89600612d1f7050": [
+    "Inga nya .jtao-databaser hittades i de kontrollerade T3-projekten (",
+    ["count"],
+    ")."
+  ],
+  "cfab4492c4e1d9a2": "Synkroniseringen misslyckades",
+  "f3fb13a2608c7380": "Synkronisering i realtid",
+  "70450f976f95d20f": "Inte redo",
+  "283ae749c6d2679f": "Kräver åtgärd",
+  "58d8a8a5dd144055": "Blockerade eller väntar på sammanslagning",
+  "4d77eb3275ae88ab": "Inga hinder",
+  "a282660cafce2c43": ["Väntar på beroenden: ", ["count"]],
+  "2492b4788cac1413": "Aktiva bakgrundsuppgifter",
+  "41e9564e384c9ca4": "Redo för push",
+  "5cdb032dc1e56d9d": "Sammanslagna och redo för push",
+  "abb05d197f9e1f77": "Allt synkroniserat",
+  "2558122af1fbb3ab": ["Pushade: ", ["count"]],
+  "45f47d3ba12b483c": ["Steg ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Sökväg till worktree",
+  "a6b06ee78000826b": ["Nytt försök ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Uppdaterat: ", ["time"]],
+  "db19d86aef584fb3": ["Commit-hash ", ["hash"]],
+  "826e107e6929cde9": "✓ Kopierat",
+  "5f5b5120164b4f96": "Lista över arbetsobjekt",
+  "a7f7c7c39996de84": "Rensa filtret för aktuell tråd",
+  "4d906a39e03b86cd": "Rensa arkivfiltret för aktuell tråd",
+  "347a4e9659be69d2": "Beroenden mellan arbetsobjekt",
+  "144f278d95a2fc3c": "Tavla för arbetsobjekt",
+  "35bd24d1e3ea501f": ["Installera den senaste versionen av jtao med stöd för ", ["command"], "."],
+  "ff6c392262a3629b": "Starta tråd",
+  "aab86eba44af3130": "Kopiera sökväg till worktree",
+  "2099c41148e58189": "Nytt försök",
+  "255f3a01f04ce2cb": "Väntar på",
+  "17c811e2c1975f60": "Aktuellt steg",
+  "2e1c9ebe7fe2cbcc": [
+    "Arbetsobjekt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Välj ett kort för att se steg och loggar.",
+  "c49490abf74edfc8": "Välj ett kort för att se steg och loggar i realtid.",
+  "f860324569e855d2": "Kräver omedelbar åtgärd",
+  "064a3eb04bf109cc": "Pågående och i kö",
+  "c9ff86857bc614c4": "Redo för push",
+  "9d5940c7f1a6967c": "Väntande och senaste arbetsobjekt",
+  "3218fc5ff3ce2314": [
+    "Visa fler slutförda arbetsobjekt (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Filtrerat",
+  "74ee02fd98e0b03c": [
+    "Aktuell tråd: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Återställ filter",
+  "6070dcf561b4195a": [
+    "Arkiv: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Arbetsobjekt: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    "Kunde inte läsa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Den lokala jtao-tjänsten är inte tillgänglig",
+  "02c96e34d0d7107e": "Kontrollera igen och starta",
+  "da58bb0e59cdfeb2": "Ansluter till den lokala jtao-tjänsten…",
+  "f48866d2c92b6247": "Inga arbetsobjekt i jtao än",
+  "b83c890daa856f29": [
+    "Sök efter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i dina T3 Code-projekt eller skanna en lokal mapp."
+  ],
+  "a89d7f790eaa5216": [
+    "Beroenden: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Länkade arbetsobjekt: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Endast länkade",
+  "d85f74da0153eaf5": "Välj ett arbetsobjekt för detaljer · Dra för att panorera · ⌘/Ctrl + rulla för att zooma",
+  "38276839af22a2e1": "Inga beroenden mellan arbetsobjekt",
+  "40e565561c031d2a": [
+    "Inga matchande arbetsobjekt anger ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Använd tavlan för att följa förloppet och hantera leveransen."
+  ],
+  "214c6d8954ddb5db": "Inga arbetsobjekt matchar filtren.",
+  "bfd211aef6285aa9": "Visa alla arbetsobjekt",
+  "1c11a862a61259a5": "Kunde inte läsa in loggen",
+  "c4af39c66d5117fc": "Loggen har kortats. De sista 32 kB visas.",
+  "c8f8977c55a81ce4": ["Inga loggrader innehåller ”", ["query"], "”."],
+  "a9e9bb0e808553dc": "Filer med konflikter",
+  "bca16b74a43a1b5a": "Ändringar i primär worktree",
+  "d9acd7d47ea791a9": "Incheckat och väntar på push",
+  "4ed7f40b5929e606": [["branch"], " (", ["count"], " före) · Inga incheckningar än"],
+  "570df42ffc618be4": [["branch"], " · Inga incheckningar än"],
+  "1f6b6c5e9ca7fdc7": "Inga incheckningar än",
+  "7199dfc6969abee3": "Fel och nya försök",
+  "8cdc5f8542d83279": "Orsak till blockering",
+  "90ccec40604a0e75": "Godkänt",
+  "9f6c523d5c8281ea": "Pågår",
+  "60f4715699e99332": "Verifieringskommando",
+  "3d7bbc303ccd2dd1": "Fler åtgärder",
+  "9a51c9ac1bb9e7b7": "Körningssammanfattning",
+  "86df658d6832328e": "Commit-hash",
+  "c5ff6aeb71b1b02e": "Arkivera arbetsobjekt",
+  "4081838b6e16e6ec": "Översikt över arbetsobjekt",
+  "2a271be530feb75a": ["Förfluten tid: ", ["time"]],
+  "f9cd847d3bde765b": "Ingen tid registrerad",
+  "c78f59dccf434de1": "Fäll ihop mål",
+  "28a6360494a732be": "Sammanslagningsfel",
+  "3c9c86c97145a4c2": "Dölj ursprungligt fel",
+  "a1cd75a1483bdbae": "Visa ursprungligt fel",
+  "28f0a5f0c425e587": "Stegvy",
+  "d24472a9fb45f7f6": "Det här arbetsobjektet har inga noder än.",
+  "438d7a4d22c00590": "Filtrera loggen efter nyckelord…",
+  "90c8b4333ab4bc05": "Filtrera körningslogg",
+  "c985d6ead1f96217": "Rensa loggfilter",
+  "3dc10b29f93b0af0": "Körningslogg",
+  "20c3c695e84509b8": "Läser in körningsloggen…",
+  "ec911762fddbd79c": "Inga utdata än. Uppgiften har inte startat eller så är loggen tom.",
+  "ee97d9388a5da031": "Commit-meddelande",
+  "c8455e8b62a27dae": "Huvudgrenens status",
+  "9d884ee1f619ed6b": [["branch"], " (antal incheckningar före fjärrgrenen: ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Git-arkiv utan incheckningar för arbetsobjektet",
+  "b54a0e5213c069a3": "Sökväg till isolerad worktree",
+  "8ed8456b1ba1b2e9": "Slutfört ✓",
+  "f59653c8a151d345": "Körningsläge och status",
+  "76cf97786e64f327": "Bakgrundskörningen har inte startat",
+  "08e1eb1b93811fc4": "Process-ID",
+  "913d5446d9ee0a2c": "Ingen aktiv process",
+  "0a906b60b50b43cf": "Sökväg till arbetsyta",
+  "3524e3d6a89b5e00": "Primärt arkiv",
+  "e35a0079875fb2a2": "Sökväg till loggfil",
+  "06833c1a3d034eac": "Ursprunglig tråd",
+  "7ce8f266b60e67e9": "Ursprunglig transkriptfil",
+  "8bb48e69ec74d05d": "Senast uppdaterat",
+  "98efa2e01040fa9f": "Arkiverat",
+  "219d024b68f9ae77": [
+    "Försök ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Sammanfattning av resultat och överlämning",
+  "907b69c8a7f51573": "Acceptanskriterier",
+  "0aad32fb797b7d68": "Verifieringskommando (verifySpec)",
+  "4d09d21ae945c313": "Det finns ingen sammanfattning eller något verifieringskommando för steget än.",
+  "34ef56e172d3bfb7": "Det här arbetsobjektet har inga steg än.",
+  "9b5df864942c7460": "Avbryt körning",
+  "a33858b780bd64de": "Kopiera arbetsobjektets ID",
+  "3a9acec61c948203": "Kopiera körningssammanfattning",
+  "5648de6a58fb569a": "Kopiera hela commit-hashen",
+  "0b2bd2d207318488": "Uppdatera status",
+  "6aa0d4773e493010": [
+    "Totalt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Totalt antal nya försök: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Kopiera fel",
+  "f846408fc6737d84": "Starta felsökningstråd",
+  "943723b0e70de121": [
+    "Blockerat steg: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "Visa stegdetaljer",
+  "8cfd1cdbc773df82": "Körs nu",
+  "92273ff813a8cbf9": "Visa logg i realtid",
+  "d2795f0500e3b17a": "Beroenden",
+  "b6a7dceb017ad14e": "Pusha huvudgrenen",
+  "24b3b4a83aad6bbc": "Steg och godkännande",
+  "4d0c5be3b94e349b": "Realtidslogg",
+  "bd0ab39534c17730": "Leverans- och körningsdetaljer",
+  "ead341fb86fc9b9c": "Steglista",
+  "bde9e778cc7007a4": "DAG-vy",
+  "262e3a76d43b7238": "Välj en nod för att se dess acceptanskriterier och nya försök nedan.",
+  "f5ed5aa5624019b8": "Godkänt",
+  "622a159ad0eabdcb": "Körs",
+  "a0ed30f78ead78f5": "Väntar på schemaläggning",
+  "25911e4a4804b73e": "Blockerat",
+  "a3d18d6c2d280429": [
+    "Aktuellt steg: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Följ loggen",
+  "049917398c5c5f0b": "Git-leverans och worktree",
+  "1a546297af96b6c9": "Beroenden mellan arbetsobjekt",
+  "0bd2a207be8e648b": "Inga beroenden",
+  "68b3989105fd4f6a": "Beroende arbetsobjekt",
+  "20406846356628f8": "Inga andra arbetsobjekt är beroende av det här.",
+  "cf40f8d00d4c5937": "Körningsmiljö och ursprung",
+  "f6415a7e4cff3a8b": "Aktiv",
+  "c6f02e83a66cd9dd": [["count"], " mån"],
+  "b23f85a777e5e54b": "Sammanslagningskonflikt",
+  "1638027be873b405": "Sammanslagning blockerad · Rebase-konflikt",
+  "7788650687ec5661": "Dina incheckningar i worktree finns kvar. Lös konflikterna och välj ”Försök slå samman igen” för att slå samman ändringarna med huvudgrenen.",
+  "1a08037f42ae0305": "Ändringar i primär worktree",
+  "6c53afcddd584b7d": "Sammanslagning blockerad · Ändringar som inte checkats in i primär worktree",
+  "2978dc7d5054d677": "Checka in eller stasha ändringarna i primär worktree och välj sedan ”Försök slå samman igen”.",
+  "8547fe2562b67f3a": "Dina incheckningar i worktree finns kvar. Lös problemet och välj ”Försök slå samman igen”.",
+  "b626c8d7aa0a83b8": "Pausa körning",
+  "434e56cd74e98446": "Pausa",
+  "ee3624f690dee81b": "Kör nu",
+  "2d465f8d154e02e1": "Återuppta körning",
+  "201d23b39a70d0df": "Återuppta",
+  "32bea3b8fb21c6f9": "Försök slå samman igen",
+  "abb31d6c5223e874": "Försök köra igen",
+  "7eeed239725ce652": "Starta körning",
+  "b72e8f72cbb9e9b3": "Starta",
+  "312e1efb54985cbf": ["Pusha huvudgrenen (", ["ahead"], ")"],
+  "a79c7371700c9851": "Pusha huvudgrenen",
+  "eb4b4bdfec9dbb03": "Pusha",
+  "75c3326107b1764c": "✓ Godkänt",
+  "3621b68bdaed7854": "Överhoppat",
+  "2d9019adf309bc07": "Väntar på schemaläggning",
+  "0e8ee82319aa6389": "Integrationssteg",
+  "226cad5a8500ba98": "Sammanslagningskontroll",
+  "e26a66d3e148753a": "Avbryt arbetsobjekt",
+  "1ec5797185801905": "Hoppa över beroenden och kör nu"
 }

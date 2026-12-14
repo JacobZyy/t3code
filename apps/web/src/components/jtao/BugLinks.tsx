@@ -2,7 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, Link2Icon, MessageSquareIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, Link2Icon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -46,13 +46,14 @@ function BugLinkRow({
   readonly unlinkLabel: string;
   readonly onUnlink: (() => Promise<BugCard>) | null;
 }) {
+  const gt = useGT();
   const [pending, setPending] = useState(false);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+    <div className="grid grid-cols-[minmax(0,1fr)] grid-flow-col items-center gap-1">
       {children}
       {onUnlink && (
         <Button
-          size="icon-xs"
+          size="xs"
           variant="ghost-muted"
           aria-label={unlinkLabel}
           title={unlinkLabel}
@@ -63,7 +64,7 @@ function BugLinkRow({
             setPending(false);
           }}
         >
-          <XIcon aria-hidden />
+          {pending ? gt`Unlinking…` : gt`Unlink`}
         </Button>
       )}
     </div>
@@ -82,7 +83,7 @@ function threadLinkKey(link: BugThreadLink) {
   return scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId));
 }
 
-function LinkedThread({ link, canOperate }: { link: BugThreadLink; canOperate: boolean }) {
+function LinkedThread({ link, canManage }: { link: BugThreadLink; canManage: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const { bugId, environmentId, threadId } = link;
@@ -114,7 +115,7 @@ function LinkedThread({ link, canOperate }: { link: BugThreadLink; canOperate: b
   return (
     <BugLinkRow
       unlinkLabel={gt`Unlink thread ${{ title }}`}
-      onUnlink={canOperate ? () => unlinkBugThread({ bugId, environmentId, threadId }) : null}
+      onUnlink={canManage ? () => unlinkBugThread({ bugId, environmentId, threadId }) : null}
     >
       <Button variant="outline" size="xs-multiline" onClick={openThread} title={title}>
         <MessageSquareIcon aria-hidden />
@@ -277,33 +278,33 @@ export function BugLinks({
   readonly showPickers?: boolean;
 }) {
   const gt = useGT();
-  const canLink = canOperate && showPickers;
+  const canManage = canOperate && showPickers;
   const { linkedThreads = [], linkedWorkItems } = card;
   return (
     <>
-      {(canLink || linkedThreads.length > 0) && (
+      {(canManage || linkedThreads.length > 0) && (
         <LinkSection
           title={<T>Linked threads</T>}
           pickerLabel={gt`Link existing thread`}
-          picker={canLink && <ThreadChoices card={card} />}
+          picker={canManage && <ThreadChoices card={card} />}
         >
           {linkedThreads.map((link) => (
-            <LinkedThread key={threadLinkKey(link)} link={link} canOperate={canOperate} />
+            <LinkedThread key={threadLinkKey(link)} link={link} canManage={canManage} />
           ))}
         </LinkSection>
       )}
-      {(canLink || linkedWorkItems.length > 0) && (
+      {(canManage || linkedWorkItems.length > 0) && (
         <LinkSection
           title={<T>Linked work items</T>}
           pickerLabel={gt`Link existing work item`}
-          picker={canLink && <WorkItemChoices card={card} />}
+          picker={canManage && <WorkItemChoices card={card} />}
         >
           {linkedWorkItems.map(({ workspacePath, workItemId, title }) => (
             <BugLinkRow
               key={workItemKey(workspacePath, workItemId)}
               unlinkLabel={gt`Unlink work item ${{ title: title || workItemId }}`}
               onUnlink={
-                canOperate
+                canManage
                   ? () => unlinkBugWorkItem({ bugId: card.id, workspacePath, workItemId })
                   : null
               }

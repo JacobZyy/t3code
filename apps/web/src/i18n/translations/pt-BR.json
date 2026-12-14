@@ -23233,13 +23233,7 @@
   "a9cab39c00554711": "Itens de trabalho do jtao",
   "e4045df201fd8df9": "Gestão de bugs do Feishu",
   "cc61c0e08d01bcfe": "Todos",
-  "de7e7eafe0c8b3c7": "Novos bugs",
   "2263d9174fc07d1d": "Resolvido",
-  "babea4a394d08f16": "Buscar bugs",
-  "7396d44bd1e6a2d7": "Limpar pesquisa",
-  "6524b58120c35baa": "Filtrar bugs por status",
-  "53827fd7eee72a56": "Lista de bugs",
-  "0bd5ab116608298f": "Nenhum bug correspondente",
   "84748f95ab58a145": [
     "Gestão de bugs do Feishu · Total ",
     ["total"],
@@ -23416,5 +23410,342 @@
   "dca7329d87a1f4c5": "Atualizar campos do Feishu",
   "b7296abb4cd3bc29": ["Também preenche o campo ", ["field"]],
   "8441ff5504a7640a": "Campos do Feishu",
-  "2d82a3f7b9aad446": "Opções avançadas"
+  "2d82a3f7b9aad446": "Opções avançadas",
+  "5f996b4a4aa1507c": "Questões a decidir",
+  "48f7f6416a6849d0": ["Repositórios do jtao encontrados: ", ["discovered"]],
+  "80b0ce503ea4c3a0": "Não foi possível verificar a pasta",
+  "c4812958d99fe99f": "Aguardando dependências",
+  "e2409a74e480d0c1": "Bloqueados",
+  "5fd976cf4c845daa": "Aguardando mesclagem",
+  "c2ffaed48015a57d": "Aguardando push",
+  "fd0a7c2b18ce228b": "Não iniciados",
+  "2f86bf3c18f50f91": "Enviados",
+  "512c0fd8ae5f4b68": "Arquivado",
+  "0b8750209d216fb3": "Pesquisar itens de trabalho",
+  "0f495b9b6f744b5c": "Vistas de itens de trabalho",
+  "48090111cdbecf3b": "Kanban",
+  "8542eed2eb4b7c54": "Lista",
+  "0fcfe44cf5ebcae5": "Grafo de dependências",
+  "d94c3373c66f9494": "Verificar pasta",
+  "73d02dd13ebf9eb9": "Ações do espaço de trabalho",
+  "8354c2135e389181": "Inserir caminho da pasta a verificar",
+  "c5c5ffe3ae7c836c": "Sincronizar a partir de projetos do T3",
+  "3b89afbe41e33667": "Caminho da pasta",
+  "6bd07987f24eee95": "Verificar",
+  "5fd3e9d8430ef53c": "Na fila",
+  "c7f7061b6a8f948d": "Nenhum item na fila ou em pausa",
+  "f29f7dfa5a918065": "Arraste para cá um item na fila ou bloqueado para iniciá-lo.",
+  "e286d769ef7d35f9": "Nenhum item bloqueado ou conflito",
+  "0800f9bd14d0f249": "Nenhum commit mesclado aguardando push",
+  "4e9be27a00f80639": "Arraste um item de “Aguardando push” para cá para fazer push da branch principal.",
+  "08b9ffe03860719a": "Nenhum item arquivado",
+  "4e1781d70e831cb8": "Restaurar em Concluídos",
+  "b43c98ccae26841f": "Arraste um item arquivado para cá para restaurá-lo.",
+  "fb43b88966e7fc13": ["Aguardando itens anteriores (", ["count"], ")"],
+  "bbd7e9b37100ff96": "Iniciar thread a partir deste item",
+  "d34e472dd7c65292": ["Iniciar thread a partir do item “", ["title"], "”"],
+  "eb05ace3f70d882c": "Solte para arquivar o item",
+  "ad8bb1bae94a8dcd": "Solte para cancelar o item",
+  "4ce164a8fb5d1551": [
+    "Soltar · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "67510a24fdcc90c9": "Ocultar itens anteriores",
+  "9acaa43f7a792001": [
+    "Cancelar “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”? Todas as execuções agendadas deste item serão interrompidas."
+  ],
+  "6dfff4940f769826": "Confirmar cancelamento",
+  "8c17561f7da0aefa": "Push necessário",
+  "d97cdf022c744ffc": "Após a conclusão",
+  "628288952c69d1b7": "Enviado ✓",
+  "3cb2fb1d5c7ab3d5": "Mesclagem bloqueada",
+  "b5d3092978583aa6": "Nova tentativa",
+  "5f3b4f83d48c5aaa": "Item anterior não registrado",
+  "71431c77f7a05d63": ["Não foi possível copiar ", ["label"]],
+  "a1955f32eaacba0f": ["Cópia concluída: ", ["label"]],
+  "33f6991b0dac68ff": ["Repositórios jtao sincronizados: ", ["count"]],
+  "a89600612d1f7050": [
+    "Nenhum banco de dados .jtao novo nos projetos T3 verificados (",
+    ["count"],
+    ")."
+  ],
+  "cfab4492c4e1d9a2": "Falha na sincronização",
+  "f3fb13a2608c7380": "Sincronização em tempo real",
+  "70450f976f95d20f": "Não está pronto",
+  "283ae749c6d2679f": "Requer intervenção",
+  "58d8a8a5dd144055": "Bloqueados ou aguardando mesclagem",
+  "4d77eb3275ae88ab": "Sem bloqueios",
+  "a282660cafce2c43": ["Aguardando dependências: ", ["count"]],
+  "2492b4788cac1413": "Tarefas ativas em segundo plano",
+  "41e9564e384c9ca4": "Prontos para push",
+  "5cdb032dc1e56d9d": "Mesclados e prontos para push",
+  "abb05d197f9e1f77": "Tudo sincronizado",
+  "2558122af1fbb3ab": ["Enviados: ", ["count"]],
+  "45f47d3ba12b483c": ["Etapas ", ["done"], "/", ["total"]],
+  "6d5816ac82eb5dca": "Caminho do worktree",
+  "a6b06ee78000826b": ["Nova tentativa ", ["count"], "/", ["max"]],
+  "2f2ea701220e5166": ["Atualização: ", ["time"]],
+  "db19d86aef584fb3": ["Hash do commit ", ["hash"]],
+  "826e107e6929cde9": "✓ Copiado",
+  "5f5b5120164b4f96": "Lista de itens de trabalho",
+  "a7f7c7c39996de84": "Limpar filtro da thread atual",
+  "4d906a39e03b86cd": "Limpar filtro de repositório da thread atual",
+  "347a4e9659be69d2": "Dependências dos itens de trabalho",
+  "144f278d95a2fc3c": "Quadro de itens de trabalho",
+  "35bd24d1e3ea501f": ["Instale a versão mais recente do jtao com suporte a ", ["command"], "."],
+  "ff6c392262a3629b": "Iniciar thread",
+  "aab86eba44af3130": "Copiar caminho do worktree",
+  "2099c41148e58189": "Nova tentativa",
+  "255f3a01f04ce2cb": "Aguardando",
+  "17c811e2c1975f60": "Etapa atual",
+  "2e1c9ebe7fe2cbcc": [
+    "Itens de trabalho: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f61774138785ddf8": "Selecione um cartão para ver as etapas e os logs.",
+  "c49490abf74edfc8": "Selecione um cartão para ver etapas e logs em tempo real.",
+  "f860324569e855d2": "Requer atenção imediata",
+  "064a3eb04bf109cc": "Em execução e na fila",
+  "c9ff86857bc614c4": "Prontos para push",
+  "9d5940c7f1a6967c": "Itens pendentes e recentes",
+  "3218fc5ff3ce2314": [
+    "Mostrar mais itens concluídos (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "cace44c25b2529ad": "Filtrado",
+  "74ee02fd98e0b03c": [
+    "Thread atual: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d67576540538403": "Redefinir filtros",
+  "6070dcf561b4195a": [
+    "Repositórios: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Itens: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f166def278fdbcf0": [
+    "Não foi possível ler ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "71352b059362bd2b": "Serviço local do jtao indisponível",
+  "02c96e34d0d7107e": "Verificar novamente e iniciar",
+  "da58bb0e59cdfeb2": "Conectando ao serviço local do jtao…",
+  "f48866d2c92b6247": "Ainda não há itens do jtao",
+  "b83c890daa856f29": [
+    "Procure ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nos projetos do T3 Code ou verifique uma pasta local."
+  ],
+  "a89d7f790eaa5216": [
+    "Dependências: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Itens vinculados: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "4ac5a66f506c1ffc": "Só vinculados",
+  "d85f74da0153eaf5": "Selecione um item para ver detalhes · Arraste para mover · ⌘/Ctrl + rolagem para ajustar o zoom",
+  "38276839af22a2e1": "Nenhuma dependência entre os itens",
+  "40e565561c031d2a": [
+    "Nenhum item filtrado declara ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Use o quadro para acompanhar o progresso e gerenciar a entrega."
+  ],
+  "214c6d8954ddb5db": "Nenhum item corresponde a estes filtros.",
+  "bfd211aef6285aa9": "Mostrar todos os itens",
+  "1c11a862a61259a5": "Não foi possível carregar o log",
+  "c4af39c66d5117fc": "Log truncado. Exibindo os últimos 32 KB.",
+  "c8f8977c55a81ce4": ["Nenhuma linha do log contém “", ["query"], "”."],
+  "a9e9bb0e808553dc": "Arquivos em conflito",
+  "bca16b74a43a1b5a": "Alterações no worktree principal",
+  "d9acd7d47ea791a9": "Commit criado, aguardando push",
+  "4ed7f40b5929e606": [["branch"], " (", ["count"], " à frente) · Nenhum commit ainda"],
+  "570df42ffc618be4": [["branch"], " · Nenhum commit ainda"],
+  "1f6b6c5e9ca7fdc7": "Nenhum commit ainda",
+  "7199dfc6969abee3": "Falhas e novas tentativas",
+  "8cdc5f8542d83279": "Motivo do bloqueio",
+  "90ccec40604a0e75": "Aprovado",
+  "9f6c523d5c8281ea": "Em andamento",
+  "60f4715699e99332": "Comando de verificação",
+  "3d7bbc303ccd2dd1": "Mais ações",
+  "9a51c9ac1bb9e7b7": "Resumo da execução",
+  "86df658d6832328e": "Hash do commit",
+  "c5ff6aeb71b1b02e": "Arquivar item",
+  "4081838b6e16e6ec": "Visão geral do item",
+  "2a271be530feb75a": ["Tempo decorrido: ", ["time"]],
+  "f9cd847d3bde765b": "Nenhum tempo registrado",
+  "c78f59dccf434de1": "Recolher objetivo",
+  "28a6360494a732be": "Erro de mesclagem",
+  "3c9c86c97145a4c2": "Ocultar erro original",
+  "a1cd75a1483bdbae": "Mostrar erro original",
+  "28f0a5f0c425e587": "Visualização das etapas",
+  "d24472a9fb45f7f6": "Este item ainda não tem nós.",
+  "438d7a4d22c00590": "Filtrar log por palavra-chave…",
+  "90c8b4333ab4bc05": "Filtrar log da execução",
+  "c985d6ead1f96217": "Limpar filtro do log",
+  "3dc10b29f93b0af0": "Log da execução",
+  "20c3c695e84509b8": "Carregando log da execução…",
+  "ec911762fddbd79c": "Ainda não há saída. A tarefa não começou ou o log está vazio.",
+  "ee97d9388a5da031": "Mensagem do commit",
+  "c8455e8b62a27dae": "Status da branch principal",
+  "9d884ee1f619ed6b": [["branch"], " (commits à frente do remoto: ", ["count"], ")"],
+  "224ccbe0f36f2e46": "Repositório Git sem commits deste item",
+  "b54a0e5213c069a3": "Caminho do worktree isolado",
+  "8ed8456b1ba1b2e9": "Concluído ✓",
+  "f59653c8a151d345": "Modo e status da execução",
+  "76cf97786e64f327": "A execução em segundo plano não começou",
+  "08e1eb1b93811fc4": "ID do processo",
+  "913d5446d9ee0a2c": "Nenhum processo ativo",
+  "0a906b60b50b43cf": "Caminho do espaço de trabalho",
+  "3524e3d6a89b5e00": "Repositório principal",
+  "e35a0079875fb2a2": "Caminho do arquivo de log",
+  "06833c1a3d034eac": "Thread de origem",
+  "7ce8f266b60e67e9": "Arquivo de transcrição original",
+  "8bb48e69ec74d05d": "Última atualização",
+  "98efa2e01040fa9f": "Data de arquivamento",
+  "219d024b68f9ae77": [
+    "Tentativa ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7e7c3cbf8b78e970": "Resumo dos resultados e do repasse",
+  "907b69c8a7f51573": "Critérios de aceitação",
+  "0aad32fb797b7d68": "Comando de verificação (verifySpec)",
+  "4d09d21ae945c313": "Esta etapa ainda não tem resumo nem comando de verificação.",
+  "34ef56e172d3bfb7": "Este item ainda não tem etapas.",
+  "9b5df864942c7460": "Cancelar execução",
+  "a33858b780bd64de": "Copiar ID do item",
+  "3a9acec61c948203": "Copiar resumo da execução",
+  "5648de6a58fb569a": "Copiar hash completo do commit",
+  "0b2bd2d207318488": "Atualizar status",
+  "6aa0d4773e493010": [
+    "Total ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aa7f26a172e5e3e5": [
+    "Total de novas tentativas: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd29c2a4d0837103": "Copiar erro",
+  "f846408fc6737d84": "Iniciar thread de diagnóstico",
+  "943723b0e70de121": [
+    "Etapa bloqueada: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ed3a16e9a6630c42": "Ver detalhes da etapa",
+  "8cfd1cdbc773df82": "Em execução",
+  "92273ff813a8cbf9": "Ver log em tempo real",
+  "d2795f0500e3b17a": "Dependências",
+  "b6a7dceb017ad14e": "Fazer push da branch principal",
+  "24b3b4a83aad6bbc": "Etapas e aceitação",
+  "4d0c5be3b94e349b": "Log em tempo real",
+  "bd0ab39534c17730": "Detalhes da entrega e execução",
+  "ead341fb86fc9b9c": "Lista de etapas",
+  "bde9e778cc7007a4": "Visualização do DAG",
+  "262e3a76d43b7238": "Selecione um nó para ver os critérios de aceitação e as novas tentativas abaixo.",
+  "f5ed5aa5624019b8": "Aprovado",
+  "622a159ad0eabdcb": "Em execução",
+  "a0ed30f78ead78f5": "Aguardando agendamento",
+  "25911e4a4804b73e": "Bloqueado",
+  "a3d18d6c2d280429": [
+    "Etapa atual: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "52cc3bb19ba1e550": "Acompanhar log",
+  "049917398c5c5f0b": "Entrega no Git e worktree",
+  "1a546297af96b6c9": "Dependências dos itens de trabalho",
+  "0bd2a207be8e648b": "Sem dependências",
+  "68b3989105fd4f6a": "Itens dependentes",
+  "20406846356628f8": "Nenhum outro item depende deste.",
+  "cf40f8d00d4c5937": "Ambiente de execução e origem",
+  "f6415a7e4cff3a8b": "Ativo",
+  "c6f02e83a66cd9dd": [["count"], " mês(es)"],
+  "b23f85a777e5e54b": "Conflito de mesclagem",
+  "1638027be873b405": "Mesclagem bloqueada · Conflito de rebase",
+  "7788650687ec5661": "Os commits do worktree foram preservados. Resolva os conflitos e selecione “Repetir mesclagem” para mesclar as alterações na branch principal.",
+  "1a08037f42ae0305": "Alterações no worktree principal",
+  "6c53afcddd584b7d": "Mesclagem bloqueada · Alterações sem commit no worktree principal",
+  "2978dc7d5054d677": "Faça commit ou stash das alterações no worktree principal e selecione “Repetir mesclagem”.",
+  "8547fe2562b67f3a": "Os commits do worktree foram preservados. Resolva o problema e selecione “Repetir mesclagem”.",
+  "b626c8d7aa0a83b8": "Pausar execução",
+  "434e56cd74e98446": "Pausar",
+  "ee3624f690dee81b": "Executar agora",
+  "2d465f8d154e02e1": "Retomar execução",
+  "201d23b39a70d0df": "Retomar",
+  "32bea3b8fb21c6f9": "Repetir mesclagem",
+  "abb31d6c5223e874": "Repetir execução",
+  "7eeed239725ce652": "Iniciar execução",
+  "b72e8f72cbb9e9b3": "Iniciar",
+  "312e1efb54985cbf": ["Fazer push da branch principal (", ["ahead"], ")"],
+  "a79c7371700c9851": "Fazer push da branch principal",
+  "eb4b4bdfec9dbb03": "Fazer push",
+  "75c3326107b1764c": "✓ Aprovado",
+  "3621b68bdaed7854": "Ignorado",
+  "2d9019adf309bc07": "Aguardando agendamento",
+  "0e8ee82319aa6389": "Etapa de integração",
+  "226cad5a8500ba98": "Controle de mesclagem",
+  "e26a66d3e148753a": "Cancelar item",
+  "1ec5797185801905": "Ignorar dependências e executar agora"
 }

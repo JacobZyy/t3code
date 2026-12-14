@@ -16,6 +16,15 @@ import {
   useStartWorkItemThread,
 } from "../components/jtao/useT3JtaoBridge";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { SidebarInset } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -92,6 +101,11 @@ function JtaoEngineeringPage() {
   const selectedItem = selectedKey
     ? (allItems.find((item) => workItemKey(item.workspacePath, item.id) === selectedKey) ?? null)
     : null;
+  const loadError =
+    error ??
+    (connection === "unavailable"
+      ? (backendStatus?.hint ?? gt`The jtao service is unavailable.`)
+      : null);
 
   const updateSearch = (patch: Partial<JtaoRouteSearch>, opts?: { readonly replace?: boolean }) => {
     const next: JtaoRouteSearch = { ...search, ...patch };
@@ -103,11 +117,10 @@ function JtaoEngineeringPage() {
   };
 
   const handleSelectItem = (workspacePath: string, workItemId: string) => {
-    updateSearch({ workspace: workspacePath, workItem: workItemId, node: undefined });
-  };
-
-  const handleBackToBoard = () => {
-    updateSearch({ workspace: undefined, workItem: undefined, node: undefined });
+    updateSearch(
+      { workspace: workspacePath, workItem: workItemId, node: undefined },
+      { replace: selectedKey !== null },
+    );
   };
 
   const handleSelectNodeId = (nodeId: string) => {
@@ -154,56 +167,74 @@ function JtaoEngineeringPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {selectedItem ? (
-        <JtaoWorkItemDetailView
-          key={selectedKey ?? undefined}
-          item={selectedItem}
-          allItems={allItems}
-          selectedNodeIdFromUrl={search.node}
-          busy={selectedKey !== null && busyKeys.has(selectedKey)}
-          onBackToBoard={handleBackToBoard}
-          onSelectItem={handleSelectItem}
-          onSelectNodeId={handleSelectNodeId}
-          onAction={(target, action) => void handleAction(target, action)}
-          onStartThread={(target, focusNode) => void startWorkItemThread(target, focusNode)}
-        />
-      ) : selectedKey !== null && snapshot !== null ? (
-        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-          <div className="text-sm font-medium text-foreground">
-            <T>Work item not found</T>
-          </div>
-          <p className="max-w-sm font-mono text-xs text-muted-foreground">{search.workItem}</p>
-          <Button type="button" size="sm" variant="outline" onClick={handleBackToBoard}>
-            <ArrowLeftIcon className="size-3.5" />
-            <T>Back to the work item board</T>
-          </Button>
-        </div>
-      ) : (
-        <JtaoOverviewBoard
-          snapshot={snapshot}
-          visibleItems={visibleItems}
-          activeFilter={activeFilter}
-          repoScope={repoScope}
-          sessionScopeOption={sessionScopeOption}
-          viewMode={viewMode}
-          connection={connection}
-          backendStatus={backendStatus}
-          error={error}
-          busyKeys={busyKeys}
-          scanning={scanning}
-          syncingFromT3={syncingFromT3}
-          restarting={restarting}
-          onSelectItem={(item) => handleSelectItem(item.workspacePath, item.id)}
-          onFilterChange={handleFilterChange}
-          onProjectChange={handleProjectChange}
-          onUseSessionScope={handleUseSessionScope}
-          onClearSessionScope={handleClearSessionScope}
-          onViewModeChange={handleViewModeChange}
-          onResetFilters={handleResetFilters}
-          onAction={(target, action) => void handleAction(target, action)}
-          onStartThread={(target) => void startWorkItemThread(target)}
-        />
-      )}
+      <JtaoOverviewBoard
+        snapshot={snapshot}
+        visibleItems={visibleItems}
+        activeFilter={activeFilter}
+        repoScope={repoScope}
+        sessionScopeOption={sessionScopeOption}
+        viewMode={viewMode}
+        connection={connection}
+        backendStatus={backendStatus}
+        error={error}
+        busyKeys={busyKeys}
+        scanning={scanning}
+        syncingFromT3={syncingFromT3}
+        restarting={restarting}
+        onSelectItem={(item) => handleSelectItem(item.workspacePath, item.id)}
+        onFilterChange={handleFilterChange}
+        onProjectChange={handleProjectChange}
+        onUseSessionScope={handleUseSessionScope}
+        onClearSessionScope={handleClearSessionScope}
+        onViewModeChange={handleViewModeChange}
+        onResetFilters={handleResetFilters}
+        onAction={(target, action) => void handleAction(target, action)}
+        onStartThread={(target) => void startWorkItemThread(target)}
+      />
+      <Dialog
+        open={selectedKey !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            updateSearch(
+              { workspace: undefined, workItem: undefined, node: undefined },
+              { replace: true },
+            );
+          }
+        }}
+      >
+        <DialogPopup className="max-h-[90dvh] max-w-6xl sm:w-[94vw]">
+          {selectedItem && selectedKey !== null ? (
+            <JtaoWorkItemDetailView
+              key={selectedKey}
+              item={selectedItem}
+              allItems={allItems}
+              selectedNodeIdFromUrl={search.node}
+              busy={busyKeys.has(selectedKey)}
+              onSelectItem={handleSelectItem}
+              onSelectNodeId={handleSelectNodeId}
+              onAction={(target, action) => void handleAction(target, action)}
+              onStartThread={(target, focusNode) => void startWorkItemThread(target, focusNode)}
+            />
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {snapshot ? <T>Work item not found</T> : (loadError ?? <T>Loading…</T>)}
+                </DialogTitle>
+                <DialogDescription>
+                  <span className="wrap-anywhere">{search.workItem}</span>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button size="sm" variant="outline" />}>
+                  <ArrowLeftIcon />
+                  <T>Back to the work item board</T>
+                </DialogClose>
+              </DialogFooter>
+            </>
+          )}
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }
