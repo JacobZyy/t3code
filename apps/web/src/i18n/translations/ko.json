@@ -22201,5 +22201,10 @@
   "48648133934ae19a": "Select an option to continue.",
   "493381741616457d": "This field is required.",
   "9a71e07ddfdd9d3b": "Loading Feishu fields…",
-  "e037dd356b776359": "Could not load Feishu fields. You can still submit."
+  "e037dd356b776359": "Could not load Feishu fields. You can still submit.",
+  "cadd0f0d0d08422f": "옵션 검색",
+  "dca7329d87a1f4c5": "Feishu 필드 새로고침",
+  "b7296abb4cd3bc29": [["field"], " 필드에도 입력됩니다"],
+  "8441ff5504a7640a": "Feishu 필드",
+  "2d82a3f7b9aad446": "고급 옵션"
 }

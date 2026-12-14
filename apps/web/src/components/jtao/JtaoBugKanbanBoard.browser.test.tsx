@@ -525,12 +525,86 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   await expect.element(dialog).not.toBeInTheDocument();
 });
 
-it("waits for required Feishu fields and submits the selected leaf ID and edited text", async () => {
+it("loads missing Feishu fields once per project without reusing another bug's values", async () => {
   await page.viewport(1280, 900);
   const fields = Promise.withResolvers<Response>();
   const load = vi.fn((_request: Request) => fields.promise);
+  const other = { ...BUG, id: "bug-cart", title: "Cart totals", meegleWorkItemId: "43" };
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG, other]), {
+    "/api/jtao-bridge/bugs/resolve-fields": load,
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen
+    .getByRole("article", { name: BUG.title })
+    .getByRole("button", { name: "Resolve" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
+  const submit = dialog.getByRole("button", { name: "Confirm resolution" });
+  await expect.element(dialog.getByText("Loading Feishu fields…")).toBeVisible();
+  await expect.element(submit).toBeDisabled();
+  const request = load.mock.calls[0]![0];
+  expect(request.method).toBe("GET");
+  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}`);
+  fields.resolve(
+    Response.json({
+      ok: true,
+      bugId: BUG.id,
+      fields: [
+        {
+          fieldKey: "platform",
+          fieldName: "Platform",
+          fieldType: "radio",
+          currentValue: "web",
+          required: true,
+          options: [{ id: "web", label: "Web" }],
+        },
+      ],
+    } satisfies BugResolveFieldsResponse),
+  );
+  const platform = dialog.getByRole("combobox", { name: "Platform" });
+  await expect.element(platform).toHaveTextContent("Web");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await screen
+    .getByRole("article", { name: other.title })
+    .getByRole("button", { name: "Resolve" })
+    .click();
+  await expect.element(platform).toHaveTextContent("Select an option");
+  await expect.element(dialog.getByRole("status")).not.toBeInTheDocument();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+const CAUSE_FIELD = {
+  fieldKey: "cause",
+  fieldName: "Root cause",
+  fieldType: "tree-select",
+  required: true,
+  options: [
+    {
+      id: "parent",
+      label: "Frontend",
+      children: [
+        { id: "leaf-1", label: "State management" },
+        { id: "leaf-2", label: "Layout" },
+      ],
+    },
+  ],
+};
+
+it("opens cached project fields without fetching and submits one reason and a cascaded leaf", async () => {
+  await page.viewport(1280, 900);
+  const snapshot: BugOverviewSnapshot = {
+    ...bugSnapshot([BUG]),
+    resolveFieldsByProject: {
+      [BUG.meegleProjectKey]: [
+        CAUSE_FIELD,
+        { fieldKey: "extra", fieldName: "Optional notes", fieldType: "text", required: false },
+        { fieldKey: "notes", fieldName: "Fix notes", fieldType: "multi-text", required: true },
+      ],
+    },
+  };
+  const load = vi.fn(() => Response.json({ ok: false }));
   const resolve = vi.fn((request: Request) => request.json());
-  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+  using _fetch = stubBugRequests(() => snapshot, {
     "/api/jtao-bridge/bugs/resolve-fields": load,
     "/api/jtao-bridge/bugs/resolve": async (request) => {
       await resolve(request);
@@ -541,51 +615,27 @@ it("waits for required Feishu fields and submits the selected leaf ID and edited
   await screen.getByRole("button", { name: "Resolve" }).click();
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
   const submit = dialog.getByRole("button", { name: "Confirm resolution" });
-  await expect.element(dialog.getByText("Loading Feishu fields…")).toBeVisible();
-  await expect.element(submit).toBeDisabled();
-  const request = load.mock.calls[0]![0];
-  expect(request.method).toBe("GET");
-  expect(new URL(request.url).searchParams.get("bugId")).toBe(BUG.id);
-  fields.resolve(
-    Response.json({
-      ok: true,
-      bugId: BUG.id,
-      fields: [
-        {
-          fieldKey: "cause",
-          fieldName: "Root cause",
-          fieldType: "tree-select",
-          required: true,
-          options: [
-            {
-              id: "parent",
-              label: "Frontend",
-              children: [
-                { id: "leaf-1", label: "State management" },
-                { id: "leaf-2", label: "Layout" },
-              ],
-            },
-          ],
-        },
-        { fieldKey: "notes", fieldName: "Fix notes", fieldType: "multi-text", required: true },
-      ],
-    } satisfies BugResolveFieldsResponse),
-  );
-  const notes = dialog.getByRole("textbox", { name: "Fix notes" });
+  const cause = dialog.getByRole("button", { name: "Root cause" });
   const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
-  await reason.fill("Kept the selected size.");
-  await expect.element(notes).toHaveValue("Kept the selected size.");
-  await notes.fill("Preserve the variant ID on address edits.");
-  await reason.fill("Retested on mobile.");
+  await expect.element(cause).toHaveTextContent("Select an option");
+  await expect.element(dialog.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("textbox")).toHaveLength(1);
+  await expect.element(dialog.getByText("Also fills Fix notes")).toBeVisible();
+  await expect.element(cause).not.toHaveAttribute("aria-invalid", "true");
+  await expect.element(dialog.getByText("Select an option to continue.")).not.toBeInTheDocument();
+  expect(load).not.toHaveBeenCalled();
+  await reason.fill("  Retested on mobile.  ");
+  await submit.click();
   await expect.element(dialog.getByText("Select an option to continue.")).toBeVisible();
-  await expect.element(submit).toBeDisabled();
   expect(resolve).not.toHaveBeenCalled();
-  await dialog.getByRole("combobox", { name: "Root cause" }).click();
-  await expect
-    .element(page.getByRole("option", { name: "Frontend", exact: true }))
-    .not.toBeInTheDocument();
-  await page.getByRole("option", { name: "Frontend / State management" }).click();
-  await expect.element(submit).toBeEnabled();
+  await cause.click();
+  await page.getByRole("menuitem", { name: "Frontend" }).hover();
+  const leaf = page.getByRole("menuitem", { name: "State management" });
+  await expect.element(leaf).toBeVisible();
+  await leaf.click();
+  await expect.element(cause).toHaveTextContent("Frontend / State management");
+  await expect.element(dialog.getByText("Select an option to continue.")).not.toBeInTheDocument();
+  expect(load).not.toHaveBeenCalled();
   await submit.click();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(resolve).toHaveBeenCalledTimes(1);
@@ -596,9 +646,59 @@ it("waits for required Feishu fields and submits the selected leaf ID and edited
     replyInChat: false,
     fields: [
       { fieldKey: "cause", fieldValue: "leaf-1" },
-      { fieldKey: "notes", fieldValue: "Preserve the variant ID on address edits." },
+      { fieldKey: "notes", fieldValue: "Retested on mobile." },
     ],
   });
+});
+
+it("refreshes cached fields on demand and searches nested choices across branches", async () => {
+  await page.viewport(1280, 900);
+  const snapshot = {
+    ...bugSnapshot([BUG]),
+    resolveFieldsByProject: { [BUG.meegleProjectKey]: [] },
+  };
+  const load = vi.fn((_request: Request) =>
+    Response.json({
+      ok: true,
+      bugId: BUG.id,
+      cached: false,
+      fields: [
+        { fieldKey: "fix", fieldName: "Solution", fieldType: "text", required: true },
+        { fieldKey: "test", fieldName: "Test steps", fieldType: "multi-text", required: true },
+        { ...CAUSE_FIELD, fieldType: "select" },
+      ],
+    } satisfies BugResolveFieldsResponse),
+  );
+  using _fetch = stubBugRequests(() => snapshot, { "/api/jtao-bridge/bugs/resolve-fields": load });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  const open = screen.getByRole("button", { name: "Resolve" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
+  const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
+  await reason.fill("Fixed in checkout.");
+  expect(load).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Refresh Feishu fields" }).click();
+  const steps = dialog.getByRole("textbox", { name: "Test steps" });
+  await expect.element(steps).toHaveValue("");
+  await expect.element(reason).toHaveValue("Fixed in checkout.");
+  await expect.element(dialog.getByText("Also fills Solution")).toBeVisible();
+  const request = load.mock.calls[0]![0];
+  expect(request.method).toBe("GET");
+  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}&refresh=1`);
+  await steps.click();
+  const cause = dialog.getByRole("button", { name: "Root cause" });
+  await cause.click();
+  await page.getByPlaceholder("Search options").fill("LAY");
+  await expect.element(page.getByRole("menuitem")).toHaveLength(1);
+  await page.getByRole("menuitem", { name: "Frontend / Layout" }).click();
+  await expect.element(cause).toHaveTextContent("Frontend / Layout");
+  await expect.element(steps).toHaveAttribute("aria-invalid", "true");
+  await steps.fill("Change the shipping address.");
+  await expect.element(steps).not.toHaveAttribute("aria-invalid", "true");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await open.click();
+  await expect.element(steps).toHaveValue("");
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 it("falls back to local details and retries failed Feishu sync from the resolved column", async () => {
@@ -693,6 +793,9 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   await resolved.hover();
   await commands.pointerUp();
   await expect.element(dialog.getByText("Auto-fixing")).toBeVisible();
+  const advanced = dialog.getByRole("button", { name: "Advanced options" });
+  await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
+  await advanced.click();
   await expect
     .element(dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }))
     .toHaveValue("");

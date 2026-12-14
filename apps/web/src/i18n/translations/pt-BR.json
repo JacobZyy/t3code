@@ -23403,5 +23403,10 @@
   "48648133934ae19a": "Select an option to continue.",
   "493381741616457d": "This field is required.",
   "9a71e07ddfdd9d3b": "Loading Feishu fields…",
-  "e037dd356b776359": "Could not load Feishu fields. You can still submit."
+  "e037dd356b776359": "Could not load Feishu fields. You can still submit.",
+  "cadd0f0d0d08422f": "Pesquisar opções",
+  "dca7329d87a1f4c5": "Atualizar campos do Feishu",
+  "b7296abb4cd3bc29": ["Também preenche o campo ", ["field"]],
+  "8441ff5504a7640a": "Campos do Feishu",
+  "2d82a3f7b9aad446": "Opções avançadas"
 }

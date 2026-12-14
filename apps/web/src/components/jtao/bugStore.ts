@@ -1,8 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { isJtaoApiError } from "./api";
-import { fetchBugOverview, streamBugOverview } from "./bugApi";
-import type { BugOverviewSnapshot } from "./bugTypes";
+import { fetchBugOverview, fetchBugResolveFields, streamBugOverview } from "./bugApi";
+import type {
+  BugOverviewSnapshot,
+  BugResolveFieldsResponse,
+  BugResolveFieldSpec,
+} from "./bugTypes";
 
 const RECONNECT_MIN_MS = 1_500;
 const RECONNECT_MAX_MS = 15_000;
@@ -16,6 +20,7 @@ export interface BugStoreState {
 const initialState: BugStoreState = { snapshot: null, connection: "idle", error: null };
 let state = initialState;
 const listeners = new Set<() => void>();
+const resolveFieldCache = new Map<string, BugResolveFieldsResponse>();
 let streamController: AbortController | undefined;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let reconnectDelayMs = RECONNECT_MIN_MS;
@@ -48,6 +53,7 @@ async function followStream(controller: AbortController): Promise<void> {
   const error = failure instanceof Error ? failure.message : String(failure);
   if (isJtaoApiError(failure) && (failure.status === 401 || failure.status === 403)) {
     refreshId++;
+    resolveFieldCache.clear();
     publish({ snapshot: null, connection: "error", error });
     return;
   }
@@ -80,6 +86,7 @@ function subscribe(listener: () => void): () => void {
     streamController = undefined;
     controller?.abort();
     refreshId++;
+    resolveFieldCache.clear();
     state = initialState;
   };
 }
@@ -107,6 +114,59 @@ function getServerSnapshot(): BugStoreState {
 
 export function useBugOverview(): BugStoreState {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+interface ResolveFieldState {
+  readonly fields: readonly BugResolveFieldSpec[];
+  readonly targetStateName?: string | undefined;
+  readonly request?: "load" | "refresh";
+  readonly error?: string;
+}
+
+export function useBugResolveFields(
+  bugId: string,
+  projectKey: string,
+  cachedFields: readonly BugResolveFieldSpec[] | undefined,
+) {
+  const [result, setResult] = useState<ResolveFieldState>(() => {
+    const cached = resolveFieldCache.get(projectKey);
+    if (cached?.bugId === bugId) return cached;
+    if (cached) {
+      // Field definitions are shared across the project, but current values belong to one issue.
+      return { fields: cached.fields.map(({ currentValue: _, ...spec }) => spec) };
+    }
+    return cachedFields ? { fields: cachedFields } : { fields: [], request: "load" };
+  });
+  const { request, fields, targetStateName } = result;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the bridge request when this dialog closes or changes projects.
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function fail(error: string) {
+      if (!signal.aborted) setResult({ fields, targetStateName, error });
+    }
+    void fetchBugResolveFields(bugId, signal, { refresh: request === "refresh" }).then(
+      (response) => {
+        if (signal.aborted) return;
+        if (!response.ok) return fail("");
+        const data = { ...response, fields: response.fields ?? [] };
+        if (projectKey) resolveFieldCache.set(projectKey, data);
+        setResult(data);
+      },
+      (cause: unknown) => fail(cause instanceof Error ? cause.message : String(cause)),
+    );
+    return () => controller.abort();
+  }, [bugId, projectKey, request, fields, targetStateName]);
+
+  return {
+    fields,
+    targetStateName,
+    loading: Boolean(request),
+    error: result.error,
+    refresh: () => setResult({ fields, targetStateName, request: "refresh" }),
+  };
 }
 
 export function useBugDialogData<T>(

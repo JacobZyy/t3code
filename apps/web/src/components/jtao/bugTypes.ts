@@ -208,6 +208,7 @@ export interface BugOverviewSnapshot {
   readonly counts: BugCounts;
   readonly projects: readonly BugProjectConfig[];
   readonly cards: readonly BugCard[];
+  readonly resolveFieldsByProject?: Readonly<Record<string, readonly BugResolveFieldSpec[]>>;
 }
 
 export interface BugSyncRequest {
@@ -280,6 +281,7 @@ export interface BugResolveFieldSpec {
 
 export interface BugResolveFieldsResponse {
   readonly ok: boolean;
+  readonly cached?: boolean;
   readonly bugId: string;
   readonly targetStateKey?: string;
   readonly targetStateName?: string;
