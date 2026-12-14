@@ -362,6 +362,58 @@ it("keeps an active linked worktree and its branch ahead of the story workspace"
   expect(draft.prompt).not.toContain("STORY_REPOS.md");
 });
 
+it("shows a proxied screenshot inline and reuses it in the lightbox until the bug closes", async () => {
+  await page.viewport(1280, 900);
+  const original = "https://project.feishu.cn/commerce/checkout.png";
+  const image = Promise.withResolvers<Response>();
+  const load = vi.fn((_request: Request) => image.promise);
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/detail": () =>
+      Response.json({
+        ok: true,
+        card: BUG,
+        detail: { workItemId: "42", imageUrls: [original] },
+      } satisfies BugDetailResponse),
+    "/api/jtao-bridge/bugs/image": load,
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  using revoke = vi.spyOn(URL, "revokeObjectURL");
+  await screen.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  await expect.element(dialog.getByText("Loading image…")).toBeVisible();
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  const request = load.mock.calls[0]![0];
+  expect(request.method).toBe("GET");
+  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}&index=0`);
+
+  const canvas = new OffscreenCanvas(960, 540);
+  canvas.getContext("2d")!.fillRect(0, 0, 960, 540);
+  image.resolve(new Response(await canvas.convertToBlob()));
+  const inline = dialog.getByRole("img", { name: "Preview image 1" });
+  await expect.element(inline).toBeVisible();
+  const screenshot = inline.element() as HTMLImageElement;
+  await screenshot.decode();
+  const { src } = screenshot;
+  expect(src).toMatch(/^blob:/);
+  await inline.click();
+
+  const preview = page.getByRole("dialog", { name: "Expanded image preview" });
+  await expect.element(preview).toBeVisible();
+  await expect.element(preview.getByRole("img")).toHaveAttribute("src", src);
+  await expect
+    .element(preview.getByRole("link", { name: "Open original" }))
+    .toHaveAttribute("href", original);
+  await preview.getByRole("button", { name: "Close image preview" }).click();
+  await expect.element(inline).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(revoke).not.toHaveBeenCalledWith(src);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(revoke).toHaveBeenCalledWith(src);
+});
+
 it("opens an outside-ownership bug with live Feishu fields, ordered comments, and local actions", async () => {
   await page.viewport(1440, 960);
   const card: BugCard = {
@@ -386,8 +438,12 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   };
   const read = Promise.withResolvers<Response>();
   const detail = vi.fn((_request: Request) => read.promise);
+  const image = vi.fn((_request: Request) =>
+    Response.json({ error: "Meegle offline" }, { status: 502 }),
+  );
   using _fetch = stubBugRequests(() => snapshot, {
     "/api/jtao-bridge/bugs/detail": detail,
+    "/api/jtao-bridge/bugs/image": image,
   });
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
   await screen.getByRole("button", { name: card.title }).click();
@@ -414,7 +470,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
           { fieldKey: "platform", fieldName: "Affected platform", valueText: "Mobile web" },
         ],
         cleanDescription: "Changing an address clears the selected size.",
-        imageUrls: [imageUrl, "data:text/plain,ignore"],
+        imageUrls: ["data:text/plain,ignore", imageUrl, imageUrl],
         comments: [
           {
             id: "2",
@@ -450,9 +506,11 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   await expect
     .element(dialog.getByRole("link", { name: "Improve checkout" }))
     .toHaveAttribute("href", storyUrl);
-  await expect
-    .element(dialog.getByRole("link", { name: /Preview image/ }))
-    .toHaveAttribute("href", imageUrl);
+  const fallback = dialog.getByRole("link", { name: "Preview image 1" });
+  await expect.element(fallback).toHaveAttribute("href", imageUrl);
+  await expect.element(fallback).toHaveAttribute("target", "_blank");
+  expect(image).toHaveBeenCalledTimes(1);
+  expect(new URL(image.mock.calls[0]![0].url).searchParams.get("index")).toBe("1");
   await expect
     .element(dialog.getByRole("link", { name: "Restore selection" }))
     .toHaveAttribute("href", "/jtao?workspace=%2Frepos%2Fcommerce&workItem=fix-checkout");

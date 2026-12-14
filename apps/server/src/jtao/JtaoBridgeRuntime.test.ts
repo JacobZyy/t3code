@@ -298,6 +298,31 @@ describe("JtaoBridgeHttp", () => {
     },
   );
 
+  it("streams the requested bug image unchanged to a read-scoped session", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
+    const upstream = vi.fn<typeof globalThis.fetch>(
+      async () => new Response(png, { headers: { "content-type": "image/png" } }),
+    );
+    const { handler, dispose } = bridgeRouter(upstream);
+    const path = "/bugs/image?bugId=42&index=0";
+    const url = `https://t3.test/api/jtao-bridge${path}`;
+    try {
+      expect((await handler(new Request(url))).status).toBe(401);
+      expect((await handler(new Request(url, { method: "POST" }))).status).toBe(405);
+      expect(upstream).not.toHaveBeenCalled();
+
+      const response = await handler(
+        new Request(url, { headers: { authorization: "Bearer read" } }),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(png);
+      expect(String(upstream.mock.calls[0]![0])).toBe(`${origin}/api${path}`);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("closes an event stream and releases the upstream request on session invalidation", async () => {
     const invalidation = Promise.withResolvers<void>();
     const event = new TextEncoder().encode("event: snapshot\ndata: {}\n\n");

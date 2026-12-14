@@ -57,6 +57,14 @@ export function fetchBugDetail(bugId: string, signal?: AbortSignal): Promise<Bug
   return requestJson("/bugs/detail", { signal: signal ?? null }, { bugId });
 }
 
+export function fetchBugImage(bugId: string, index: number, signal?: AbortSignal): Promise<Blob> {
+  return requestBugEndpoint(
+    "/bugs/image",
+    { signal: signal ?? null },
+    { bugId, index: String(index) },
+  ).then((res) => res.blob());
+}
+
 export function fetchBugResolveFields(
   bugId: string,
   signal?: AbortSignal,

@@ -1,22 +1,25 @@
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ArrowUpRightIcon, ImageIcon, MessageSquarePlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowUpRightIcon, ImageIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatFullTimestamp, parseTimestampDate } from "../../timestampFormat";
+import { OpenMediaLink } from "../media/OpenMediaLink";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  DialogTrigger,
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
-import { fetchBugDetail } from "./bugApi";
+import { fetchBugDetail, fetchBugImage } from "./bugApi";
 import { useBugDialogData } from "./bugStore";
 import type {
   BugCardRecord,
@@ -98,6 +101,117 @@ function DetailField({
   );
 }
 
+function BugDetailImage({
+  bugId,
+  index,
+  url,
+  position,
+}: {
+  readonly bugId: string;
+  readonly index: number;
+  readonly url: string;
+  readonly position: number;
+}) {
+  const gt = useGT();
+  const label = gt`Preview image ${{ number: position + 1 }}`;
+  const [src, setSrc] = useState<string | null>();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The bridge request and its object URL live only while this screenshot is mounted.
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    void fetchBugImage(bugId, index, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSrc(null);
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [bugId, index]);
+
+  if (src === undefined) {
+    return (
+      <div role="status" className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+        <Spinner aria-hidden />
+        {gt`Loading image…`}
+      </div>
+    );
+  }
+  if (src === null) {
+    return (
+      <Button
+        variant="outline"
+        size="xs"
+        render={<a href={url} target="_blank" rel="noreferrer" />}
+      >
+        <ImageIcon aria-hidden />
+        {label}
+        <ArrowUpRightIcon aria-hidden />
+      </Button>
+    );
+  }
+  return (
+    <Dialog>
+      <DialogTrigger className="block w-full">
+        <img
+          src={src}
+          alt={label}
+          className="max-h-60 w-full cursor-zoom-in rounded-md border border-border bg-muted/30 object-contain"
+          onError={() => setSrc(null)}
+        />
+      </DialogTrigger>
+      <DialogPopup
+        variant="media"
+        bottomStickOnMobile={false}
+        showCloseButton={false}
+        className="row-start-1"
+      >
+        <DialogTitle className="sr-only">{gt`Expanded image preview`}</DialogTitle>
+        <div className="flex min-h-0 flex-col items-center gap-2">
+          <img src={src} alt={label} className="max-h-[85vh] max-w-[90vw] object-contain" />
+          <div className="flex items-center gap-2">
+            <OpenMediaLink originalUrl={url} />
+            <DialogClose
+              render={<Button variant="media-close" size="icon-sm" />}
+              aria-label={gt`Close image preview`}
+            >
+              <XIcon aria-hidden />
+            </DialogClose>
+          </div>
+        </div>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function BugDetailImages({
+  bugId,
+  images,
+}: {
+  readonly bugId: string;
+  readonly images: ReadonlyMap<string, number>;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {Array.from(images, ([url, index], position) => (
+        <BugDetailImage
+          key={`${bugId}:${index}:${url}`}
+          bugId={bugId}
+          index={index}
+          url={url}
+          position={position}
+        />
+      ))}
+    </div>
+  );
+}
+
 function BugComments({ comments }: { readonly comments: readonly BugCommentItem[] }) {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const ordered = comments
@@ -171,7 +285,10 @@ export function BugDetailDialog({
   const assignees = detail?.operators?.map(userName).filter(Boolean).join(", ");
   const operators = detail?.currentOperators?.map(userName).filter(Boolean).join(", ");
   const description = detail?.cleanDescription ?? card.description;
-  const images = Array.from(new Set(detail?.imageUrls?.filter(isBugLink)));
+  const images = new Map<string, number>();
+  for (const [index, url] of (detail?.imageUrls ?? []).entries()) {
+    if (isBugLink(url) && !images.has(url)) images.set(url, index);
+  }
   const hasTriage =
     card.triageSummary ||
     card.boundaryReason ||
@@ -279,28 +396,13 @@ export function BugDetailDialog({
                 </DetailField>
               </dl>
             </section>
-            {(description || images.length > 0) && (
+            {(description || images.size > 0) && (
               <section className="space-y-2">
                 <h3 className="font-medium">
                   <T>Description</T>
                 </h3>
                 {description && <p className="whitespace-pre-wrap">{description}</p>}
-                {images.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {images.map((url, index) => (
-                      <Button
-                        key={url}
-                        variant="outline"
-                        size="xs"
-                        render={<a href={url} target="_blank" rel="noreferrer" />}
-                      >
-                        <ImageIcon aria-hidden />
-                        {gt`Preview image ${{ number: index + 1 }}`}
-                        <ArrowUpRightIcon aria-hidden />
-                      </Button>
-                    ))}
-                  </div>
-                )}
+                {images.size > 0 && <BugDetailImages bugId={card.id} images={images} />}
               </section>
             )}
             {hasTriage && (

@@ -22,6 +22,7 @@ const ALLOWED_GET_PATHS = new Set([
   "/health",
   "/bugs/overview",
   "/bugs/detail",
+  "/bugs/image",
   "/bugs/resolve-fields",
   "/bugs/events",
   "/bugs/config",
