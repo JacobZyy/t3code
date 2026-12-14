@@ -56,6 +56,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
+import { AppSidebarLayout } from "./AppSidebarLayout";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -92,8 +93,13 @@ vi.mock("../commandPaletteBus", () => ({
   isCommandPaletteOpen: () => false,
 }));
 vi.mock("./sidebar/SidebarChrome", () => ({
+  SidebarBrandWidthProbe: () => null,
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
+}));
+vi.mock("./jtao/bugStore", () => ({ useBugOverview: () => ({ snapshot: null }) }));
+vi.mock("./jtao/jtaoStore", () => ({
+  useJtaoOverview: () => ({ snapshot: null, connection: "idle" }),
 }));
 
 function project(id: string): Project {
@@ -724,6 +730,60 @@ function overflowingParts(card: HTMLElement) {
 }
 
 describe("sidebar thread card layout", () => {
+  it("keeps actions and long titles in bounds when resizing beside the navigation rail", async () => {
+    await using _viewport = await useDesktopViewport();
+    const web = project("web");
+    const threads = Array.from({ length: 16 }, (_, index) => ({
+      ...threadShell(web.id, index),
+      title: `Thread ${index} with a title long enough to overflow even the expanded sidebar`,
+    }));
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    await using screen = await render(
+      <AppSidebarLayout>
+        <style>{appCss}</style>
+      </AppSidebarLayout>,
+    );
+
+    const longTitle = screen.getByText(threads[0]!.title, { exact: true }).first();
+    await expect.element(longTitle).toBeVisible();
+    const sidebar = screen.container.querySelector<HTMLElement>("[data-app-sidebar]")!;
+    const rail = screen.getByRole("group", { name: "Switch main views" }).element();
+    const folderDrop = rail.nextElementSibling!;
+    const projects = screen.getByRole("combobox", { name: "Projects" }).element();
+    const newThread = screen.getByRole("button", { name: "New thread", exact: true }).element();
+    const viewport = sidebar.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    const title = longTitle.element();
+    const row = title.closest("[data-sidebar-row]")!;
+
+    // SidebarRail writes the width directly to the container while dragging.
+    sidebar.style.transitionDuration = "0ms";
+    const checkWidth = (width: number) => {
+      sidebar.style.width = `${width}px`;
+      const { right } = sidebar.getBoundingClientRect();
+      const railWidth = rail.getBoundingClientRect().width;
+      expect(railWidth).toBe(48);
+      expect(folderDrop.clientWidth).toBe(sidebar.clientWidth - railWidth);
+      for (const element of [folderDrop, projects, newThread, row, title]) {
+        const rect = element.getBoundingClientRect();
+        expect(rect.width).toBeGreaterThan(0);
+        expect(rect.right).toBeLessThanOrEqual(right);
+      }
+      expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+      expect(getComputedStyle(title).textOverflow).toBe("ellipsis");
+      expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+      expect(getComputedStyle(viewport).overflowY).toMatch(/^(auto|scroll)$/);
+      viewport.scrollTop = viewport.scrollHeight;
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      viewport.scrollTop = 0;
+      return title.clientWidth;
+    };
+
+    const defaultTitleWidth = checkWidth(304);
+    expect(checkWidth(256)).toBeLessThan(defaultTitleWidth);
+    expect(checkWidth(384)).toBeGreaterThan(defaultTitleWidth);
+  });
+
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
