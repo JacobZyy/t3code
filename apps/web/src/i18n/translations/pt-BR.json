@@ -23618,10 +23618,8 @@
   "c8f8977c55a81ce4": ["Nenhuma linha do log contém “", ["query"], "”."],
   "a9e9bb0e808553dc": "Arquivos em conflito",
   "bca16b74a43a1b5a": "Alterações no worktree principal",
-  "d9acd7d47ea791a9": "Commit criado, aguardando push",
   "4ed7f40b5929e606": [["branch"], " (", ["count"], " à frente) · Nenhum commit ainda"],
   "570df42ffc618be4": [["branch"], " · Nenhum commit ainda"],
-  "1f6b6c5e9ca7fdc7": "Nenhum commit ainda",
   "7199dfc6969abee3": "Falhas e novas tentativas",
   "8cdc5f8542d83279": "Motivo do bloqueio",
   "90ccec40604a0e75": "Aprovado",
@@ -23632,8 +23630,6 @@
   "86df658d6832328e": "Hash do commit",
   "c5ff6aeb71b1b02e": "Arquivar item",
   "4081838b6e16e6ec": "Visão geral do item",
-  "2a271be530feb75a": ["Tempo decorrido: ", ["time"]],
-  "f9cd847d3bde765b": "Nenhum tempo registrado",
   "c78f59dccf434de1": "Recolher objetivo",
   "28a6360494a732be": "Erro de mesclagem",
   "3c9c86c97145a4c2": "Ocultar erro original",
@@ -23648,7 +23644,6 @@
   "ec911762fddbd79c": "Ainda não há saída. A tarefa não começou ou o log está vazio.",
   "ee97d9388a5da031": "Mensagem do commit",
   "c8455e8b62a27dae": "Status da branch principal",
-  "9d884ee1f619ed6b": [["branch"], " (commits à frente do remoto: ", ["count"], ")"],
   "224ccbe0f36f2e46": "Repositório Git sem commits deste item",
   "b54a0e5213c069a3": "Caminho do worktree isolado",
   "8ed8456b1ba1b2e9": "Concluído ✓",
@@ -23680,13 +23675,6 @@
   "3a9acec61c948203": "Copiar resumo da execução",
   "5648de6a58fb569a": "Copiar hash completo do commit",
   "0b2bd2d207318488": "Atualizar status",
-  "6aa0d4773e493010": [
-    "Total ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Total de novas tentativas: ",
     {
@@ -23704,8 +23692,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Ver detalhes da etapa",
-  "8cfd1cdbc773df82": "Em execução",
-  "92273ff813a8cbf9": "Ver log em tempo real",
   "d2795f0500e3b17a": "Dependências",
   "b6a7dceb017ad14e": "Fazer push da branch principal",
   "24b3b4a83aad6bbc": "Etapas e aceitação",
@@ -23718,15 +23704,7 @@
   "622a159ad0eabdcb": "Em execução",
   "a0ed30f78ead78f5": "Aguardando agendamento",
   "25911e4a4804b73e": "Bloqueado",
-  "a3d18d6c2d280429": [
-    "Etapa atual: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Acompanhar log",
-  "049917398c5c5f0b": "Entrega no Git e worktree",
   "1a546297af96b6c9": "Dependências dos itens de trabalho",
   "0bd2a207be8e648b": "Sem dependências",
   "68b3989105fd4f6a": "Itens dependentes",
@@ -23820,5 +23798,6 @@
   "3fb832aa8cfefc0b": "Projetos ativos",
   "9e0e71048f2e77ca": "Arquivados",
   "31a015355ca74dc7": "Thread indisponível",
-  "37e78c8f5fa86b87": "Sessão local"
+  "37e78c8f5fa86b87": "Sessão local",
+  "c8d76fdda437ff71": ["Iteração ", ["current"], "/", ["total"]]
 }

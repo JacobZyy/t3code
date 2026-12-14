@@ -26,15 +26,16 @@ export function JtaoWorkItemBugLinks({
         <T>Linked Feishu bugs</T>
       </span>
       {bugs.map((card) => (
-        <Button
-          key={card.id}
-          size="xs-multiline"
-          variant="outline"
-          render={<Link to="/jtao" search={{ mode: "bugs", bug: card.id }} />}
-        >
-          <BugIcon aria-hidden />
-          {card.title}
-        </Button>
+        <span key={card.id} className="grid min-w-0 max-w-full">
+          <Button
+            size="xs-multiline"
+            variant="outline"
+            render={<Link to="/jtao" search={{ mode: "bugs", bug: card.id }} />}
+          >
+            <BugIcon aria-hidden />
+            {card.title}
+          </Button>
+        </span>
       ))}
     </div>
   );

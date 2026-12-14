@@ -25245,10 +25245,8 @@
   "c8f8977c55a81ce4": ["Żaden wiersz dziennika nie zawiera tekstu „", ["query"], "”."],
   "a9e9bb0e808553dc": "Pliki z konfliktami",
   "bca16b74a43a1b5a": "Zmiany w głównym worktree",
-  "d9acd7d47ea791a9": "Utworzono commit, oczekiwanie na wypchnięcie",
   "4ed7f40b5929e606": [["branch"], " (wyprzedza o ", ["count"], ") · Brak commitów"],
   "570df42ffc618be4": [["branch"], " · Brak commitów"],
-  "1f6b6c5e9ca7fdc7": "Brak commitów",
   "7199dfc6969abee3": "Błędy i ponowienia",
   "8cdc5f8542d83279": "Przyczyna blokady",
   "90ccec40604a0e75": "Zaliczono",
@@ -25259,8 +25257,6 @@
   "86df658d6832328e": "Hash commita",
   "c5ff6aeb71b1b02e": "Archiwizuj zadanie",
   "4081838b6e16e6ec": "Przegląd zadania",
-  "2a271be530feb75a": ["Upłynęło: ", ["time"]],
-  "f9cd847d3bde765b": "Nie zarejestrowano czasu",
   "c78f59dccf434de1": "Zwiń cel",
   "28a6360494a732be": "Błąd scalania",
   "3c9c86c97145a4c2": "Ukryj oryginalny błąd",
@@ -25275,7 +25271,6 @@
   "ec911762fddbd79c": "Brak danych wyjściowych. Zadanie jeszcze się nie rozpoczęło lub dziennik jest pusty.",
   "ee97d9388a5da031": "Opis commita",
   "c8455e8b62a27dae": "Stan głównej gałęzi",
-  "9d884ee1f619ed6b": [["branch"], " (przewaga nad zdalną gałęzią w commitach: ", ["count"], ")"],
   "224ccbe0f36f2e46": "Repozytorium Git bez commitów dla tego zadania",
   "b54a0e5213c069a3": "Ścieżka izolowanego worktree",
   "8ed8456b1ba1b2e9": "Ukończono ✓",
@@ -25307,13 +25302,6 @@
   "3a9acec61c948203": "Kopiuj podsumowanie uruchomienia",
   "5648de6a58fb569a": "Kopiuj pełny hash commita",
   "0b2bd2d207318488": "Odśwież stan",
-  "6aa0d4773e493010": [
-    "Łącznie ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Łącznie ponowień: ",
     {
@@ -25331,8 +25319,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Pokaż szczegóły kroku",
-  "8cfd1cdbc773df82": "W trakcie wykonywania",
-  "92273ff813a8cbf9": "Pokaż dziennik na żywo",
   "d2795f0500e3b17a": "Zależności",
   "b6a7dceb017ad14e": "Wypchnij główną gałąź",
   "24b3b4a83aad6bbc": "Kroki i akceptacja",
@@ -25345,15 +25331,7 @@
   "622a159ad0eabdcb": "W toku",
   "a0ed30f78ead78f5": "Oczekuje na zaplanowanie",
   "25911e4a4804b73e": "Zablokowany",
-  "a3d18d6c2d280429": [
-    "Bieżący krok: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Śledź dziennik",
-  "049917398c5c5f0b": "Dostarczanie zmian w Git i worktree",
   "1a546297af96b6c9": "Zależności zadań",
   "0bd2a207be8e648b": "Brak zależności",
   "68b3989105fd4f6a": "Zadania zależne",
@@ -25451,5 +25429,6 @@
   "3fb832aa8cfefc0b": "Aktywne projekty",
   "9e0e71048f2e77ca": "Zarchiwizowane",
   "31a015355ca74dc7": "Wątek niedostępny",
-  "37e78c8f5fa86b87": "Sesja lokalna"
+  "37e78c8f5fa86b87": "Sesja lokalna",
+  "c8d76fdda437ff71": ["Iteracja ", ["current"], "/", ["total"]]
 }

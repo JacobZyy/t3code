@@ -23610,10 +23610,8 @@
   "c8f8977c55a81ce4": ["Ninguna línea del registro contiene «", ["query"], "»."],
   "a9e9bb0e808553dc": "Archivos en conflicto",
   "bca16b74a43a1b5a": "Cambios en el worktree principal",
-  "d9acd7d47ea791a9": "Commit creado, pendiente de envío",
   "4ed7f40b5929e606": [["branch"], " (adelanto: ", ["count"], ") · Aún no hay commits"],
   "570df42ffc618be4": [["branch"], " · Aún no hay commits"],
-  "1f6b6c5e9ca7fdc7": "Aún no hay commits",
   "7199dfc6969abee3": "Fallos y reintentos",
   "8cdc5f8542d83279": "Motivo del bloqueo",
   "90ccec40604a0e75": "Superado",
@@ -23624,8 +23622,6 @@
   "86df658d6832328e": "Hash del commit",
   "c5ff6aeb71b1b02e": "Archivar tarea",
   "4081838b6e16e6ec": "Resumen de la tarea",
-  "2a271be530feb75a": ["Tiempo transcurrido: ", ["time"]],
-  "f9cd847d3bde765b": "Sin tiempo registrado",
   "c78f59dccf434de1": "Contraer objetivo",
   "28a6360494a732be": "Error de fusión",
   "3c9c86c97145a4c2": "Ocultar error original",
@@ -23640,7 +23636,6 @@
   "ec911762fddbd79c": "Aún no hay resultados. La tarea no ha empezado o el registro está vacío.",
   "ee97d9388a5da031": "Mensaje del commit",
   "c8455e8b62a27dae": "Estado de la rama principal",
-  "9d884ee1f619ed6b": [["branch"], " (commits por delante del remoto: ", ["count"], ")"],
   "224ccbe0f36f2e46": "Repositorio Git sin commits de la tarea",
   "b54a0e5213c069a3": "Ruta del worktree aislado",
   "8ed8456b1ba1b2e9": "Completada ✓",
@@ -23672,13 +23667,6 @@
   "3a9acec61c948203": "Copiar resumen de ejecución",
   "5648de6a58fb569a": "Copiar hash completo del commit",
   "0b2bd2d207318488": "Actualizar estado",
-  "6aa0d4773e493010": [
-    "Total ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Reintentos totales: ",
     {
@@ -23696,8 +23684,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Ver detalles del paso",
-  "8cfd1cdbc773df82": "En ejecución",
-  "92273ff813a8cbf9": "Ver registro en vivo",
   "d2795f0500e3b17a": "Dependencias",
   "b6a7dceb017ad14e": "Enviar rama principal",
   "24b3b4a83aad6bbc": "Pasos y aceptación",
@@ -23710,15 +23696,7 @@
   "622a159ad0eabdcb": "En ejecución",
   "a0ed30f78ead78f5": "Pendiente de programación",
   "25911e4a4804b73e": "Bloqueado",
-  "a3d18d6c2d280429": [
-    "Paso actual: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Seguir registro",
-  "049917398c5c5f0b": "Entrega de Git y worktree",
   "1a546297af96b6c9": "Dependencias de tareas",
   "0bd2a207be8e648b": "Sin dependencias",
   "68b3989105fd4f6a": "Tareas dependientes",
@@ -23812,5 +23790,6 @@
   "3fb832aa8cfefc0b": "Proyectos activos",
   "9e0e71048f2e77ca": "Archivados",
   "31a015355ca74dc7": "Hilo no disponible",
-  "37e78c8f5fa86b87": "Sesión local"
+  "37e78c8f5fa86b87": "Sesión local",
+  "c8d76fdda437ff71": ["Iteración ", ["current"], "/", ["total"]]
 }

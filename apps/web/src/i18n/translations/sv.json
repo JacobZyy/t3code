@@ -23451,10 +23451,8 @@
   "c8f8977c55a81ce4": ["Inga loggrader innehåller ”", ["query"], "”."],
   "a9e9bb0e808553dc": "Filer med konflikter",
   "bca16b74a43a1b5a": "Ändringar i primär worktree",
-  "d9acd7d47ea791a9": "Incheckat och väntar på push",
   "4ed7f40b5929e606": [["branch"], " (", ["count"], " före) · Inga incheckningar än"],
   "570df42ffc618be4": [["branch"], " · Inga incheckningar än"],
-  "1f6b6c5e9ca7fdc7": "Inga incheckningar än",
   "7199dfc6969abee3": "Fel och nya försök",
   "8cdc5f8542d83279": "Orsak till blockering",
   "90ccec40604a0e75": "Godkänt",
@@ -23465,8 +23463,6 @@
   "86df658d6832328e": "Commit-hash",
   "c5ff6aeb71b1b02e": "Arkivera arbetsobjekt",
   "4081838b6e16e6ec": "Översikt över arbetsobjekt",
-  "2a271be530feb75a": ["Förfluten tid: ", ["time"]],
-  "f9cd847d3bde765b": "Ingen tid registrerad",
   "c78f59dccf434de1": "Fäll ihop mål",
   "28a6360494a732be": "Sammanslagningsfel",
   "3c9c86c97145a4c2": "Dölj ursprungligt fel",
@@ -23481,7 +23477,6 @@
   "ec911762fddbd79c": "Inga utdata än. Uppgiften har inte startat eller så är loggen tom.",
   "ee97d9388a5da031": "Commit-meddelande",
   "c8455e8b62a27dae": "Huvudgrenens status",
-  "9d884ee1f619ed6b": [["branch"], " (antal incheckningar före fjärrgrenen: ", ["count"], ")"],
   "224ccbe0f36f2e46": "Git-arkiv utan incheckningar för arbetsobjektet",
   "b54a0e5213c069a3": "Sökväg till isolerad worktree",
   "8ed8456b1ba1b2e9": "Slutfört ✓",
@@ -23513,13 +23508,6 @@
   "3a9acec61c948203": "Kopiera körningssammanfattning",
   "5648de6a58fb569a": "Kopiera hela commit-hashen",
   "0b2bd2d207318488": "Uppdatera status",
-  "6aa0d4773e493010": [
-    "Totalt ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Totalt antal nya försök: ",
     {
@@ -23537,8 +23525,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Visa stegdetaljer",
-  "8cfd1cdbc773df82": "Körs nu",
-  "92273ff813a8cbf9": "Visa logg i realtid",
   "d2795f0500e3b17a": "Beroenden",
   "b6a7dceb017ad14e": "Pusha huvudgrenen",
   "24b3b4a83aad6bbc": "Steg och godkännande",
@@ -23551,15 +23537,7 @@
   "622a159ad0eabdcb": "Körs",
   "a0ed30f78ead78f5": "Väntar på schemaläggning",
   "25911e4a4804b73e": "Blockerat",
-  "a3d18d6c2d280429": [
-    "Aktuellt steg: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Följ loggen",
-  "049917398c5c5f0b": "Git-leverans och worktree",
   "1a546297af96b6c9": "Beroenden mellan arbetsobjekt",
   "0bd2a207be8e648b": "Inga beroenden",
   "68b3989105fd4f6a": "Beroende arbetsobjekt",
@@ -23653,5 +23631,6 @@
   "3fb832aa8cfefc0b": "Aktiva projekt",
   "9e0e71048f2e77ca": "Arkiverade",
   "31a015355ca74dc7": "Tråden är inte tillgänglig",
-  "37e78c8f5fa86b87": "Lokal session"
+  "37e78c8f5fa86b87": "Lokal session",
+  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]]
 }

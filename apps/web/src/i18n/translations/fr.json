@@ -23721,10 +23721,8 @@
   "c8f8977c55a81ce4": ["Aucune ligne du journal ne contient « ", ["query"], " »."],
   "a9e9bb0e808553dc": "Fichiers en conflit",
   "bca16b74a43a1b5a": "Modifications du worktree principal",
-  "d9acd7d47ea791a9": "Commit créé, en attente d’envoi",
   "4ed7f40b5929e606": [["branch"], " (avance : ", ["count"], ") · Aucun commit pour le moment"],
   "570df42ffc618be4": [["branch"], " · Aucun commit pour le moment"],
-  "1f6b6c5e9ca7fdc7": "Aucun commit pour le moment",
   "7199dfc6969abee3": "Échecs et nouvelles tentatives",
   "8cdc5f8542d83279": "Motif du blocage",
   "90ccec40604a0e75": "Réussi",
@@ -23735,8 +23733,6 @@
   "86df658d6832328e": "Empreinte du commit",
   "c5ff6aeb71b1b02e": "Archiver la tâche",
   "4081838b6e16e6ec": "Vue d’ensemble de la tâche",
-  "2a271be530feb75a": ["Temps écoulé : ", ["time"]],
-  "f9cd847d3bde765b": "Aucune durée enregistrée",
   "c78f59dccf434de1": "Réduire l’objectif",
   "28a6360494a732be": "Erreur de fusion",
   "3c9c86c97145a4c2": "Masquer l’erreur brute",
@@ -23751,7 +23747,6 @@
   "ec911762fddbd79c": "Aucune sortie pour le moment. La tâche n’a pas démarré ou le journal est vide.",
   "ee97d9388a5da031": "Message du commit",
   "c8455e8b62a27dae": "État de la branche principale",
-  "9d884ee1f619ed6b": [["branch"], " (commits d’avance sur le dépôt distant : ", ["count"], ")"],
   "224ccbe0f36f2e46": "Dépôt Git sans commit pour cette tâche",
   "b54a0e5213c069a3": "Chemin du worktree isolé",
   "8ed8456b1ba1b2e9": "Terminée ✓",
@@ -23783,13 +23778,6 @@
   "3a9acec61c948203": "Copier le résumé de l’exécution",
   "5648de6a58fb569a": "Copier l’empreinte complète du commit",
   "0b2bd2d207318488": "Actualiser l’état",
-  "6aa0d4773e493010": [
-    "Total ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Total des nouvelles tentatives : ",
     {
@@ -23807,8 +23795,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Voir les détails de l’étape",
-  "8cfd1cdbc773df82": "En cours d’exécution",
-  "92273ff813a8cbf9": "Voir le journal en direct",
   "d2795f0500e3b17a": "Dépendances",
   "b6a7dceb017ad14e": "Envoyer la branche principale",
   "24b3b4a83aad6bbc": "Étapes et validation",
@@ -23821,15 +23807,7 @@
   "622a159ad0eabdcb": "En cours",
   "a0ed30f78ead78f5": "En attente de planification",
   "25911e4a4804b73e": "Bloquée",
-  "a3d18d6c2d280429": [
-    "Étape actuelle : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Suivre le journal",
-  "049917398c5c5f0b": "Livraison Git et worktree",
   "1a546297af96b6c9": "Dépendances des tâches",
   "0bd2a207be8e648b": "Aucune dépendance",
   "68b3989105fd4f6a": "Tâches dépendantes",
@@ -23923,5 +23901,6 @@
   "3fb832aa8cfefc0b": "Projets actifs",
   "9e0e71048f2e77ca": "Archivés",
   "31a015355ca74dc7": "Fil indisponible",
-  "37e78c8f5fa86b87": "Session locale"
+  "37e78c8f5fa86b87": "Session locale",
+  "c8d76fdda437ff71": ["Itération ", ["current"], "/", ["total"]]
 }

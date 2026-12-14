@@ -23684,10 +23684,8 @@
   "c8f8977c55a81ce4": ["Keine Logzeile enthält „", ["query"], "“."],
   "a9e9bb0e808553dc": "Dateien mit Konflikten",
   "bca16b74a43a1b5a": "Änderungen im Haupt-Worktree",
-  "d9acd7d47ea791a9": "Committet und wartet auf Push",
   "4ed7f40b5929e606": [["branch"], " (", ["count"], " voraus) · Noch keine Commits"],
   "570df42ffc618be4": [["branch"], " · Noch keine Commits"],
-  "1f6b6c5e9ca7fdc7": "Noch keine Commits",
   "7199dfc6969abee3": "Fehler und Wiederholungen",
   "8cdc5f8542d83279": "Grund der Blockierung",
   "90ccec40604a0e75": "Bestanden",
@@ -23698,8 +23696,6 @@
   "86df658d6832328e": "Commit-Hash",
   "c5ff6aeb71b1b02e": "Aufgabe archivieren",
   "4081838b6e16e6ec": "Aufgabenübersicht",
-  "2a271be530feb75a": ["Verstrichen: ", ["time"]],
-  "f9cd847d3bde765b": "Keine Zeit erfasst",
   "c78f59dccf434de1": "Ziel einklappen",
   "28a6360494a732be": "Merge-Fehler",
   "3c9c86c97145a4c2": "Originalfehler ausblenden",
@@ -23714,7 +23710,6 @@
   "ec911762fddbd79c": "Noch keine Ausgabe. Die Aufgabe wurde noch nicht gestartet oder das Log ist leer.",
   "ee97d9388a5da031": "Commit-Nachricht",
   "c8455e8b62a27dae": "Status des Hauptbranchs",
-  "9d884ee1f619ed6b": [["branch"], " (Commits vor Remote: ", ["count"], ")"],
   "224ccbe0f36f2e46": "Git-Repository ohne Commits für diese Aufgabe",
   "b54a0e5213c069a3": "Pfad zum isolierten Worktree",
   "8ed8456b1ba1b2e9": "Abgeschlossen ✓",
@@ -23746,13 +23741,6 @@
   "3a9acec61c948203": "Zusammenfassung des Laufs kopieren",
   "5648de6a58fb569a": "Vollständigen Commit-Hash kopieren",
   "0b2bd2d207318488": "Status aktualisieren",
-  "6aa0d4773e493010": [
-    "Gesamt ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "aa7f26a172e5e3e5": [
     "Wiederholungen insgesamt: ",
     {
@@ -23770,8 +23758,6 @@
     }
   ],
   "ed3a16e9a6630c42": "Schrittdetails anzeigen",
-  "8cfd1cdbc773df82": "Wird ausgeführt",
-  "92273ff813a8cbf9": "Live-Log anzeigen",
   "d2795f0500e3b17a": "Abhängigkeiten",
   "b6a7dceb017ad14e": "Hauptbranch pushen",
   "24b3b4a83aad6bbc": "Schritte und Abnahme",
@@ -23784,15 +23770,7 @@
   "622a159ad0eabdcb": "Läuft",
   "a0ed30f78ead78f5": "Wartet auf Einplanung",
   "25911e4a4804b73e": "Blockiert",
-  "a3d18d6c2d280429": [
-    "Aktueller Schritt: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "52cc3bb19ba1e550": "Log folgen",
-  "049917398c5c5f0b": "Git-Auslieferung und Worktree",
   "1a546297af96b6c9": "Aufgabenabhängigkeiten",
   "0bd2a207be8e648b": "Keine Abhängigkeiten",
   "68b3989105fd4f6a": "Abhängige Aufgaben",
@@ -23886,5 +23864,6 @@
   "3fb832aa8cfefc0b": "Aktive Projekte",
   "9e0e71048f2e77ca": "Archiviert",
   "31a015355ca74dc7": "Thread nicht verfügbar",
-  "37e78c8f5fa86b87": "Lokale Sitzung"
+  "37e78c8f5fa86b87": "Lokale Sitzung",
+  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]]
 }
