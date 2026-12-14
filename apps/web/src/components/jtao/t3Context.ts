@@ -1,10 +1,12 @@
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
 import type { BugCard, BugProjectConfig } from "./bugTypes";
 import { effectiveStateLabel, findFocusNode, nodeStatusText } from "./format";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
 
-export interface RepoScopeProjectLike {
+interface RepoScopeProjectLike {
   readonly id: string;
   readonly environmentId: string;
   readonly title: string;
@@ -26,14 +28,37 @@ export function normalizeRepoPath(raw: string): string {
 }
 
 export function resolveBugProjectMapping(card: BugCard, projects: readonly BugProjectConfig[]) {
+  if (card.projectId) {
+    const project = projects.find((candidate) => candidate.id === card.projectId);
+    if (project) return project;
+  }
+  if (card.meegleStoryId) {
+    const story = projects.filter(
+      (project) =>
+        project.meegleProjectKey === card.meegleProjectKey &&
+        project.meegleStoryId === card.meegleStoryId,
+    );
+    return story.length === 1 ? story[0] : undefined;
+  }
+  if (card.projectId) return undefined;
+
   const candidates = projects.filter(
     (project) =>
       project.enabled &&
       (!card.meegleProjectKey || project.meegleProjectKey === card.meegleProjectKey),
   );
+  if (card.sourceChatId) {
+    const stories = candidates.filter(
+      (project) => project.meegleStoryId && project.feishuChatIds.includes(card.sourceChatId),
+    );
+    if (stories.length > 0) return stories.length === 1 ? stories[0] : undefined;
+  }
+
+  // A repository or Feishu space can identify a legacy repo mapping, never a particular story.
+  const repos = candidates.filter((project) => !project.meegleStoryId);
   const root = normalizeRepoPath(card.workspaceRoot);
   if (root) {
-    const matches = candidates.filter(
+    const matches = repos.filter(
       (project) =>
         normalizeRepoPath(project.workspaceRoot) === root ||
         project.boundRepos?.some((repo) => normalizeRepoPath(repo.workspaceRoot ?? "") === root),
@@ -41,8 +66,8 @@ export function resolveBugProjectMapping(card: BugCard, projects: readonly BugPr
     if (matches.length === 1) return matches[0];
   }
   const matches = card.meegleProjectKey
-    ? candidates
-    : candidates.filter((project) => project.feishuChatIds.includes(card.sourceChatId));
+    ? repos
+    : repos.filter((project) => project.feishuChatIds.includes(card.sourceChatId));
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -83,7 +108,7 @@ export function pathsOverlap(a: string, b: string): boolean {
 function collectProjectRepoPaths(
   project: Pick<RepoScopeProjectLike, "workspaceRoot" | "trackedFolders">,
   worktreePath?: string | null,
-): string[] {
+): Set<string> {
   const seen = new Set<string>();
   const add = (raw: string | null | undefined) => {
     if (!raw) return;
@@ -95,7 +120,7 @@ function collectProjectRepoPaths(
   for (const folder of project.trackedFolders ?? []) {
     add(folder.path);
   }
-  return Array.from(seen);
+  return seen;
 }
 
 export function matchJtaoWorkspacesForProject(
@@ -104,33 +129,80 @@ export function matchJtaoWorkspacesForProject(
   workspaces: readonly WorkspaceSummary[],
 ): WorkspaceSummary[] {
   const repoPaths = collectProjectRepoPaths(project, worktreePath);
-  if (repoPaths.length === 0) return [];
-  return workspaces.filter((ws) => repoPaths.some((candidate) => pathsOverlap(ws.path, candidate)));
+  if (repoPaths.size === 0) return [];
+
+  // Fall back to nested paths only for unregistered roots. A story's parent folder
+  // must not pull in siblings of its tracked repositories or separate worktrees.
+  const fallback = new Set(repoPaths);
+  for (const ws of workspaces) fallback.delete(normalizeRepoPath(ws.path));
+  const root = normalizeRepoPath(project.workspaceRoot);
+  if (
+    project.trackedFolders?.some((folder) => normalizeRepoPath(folder.path).startsWith(`${root}/`))
+  ) {
+    fallback.delete(root);
+  }
+  const nested = Array.from(fallback);
+  return workspaces.filter(
+    (ws) =>
+      repoPaths.has(normalizeRepoPath(ws.path)) ||
+      nested.some((path) => pathsOverlap(ws.path, path)),
+  );
+}
+
+export function jtaoProjectScopes(
+  projects: readonly EnvironmentProject[],
+  sessionKey: string | null,
+  worktreePath: string | null,
+  workspaces: readonly WorkspaceSummary[],
+  selectedProject?: string,
+) {
+  const scopes = [];
+  for (const project of projects) {
+    if (project.archivedAt) continue;
+    const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    const isSession = projectKey === sessionKey;
+    const key = `t3:${projectKey}`;
+    if (!isSession && !project.trackedFolders?.length && key !== selectedProject) continue;
+    const matched = matchJtaoWorkspacesForProject(
+      project,
+      isSession ? worktreePath : null,
+      workspaces,
+    );
+    const scope = {
+      key,
+      label: project.title,
+      workspacePaths: matched.map((ws) => ws.path),
+      isSession,
+    };
+    if (isSession) scopes.unshift(scope);
+    else scopes.push(scope);
+  }
+  return scopes;
 }
 
 export function resolveActiveRepoScope(args: {
   readonly manualProject: string | undefined;
   readonly scope: "all" | undefined;
   readonly workspaces: readonly WorkspaceSummary[];
-  readonly sessionProjectTitle: string | null;
-  readonly sessionWorkspacePaths: readonly string[];
+  readonly projects: ReturnType<typeof jtaoProjectScopes>;
 }): ResolvedRepoScope {
   if (args.manualProject) {
-    const matched = args.workspaces.find((ws) => ws.path === args.manualProject);
-    if (matched) {
-      return {
-        mode: "manual",
-        workspacePaths: [matched.path],
-        label: matched.label,
-      };
-    }
+    const project = args.projects.find((candidate) => candidate.key === args.manualProject);
+    const workspace = args.workspaces.find((ws) => ws.path === args.manualProject);
+    // A bookmarked scope can load before its project. Never show unrelated items in the meantime.
+    return {
+      mode: "manual",
+      workspacePaths: project?.workspacePaths ?? (workspace ? [workspace.path] : []),
+      label: project?.label ?? workspace?.label ?? null,
+    };
   }
 
-  if (args.scope !== "all" && args.sessionWorkspacePaths.length > 0) {
+  const session = args.projects.find((project) => project.isSession);
+  if (args.scope !== "all" && session?.workspacePaths.length) {
     return {
       mode: "session",
-      workspacePaths: args.sessionWorkspacePaths,
-      label: args.sessionProjectTitle,
+      workspacePaths: session.workspacePaths,
+      label: session.label,
     };
   }
 
@@ -141,14 +213,14 @@ export function resolveActiveRepoScope(args: {
   };
 }
 
-export function itemMatchesRepoScope(
+export function workspacePathForItem(
   item: Pick<WorkItemProgress, "projectPath" | "workspacePath">,
-  workspacePaths: readonly string[] | null,
-): boolean {
-  if (workspacePaths === null) return true;
-  if (workspacePaths.length === 0) return false;
-  const projectKey = item.projectPath || item.workspacePath;
-  return workspacePaths.includes(projectKey) || workspacePaths.includes(item.workspacePath);
+  registeredPaths: ReadonlySet<string>,
+): string {
+  // A separately registered worktree owns its items even when the parent repo is registered too.
+  return registeredPaths.has(item.workspacePath)
+    ? item.workspacePath
+    : item.projectPath || item.workspacePath;
 }
 
 export function findMatchingT3Project<T extends RepoScopeProjectLike>(

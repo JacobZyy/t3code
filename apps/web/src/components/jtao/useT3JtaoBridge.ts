@@ -4,7 +4,6 @@ import {
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -29,24 +28,17 @@ import { linkBugThread } from "./bugApi";
 import { refreshBugOverview } from "./bugStore";
 import type { BugCard, BugProjectConfig } from "./bugTypes";
 import { useJtaoOverview } from "./jtaoStore";
+import type { JtaoRouteSearch } from "./routeState";
 import {
   buildWorkItemSessionPrompt,
   findMatchingT3Project,
-  matchJtaoWorkspacesForProject,
+  jtaoProjectScopes,
   normalizeRepoPath,
+  resolveActiveRepoScope,
   resolveBugProjectMapping,
   resolveBugStoryProjectPlan,
 } from "./t3Context";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
-
-export interface ActiveSessionRepoContext {
-  readonly project: EnvironmentProject | null;
-  readonly projectKey: string | null;
-  readonly worktreePath: string | null;
-  readonly matchedWorkspaces: readonly WorkspaceSummary[];
-  readonly matchedWorkspacePaths: readonly string[];
-  readonly source: "session" | "last-project" | null;
-}
 
 const EMPTY_SUBSCRIPTION_SNAPSHOT = () => null;
 
@@ -68,55 +60,50 @@ export function useActiveSessionThread() {
   return { serverShell, draftThread, draftId };
 }
 
-export function useActiveSessionRepoContext(
-  workspaces: readonly WorkspaceSummary[],
-): ActiveSessionRepoContext {
+export function useActiveSessionRepoContext() {
   const projects = useProjects();
   const { serverShell, draftThread } = useActiveSessionThread();
 
-  let projectRef: ScopedProjectRef | null = null;
-  let worktreePath: string | null = null;
-  let source: "session" | "last-project" | null = null;
-
-  if (serverShell) {
-    projectRef = scopeProjectRef(serverShell.environmentId, serverShell.projectId);
-    worktreePath = serverShell.worktreePath;
-    source = "session";
-  } else if (draftThread) {
-    projectRef = scopeProjectRef(draftThread.environmentId, draftThread.projectId);
-    worktreePath = draftThread.worktreePath;
-    source = "session";
-  } else {
-    const parsedLast = parseScopedProjectKey(readLastUsedProjectKey() ?? "");
-    if (parsedLast) {
-      projectRef = parsedLast;
-      source = "last-project";
-    }
-  }
-
-  const project = projectRef
-    ? (projects.find(
-        (candidate) =>
-          candidate.environmentId === projectRef.environmentId &&
-          candidate.id === projectRef.projectId &&
-          candidate.archivedAt == null,
-      ) ?? null)
-    : null;
-
-  const matchedWorkspaces = project
-    ? matchJtaoWorkspacesForProject(project, worktreePath, workspaces)
-    : [];
+  const thread = serverShell ?? draftThread;
+  const ref = thread
+    ? scopeProjectRef(thread.environmentId, thread.projectId)
+    : parseScopedProjectKey(readLastUsedProjectKey() ?? "");
 
   return {
-    project,
-    projectKey: project
-      ? scopedProjectKey(scopeProjectRef(project.environmentId, project.id))
-      : null,
-    worktreePath,
-    matchedWorkspaces,
-    matchedWorkspacePaths: matchedWorkspaces.map((ws) => ws.path),
-    source: project ? source : null,
+    projects,
+    projectKey:
+      ref &&
+      projects.some(
+        (project) =>
+          project.environmentId === ref.environmentId &&
+          project.id === ref.projectId &&
+          project.archivedAt == null,
+      )
+        ? scopedProjectKey(ref)
+        : null,
+    worktreePath: thread?.worktreePath ?? null,
   };
+}
+
+export function useJtaoBoardScope(
+  workspaces: readonly WorkspaceSummary[],
+  search: JtaoRouteSearch,
+) {
+  const session = useActiveSessionRepoContext();
+  const projects = jtaoProjectScopes(
+    session.projects,
+    session.projectKey,
+    session.worktreePath,
+    workspaces,
+    search.project,
+  );
+  const repoScope = resolveActiveRepoScope({
+    manualProject: search.project,
+    scope: search.scope,
+    workspaces,
+    projects,
+  });
+  return { projects, repoScope };
 }
 
 type JtaoThreadTarget = Pick<

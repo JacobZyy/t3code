@@ -57,6 +57,7 @@ export interface BugProjectConfig {
   readonly targetBranch?: string;
   readonly boundRepos?: readonly BugBoundRepo[];
   readonly enabled: boolean;
+  readonly archived?: boolean;
 }
 
 export interface BugBridgeConfig {
@@ -132,7 +133,10 @@ export interface BugCard {
   readonly sourceType: BugSourceType;
   readonly sourceChatId: string;
   readonly sourceMessageId: string;
+  readonly projectId?: string;
   readonly meegleProjectKey: string;
+  readonly meegleStoryId?: string;
+  readonly meegleStoryName?: string;
   readonly meegleWorkItemId: string;
   readonly meegleUrl: string;
   readonly title: string;

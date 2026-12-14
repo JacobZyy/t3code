@@ -54,6 +54,7 @@ import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
 import { LiveElapsed } from "./LiveElapsed";
 import {
   INTEGRATION_COPY,
+  JTAO_FILTER_LABELS,
   STATE_META,
   computeFilterCounts,
   copyTextSafe,
@@ -74,7 +75,7 @@ import {
   runJtaoScan,
   runJtaoSyncFromT3,
 } from "./jtaoStore";
-import { itemMatchesRepoScope, type ResolvedRepoScope } from "./t3Context";
+import { workspacePathForItem, type ResolvedRepoScope } from "./t3Context";
 import type {
   JtaoBackendStatus,
   JtaoConnectionState,
@@ -147,10 +148,8 @@ function actionPillToneClass(
 export interface JtaoOverviewBoardProps {
   readonly snapshot: OverviewSnapshot | null;
   readonly canOperate: boolean;
-  readonly visibleItems: readonly WorkItemProgress[];
   readonly activeFilter: JtaoFilterKey;
   readonly repoScope: ResolvedRepoScope;
-  readonly sessionScopeOption: { readonly title: string; readonly matchedCount: number } | null;
   readonly viewMode: "kanban" | "list" | "graph";
   readonly connection: JtaoConnectionState;
   readonly backendStatus: JtaoBackendStatus | null;
@@ -161,9 +160,6 @@ export interface JtaoOverviewBoardProps {
   readonly restarting: boolean;
   readonly onSelectItem: (item: WorkItemProgress) => void;
   readonly onFilterChange: (filter: JtaoFilterKey | undefined) => void;
-  readonly onProjectChange: (project: string | undefined) => void;
-  readonly onUseSessionScope: () => void;
-  readonly onClearSessionScope: () => void;
   readonly onViewModeChange: (viewMode: "kanban" | "list" | "graph") => void;
   readonly onResetFilters: () => void;
   readonly onAction: (item: WorkItemProgress, action: WorkItemActionKind) => void;
@@ -173,10 +169,8 @@ export interface JtaoOverviewBoardProps {
 export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   snapshot,
   canOperate,
-  visibleItems: scopedMatches,
   activeFilter,
   repoScope,
-  sessionScopeOption,
   viewMode,
   connection,
   backendStatus,
@@ -187,9 +181,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   restarting,
   onSelectItem,
   onFilterChange,
-  onProjectChange,
-  onUseSessionScope,
-  onClearSessionScope,
   onViewModeChange,
   onResetFilters: resetScope,
   onAction,
@@ -209,27 +200,32 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const allItems = snapshot?.items ?? [];
   const workspaceBusy = scanning || syncingFromT3;
   const showManualScan = () => setScanPath(scanPath ?? "~/Documents");
-  const scopedItems = allItems.filter((item) =>
-    itemMatchesRepoScope(item, repoScope.workspacePaths),
-  );
+  const registeredPaths = new Set(workspaces.map((workspace) => workspace.path));
+  const selectedPaths = repoScope.workspacePaths && new Set(repoScope.workspacePaths);
+  const scopedItems = selectedPaths
+    ? allItems.filter((item) => selectedPaths.has(workspacePathForItem(item, registeredPaths)))
+    : allItems;
   const scopedFilterCounts = computeFilterCounts(scopedItems);
-  const totalFilterCounts = computeFilterCounts(allItems);
-  const visibleItems = query.trim()
-    ? scopedMatches.filter((item) => matchesJtaoSearch(item, query))
-    : scopedMatches;
+  const visibleItems = scopedItems.filter(
+    (item) => matchesJtaoFilter(item, activeFilter) && matchesJtaoSearch(item, query),
+  );
+  const hasFilters = repoScope.mode !== "all" || activeFilter !== "all" || query.trim() !== "";
+  const filterLabel = m(JTAO_FILTER_LABELS[activeFilter]);
+  const filterSummary = [
+    repoScope.mode !== "all" ? (repoScope.label ?? gt`Project unavailable`) : null,
+    activeFilter !== "all" ? filterLabel : null,
+    query.trim(),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const onResetFilters = () => {
     setQuery("");
     resetScope();
   };
 
-  const allItemsByKey = new Map<string, WorkItemProgress>();
-  for (const item of allItems) {
-    allItemsByKey.set(workItemKey(item.workspacePath, item.id), item);
-  }
-
-  let depEdgeCount = 0;
-  for (const item of allItems) {
-    if (!item.archived) depEdgeCount += item.dependsOn?.length ?? 0;
+  const itemsByKey = new Map<string, WorkItemProgress>();
+  for (const item of hasFilters ? visibleItems : allItems) {
+    itemsByKey.set(workItemKey(item.workspacePath, item.id), item);
   }
 
   const graphData = (() => {
@@ -242,6 +238,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       const toKey = workItemKey(item.workspacePath, item.id);
       for (const dep of item.dependsOn) {
         const fromKey = workItemKey(dep.workspacePath, dep.workItemId);
+        if (hasFilters && !itemsByKey.has(fromKey)) continue;
         const sig = `${fromKey}->${toKey}`;
         if (edgeSeen.has(sig)) continue;
         edgeSeen.add(sig);
@@ -288,10 +285,10 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       resolved.set(key, item);
     }
 
-    if (crossDeps) {
+    if (crossDeps && !hasFilters) {
       for (const key of linkedKeys) {
         if (displayMap.has(key)) continue;
-        const found = allItemsByKey.get(key);
+        const found = itemsByKey.get(key);
         if (found) {
           displayMap.set(key, toDagNode(found));
           resolved.set(key, found);
@@ -323,13 +320,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       linkedItemCount: linkedKeys.size,
     };
   })();
-
-  const statusMatchedAll = allItems.filter((item) => matchesJtaoFilter(item, activeFilter));
-  const projectCounts = new Map<string, number>();
-  for (const item of statusMatchedAll) {
-    const pKey = item.projectPath || item.workspacePath;
-    projectCounts.set(pKey, (projectCounts.get(pKey) ?? 0) + 1);
-  }
 
   const handleCopy = async (key: string, label: string, value: string) => {
     const ok = await copyTextSafe(value);
@@ -413,7 +403,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       .sort((a, b) => a.label.localeCompare(b.label));
   })();
 
-  const workspaceErrors = workspaces.filter((ws) => Boolean(ws.error));
+  const workspaceErrors = workspaces.filter(
+    (ws) => ws.error && (!selectedPaths || selectedPaths.has(ws.path)),
+  );
 
   const liveBadge =
     connection === "live"
@@ -423,57 +415,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         : connection === "unavailable"
           ? { dot: "bg-muted-foreground/40", text: gt`Not ready` }
           : { dot: "bg-destructive", text: gt`Reconnecting` };
-
-  const kpiCards: ReadonlyArray<{
-    readonly filterKey: JtaoFilterKey;
-    readonly title: string;
-    readonly count: number;
-    readonly sublabel: string;
-    readonly activeToneClass: string;
-    readonly accentTextClass: string;
-    readonly dotClass: string;
-  }> = [
-    {
-      filterKey: "attention",
-      title: gt`Needs intervention`,
-      count: scopedFilterCounts.attention,
-      sublabel: scopedFilterCounts.attention > 0 ? gt`Blocked or awaiting merge` : gt`No blockers`,
-      activeToneClass: "border-destructive/45 bg-destructive/8",
-      accentTextClass:
-        scopedFilterCounts.attention > 0 ? "text-destructive-foreground" : "text-foreground",
-      dotClass: scopedFilterCounts.attention > 0 ? "bg-destructive" : "bg-muted-foreground/40",
-    },
-    {
-      filterKey: "running",
-      title: gt`Running`,
-      count: scopedFilterCounts.running,
-      sublabel:
-        scopedFilterCounts.waiting > 0
-          ? gt`Waiting for dependencies: ${{ count: scopedFilterCounts.waiting }}`
-          : gt`Active background tasks`,
-      activeToneClass: "border-primary/45 bg-primary/8",
-      accentTextClass: scopedFilterCounts.running > 0 ? "text-primary" : "text-foreground",
-      dotClass: scopedFilterCounts.running > 0 ? "bg-primary" : "bg-muted-foreground/40",
-    },
-    {
-      filterKey: "to_push",
-      title: gt`Ready to push`,
-      count: scopedFilterCounts.to_push,
-      sublabel: scopedFilterCounts.to_push > 0 ? gt`Merged and ready to push` : gt`All synced`,
-      activeToneClass: "border-info/45 bg-info/8",
-      accentTextClass: scopedFilterCounts.to_push > 0 ? "text-info-foreground" : "text-foreground",
-      dotClass: scopedFilterCounts.to_push > 0 ? "bg-info" : "bg-muted-foreground/40",
-    },
-    {
-      filterKey: "done",
-      title: gt`Completed`,
-      count: scopedFilterCounts.done,
-      sublabel: gt`Pushed: ${{ count: scopedFilterCounts.pushed }}`,
-      activeToneClass: "border-success/45 bg-success/8",
-      accentTextClass: "text-foreground",
-      dotClass: "bg-success",
-    },
-  ];
 
   const renderAttentionCard = (item: WorkItemProgress) => {
     const key = workItemKey(item.workspacePath, item.id);
@@ -671,6 +612,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const primaryAction = resolvePrimaryAction(item, m);
     const focusNode = findFocusNode(item);
     const retriedNodeCount = item.nodes.filter((n) => n.retryCount > 0).length;
+    const dependencies = item.dependsOn?.filter(
+      (dep) => !hasFilters || itemsByKey.has(workItemKey(dep.workspacePath, dep.workItemId)),
+    );
 
     return (
       <div
@@ -754,7 +698,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </div>
         </div>
 
-        {item.state === "waiting" && item.dependsOn && item.dependsOn.length > 0 ? (
+        {item.state === "waiting" && dependencies && dependencies.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-1.5 text-2xs"
             onClick={(event) => event.stopPropagation()}
@@ -762,9 +706,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <span className="text-muted-foreground">
               <T>Waiting for</T>
             </span>
-            {item.dependsOn.map((dep) => {
+            {dependencies.map((dep) => {
               const depKey = workItemKey(dep.workspacePath, dep.workItemId);
-              const depTarget = allItemsByKey.get(depKey);
+              const depTarget = itemsByKey.get(depKey);
               return (
                 <button
                   key={depKey}
@@ -1211,24 +1155,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     );
   };
 
-  const filterLabels: Record<JtaoFilterKey, string> = {
-    all: gt`All`,
-    attention: gt`Needs attention`,
-    running: gt`Running`,
-    waiting: gt`Waiting for dependencies`,
-    blocked: gt`Blocked`,
-    merge_pending: gt`Awaiting merge`,
-    to_push: gt`Awaiting push`,
-    paused: gt`Paused`,
-    idle: gt`Not started`,
-    done: gt`Completed`,
-    pushed: gt`Pushed`,
-    cancelled: gt`Cancelled`,
-    archived: gt`Archived`,
-  };
   const workItemFilters = (
-    <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
-      <div className="min-w-0 flex-1 sm:w-48">
+    <div className="flex min-w-0 shrink-0 items-center gap-2">
+      <div className="min-w-0 flex-1 sm:max-w-64">
         <Input
           type="search"
           size="compact"
@@ -1241,17 +1170,17 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       <Menu>
         <MenuTrigger render={<Button size="compact" variant="outline" />}>
           <ListFilterIcon aria-hidden />
-          <span className="max-w-32 truncate">{filterLabels[activeFilter]}</span>
+          <span className="max-w-32 truncate">{filterLabel}</span>
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuRadioGroup
             value={activeFilter}
             onValueChange={(key: JtaoFilterKey) => onFilterChange(key === "all" ? undefined : key)}
           >
-            {(Object.keys(filterLabels) as JtaoFilterKey[]).map((key) => (
+            {(Object.keys(JTAO_FILTER_LABELS) as JtaoFilterKey[]).map((key) => (
               <MenuRadioItem key={key} value={key} closeOnClick>
                 <span className="flex items-center justify-between gap-4">
-                  {filterLabels[key]}
+                  {m(JTAO_FILTER_LABELS[key])}
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {scopedFilterCounts[key]}
                   </span>
@@ -1265,174 +1194,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   );
   const showProjectBadge = repoScope.mode === "all" || (repoScope.workspacePaths?.length ?? 0) > 1;
 
-  const operationsTopStrip = (
-    <div className="flex flex-col gap-3.5">
-      {/* 4-Card KPI Operations Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {kpiCards.map((card) => {
-          const selected = activeFilter === card.filterKey;
-          return (
-            <button
-              key={card.filterKey}
-              type="button"
-              onClick={() => onFilterChange(selected ? undefined : card.filterKey)}
-              className={cn(
-                "flex cursor-pointer flex-col justify-between gap-1.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
-                selected
-                  ? card.activeToneClass
-                  : "border-border/80 bg-card/75 hover:border-foreground/25 hover:bg-card",
-              )}
-            >
-              <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={cn("size-1.5 rounded-full", card.dotClass)} />
-                  <span>{card.title}</span>
-                </span>
-                {selected ? (
-                  <span className="font-mono text-3xs text-primary">
-                    <T>Filtered</T>
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <span
-                  className={cn(
-                    "font-mono text-2xl leading-none font-semibold tabular-nums",
-                    card.accentTextClass,
-                  )}
-                >
-                  {card.count}
-                </span>
-                <span className="truncate text-2xs text-muted-foreground">{card.sublabel}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        {workItemFilters}
-        <div className="flex min-w-0 flex-1 items-center gap-3 empty:hidden">
-          {workspaces.length > 1 || sessionScopeOption !== null ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {sessionScopeOption ? (
-                repoScope.mode === "session" ? (
-                  <span
-                    data-testid="jtao-session-scope-chip"
-                    className="inline-flex shrink-0 items-center rounded-md border border-primary/45 bg-primary/12 text-xs font-medium text-primary"
-                  >
-                    <span className="inline-flex items-center gap-1.5 py-1 pl-2.5">
-                      <Link2Icon className="size-3 shrink-0" />
-                      <span>
-                        <T>
-                          Current thread: <Var>{sessionScopeOption.title}</Var>
-                        </T>
-                      </span>
-                      <span className="font-mono text-2xs tabular-nums opacity-80">
-                        {sessionScopeOption.matchedCount}
-                      </span>
-                    </span>
-                    <SharedTooltipTrigger
-                      side="top"
-                      label={gt`Clear current thread filter`}
-                      render={
-                        <button
-                          type="button"
-                          aria-label={gt`Clear repository filter for the current thread`}
-                          data-testid="jtao-session-scope-clear"
-                          onClick={onClearSessionScope}
-                          className="mr-1 ml-0.5 inline-flex size-5 cursor-pointer items-center justify-center rounded transition-colors hover:bg-primary/20 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
-                        />
-                      }
-                    >
-                      <XIcon className="size-3" />
-                    </SharedTooltipTrigger>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="jtao-session-scope-enable"
-                    onClick={onUseSessionScope}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/80 bg-card/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    <Link2Icon className="size-3 shrink-0" />
-                    <span>
-                      <T>
-                        Current thread: <Var>{sessionScopeOption.title}</Var>
-                      </T>
-                    </span>
-                    <span className="font-mono text-2xs tabular-nums opacity-75">
-                      {sessionScopeOption.matchedCount}
-                    </span>
-                  </button>
-                )
-              ) : null}
-
-              <button
-                type="button"
-                data-testid="jtao-scope-all-btn"
-                onClick={() => onProjectChange(undefined)}
-                className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
-                  repoScope.mode === "all"
-                    ? "border-primary/40 bg-primary/12 font-medium text-primary"
-                    : "border-border/80 bg-card/70 text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span>
-                  <T>All repositories</T>
-                </span>
-                <span className="font-mono text-2xs tabular-nums opacity-80">
-                  {statusMatchedAll.length}
-                </span>
-              </button>
-
-              {workspaces.map((ws) => {
-                const count = projectCounts.get(ws.path) ?? 0;
-                const selected =
-                  repoScope.mode === "manual" && repoScope.workspacePaths?.[0] === ws.path;
-                return (
-                  <button
-                    key={ws.path}
-                    type="button"
-                    onClick={() => onProjectChange(selected ? undefined : ws.path)}
-                    className={cn(
-                      "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
-                      selected
-                        ? "border-primary/40 bg-primary/12 font-medium text-primary"
-                        : "border-border/80 bg-card/70 text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <span>{ws.label}</span>
-                    <span className="text-2xs tabular-nums opacity-75">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {query || activeFilter !== "all" || repoScope.mode !== "all" ? (
-            <button
-              type="button"
-              onClick={onResetFilters}
-              className="ms-auto shrink-0 cursor-pointer text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            >
-              <T>Reset filters</T>
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      {/* 52px Top Bar */}
       <WorkspacePageHeader
         electron={isElectron}
-        className="justify-between border-b border-border/70"
+        className="@container justify-between border-b border-border/70"
       >
-        <div className="flex min-w-0 items-center gap-2.5 max-sm:[&>svg]:hidden">
+        <div className="flex min-w-0 items-center gap-2 @max-[540px]:[&>svg]:hidden">
           {viewMode === "graph" ? (
             <GitForkIcon className="size-4 shrink-0 text-muted-foreground" />
           ) : viewMode === "list" ? (
@@ -1440,32 +1208,49 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           ) : (
             <Columns3Icon className="size-4 shrink-0 text-muted-foreground" />
           )}
-          <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+          <h1
+            className={cn(
+              "truncate text-sm font-semibold tracking-tight text-foreground",
+              hasFilters && "@max-[540px]:sr-only",
+            )}
+          >
             {viewMode === "graph"
               ? gt`Work item dependencies`
               : viewMode === "list"
                 ? gt`Work item list`
                 : gt`Work item board`}
           </h1>
-          {repoScope.label ? (
-            <span
-              className={cn(
-                "hidden max-w-48 items-center gap-1 truncate rounded-md border px-2 py-0.5 font-mono text-2xs sm:inline-flex",
-                repoScope.mode === "session"
-                  ? "border-primary/35 bg-primary/10 text-primary"
-                  : "border-border bg-muted/60 text-muted-foreground",
-              )}
-            >
-              {repoScope.mode === "session" ? <Link2Icon className="size-3 shrink-0" /> : null}
-              <span className="truncate">{repoScope.label}</span>
+          {hasFilters ? (
+            <div className="flex min-w-0 max-w-64 items-center gap-1 rounded-md bg-primary/10 ps-2 text-xs text-primary [-webkit-app-region:no-drag]">
+              <SharedTooltipTrigger
+                label={filterSummary}
+                side="bottom"
+                render={<span className="truncate" />}
+              >
+                {filterSummary}
+              </SharedTooltipTrigger>
+              <SharedTooltipTrigger
+                label={gt`Reset filters`}
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Reset filters`}
+                    onClick={onResetFilters}
+                  />
+                }
+              >
+                <XIcon aria-hidden />
+              </SharedTooltipTrigger>
+            </div>
+          ) : (
+            <span className="hidden truncate text-xs tabular-nums text-muted-foreground @min-[920px]:inline">
+              <T>
+                Repositories: <Var>{workspaces.length}</Var> · Work items:{" "}
+                <Var>{scopedFilterCounts.all}</Var>
+              </T>
             </span>
-          ) : null}
-          <span className="hidden font-mono text-xs tabular-nums text-muted-foreground sm:inline">
-            <T>
-              Repositories: <Var>{workspaces.length}</Var> · Work items:{" "}
-              <Var>{totalFilterCounts.all}</Var>
-            </T>
-          </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] sm:gap-2">
@@ -1486,7 +1271,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               )}
             >
               <Columns3Icon className="size-3" />
-              <span className="max-sm:sr-only">{gt`Kanban`}</span>
+              <span className="@max-[740px]:sr-only">{gt`Kanban`}</span>
             </button>
             <button
               type="button"
@@ -1500,7 +1285,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               )}
             >
               <LayoutListIcon className="size-3" />
-              <span className="max-sm:sr-only">{gt`List`}</span>
+              <span className="@max-[740px]:sr-only">{gt`List`}</span>
             </button>
             <button
               type="button"
@@ -1513,15 +1298,17 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <GitForkIcon className="size-3 sm:hidden" />
-              <span className="max-sm:sr-only">{gt`Dependency graph`}</span>
-              {depEdgeCount > 0 ? (
-                <span className="font-mono text-3xs tabular-nums opacity-75">{depEdgeCount}</span>
+              <GitForkIcon className="size-3 @min-[740px]:hidden" />
+              <span className="@max-[740px]:sr-only">{gt`Dependency graph`}</span>
+              {graphData.edges.length > 0 ? (
+                <span className="font-mono text-3xs tabular-nums opacity-75">
+                  {graphData.edges.length}
+                </span>
               ) : null}
             </button>
           </div>
 
-          <span className="hidden items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-2xs text-muted-foreground md:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-2xs text-muted-foreground @min-[860px]:inline-flex">
             <span className={cn("size-1.5 rounded-full", liveBadge.dot)} />
             <span>{liveBadge.text}</span>
           </span>
@@ -1540,7 +1327,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             ) : (
               <FolderSearchIcon className="size-3" />
             )}
-            <span className="max-sm:sr-only">{gt`Scan folder`}</span>
+            <span className="@max-[640px]:sr-only">{gt`Scan folder`}</span>
           </Button>
           <Menu>
             <MenuTrigger
@@ -1782,8 +1569,8 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             )}
           </div>
         ) : viewMode === "kanban" ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-5 pt-4 pb-4">
-            <div className="shrink-0">{operationsTopStrip}</div>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4">
+            {workItemFilters}
             {visibleItems.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 py-14 text-center text-xs text-muted-foreground">
                 <span>
@@ -1808,7 +1595,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 py-5">
-              {operationsTopStrip}
+              {workItemFilters}
 
               {visibleItems.length === 0 ? (
                 <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 py-14 text-center text-xs text-muted-foreground">

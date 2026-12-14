@@ -23610,14 +23610,7 @@
   "f3fb13a2608c7380": "Synchronisation en direct",
   "70450f976f95d20f": "Indisponible",
   "283ae749c6d2679f": "Intervention requise",
-  "58d8a8a5dd144055": "Bloquées ou en attente de fusion",
-  "4d77eb3275ae88ab": "Aucun blocage",
-  "a282660cafce2c43": ["En attente des dépendances : ", ["count"]],
-  "2492b4788cac1413": "Tâches actives en arrière-plan",
   "41e9564e384c9ca4": "Prêtes à envoyer",
-  "5cdb032dc1e56d9d": "Fusionnées et prêtes à envoyer",
-  "abb05d197f9e1f77": "Tout est synchronisé",
-  "2558122af1fbb3ab": ["Envoyées : ", ["count"]],
   "45f47d3ba12b483c": ["Étapes ", ["done"], "/", ["total"]],
   "6d5816ac82eb5dca": "Chemin du worktree",
   "a6b06ee78000826b": ["Nouvelle tentative ", ["count"], "/", ["max"]],
@@ -23625,8 +23618,6 @@
   "db19d86aef584fb3": ["Empreinte du commit ", ["hash"]],
   "826e107e6929cde9": "✓ Copié",
   "5f5b5120164b4f96": "Liste des tâches",
-  "a7f7c7c39996de84": "Effacer le filtre du fil actuel",
-  "4d906a39e03b86cd": "Effacer le filtre de dépôt du fil actuel",
   "347a4e9659be69d2": "Dépendances des tâches",
   "144f278d95a2fc3c": "Tableau des tâches",
   "35bd24d1e3ea501f": [
@@ -23660,15 +23651,6 @@
     },
     ")"
   ],
-  "cace44c25b2529ad": "Filtré",
-  "74ee02fd98e0b03c": [
-    "Fil actuel : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9d67576540538403": "Réinitialiser les filtres",
   "6070dcf561b4195a": [
     "Dépôts : ",
     {
@@ -23880,5 +23862,22 @@
   "0e8ee82319aa6389": "Étape d’intégration",
   "226cad5a8500ba98": "Contrôle de fusion",
   "e26a66d3e148753a": "Annuler la tâche",
-  "1ec5797185801905": "Ignorer les dépendances et exécuter maintenant"
+  "1ec5797185801905": "Ignorer les dépendances et exécuter maintenant",
+  "85f34d463b48d5df": "Stories",
+  "558d6107d6a0bafd": "Associer une story",
+  "fb604c5756eb4d72": "Bugs non résolus",
+  "a5a1790895151bd7": "Impossible de modifier le statut d’archivage de la story",
+  "7a2fc6b6243c9093": ["Restaurer la story ", ["name"]],
+  "b1f08d4ed3bd56b9": ["Archiver la story ", ["name"]],
+  "9f8a95faf42cc770": "Bugs non attribués",
+  "2c92c403caebcdec": "Stories archivées",
+  "8e4f3eae19da2d9e": "Toutes les stories actives",
+  "8291edd601f8134e": "Projet indisponible",
+  "34d3e322be10a349": "Réinitialiser les filtres",
+  "b522e0cc3d0dfd4e": "État global",
+  "009fe54ef26214e2": "Stories et projets",
+  "1f9388000692622f": ["Fil actuel : ", ["title"]],
+  "b5080c8611f5ee03": "Tous les actifs",
+  "5790de8641a6d29a": "Intervention requise",
+  "9a1aaca9e7f952f2": "En cours"
 }

@@ -23203,14 +23203,7 @@
   "f3fb13a2608c7380": "Live sync",
   "70450f976f95d20f": "Not ready",
   "283ae749c6d2679f": "Needs intervention",
-  "58d8a8a5dd144055": "Blocked or awaiting merge",
-  "4d77eb3275ae88ab": "No blockers",
-  "a282660cafce2c43": ["Waiting for dependencies: ", ["count"]],
-  "2492b4788cac1413": "Active background tasks",
   "41e9564e384c9ca4": "Ready to push",
-  "5cdb032dc1e56d9d": "Merged and ready to push",
-  "abb05d197f9e1f77": "All synced",
-  "2558122af1fbb3ab": ["Pushed: ", ["count"]],
   "45f47d3ba12b483c": ["Steps ", ["done"], "/", ["total"]],
   "6d5816ac82eb5dca": "Worktree path",
   "a6b06ee78000826b": ["Retry ", ["count"], "/", ["max"]],
@@ -23218,8 +23211,6 @@
   "db19d86aef584fb3": ["Commit hash ", ["hash"]],
   "826e107e6929cde9": "✓ Copied",
   "5f5b5120164b4f96": "Work item list",
-  "a7f7c7c39996de84": "Clear current thread filter",
-  "4d906a39e03b86cd": "Clear repository filter for the current thread",
   "347a4e9659be69d2": "Work item dependencies",
   "144f278d95a2fc3c": "Work item board",
   "35bd24d1e3ea501f": ["Install the latest version of jtao with support for ", ["command"], "."],
@@ -23249,15 +23240,6 @@
     },
     ")"
   ],
-  "cace44c25b2529ad": "Filtered",
-  "74ee02fd98e0b03c": [
-    "Current thread: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9d67576540538403": "Reset filters",
   "6070dcf561b4195a": [
     "Repositories: ",
     {
@@ -23472,5 +23454,22 @@
   "0e8ee82319aa6389": "Integration step",
   "226cad5a8500ba98": "Merge gate",
   "e26a66d3e148753a": "Cancel work item",
-  "1ec5797185801905": "Skip dependencies and run now"
+  "1ec5797185801905": "Skip dependencies and run now",
+  "85f34d463b48d5df": "Stories",
+  "558d6107d6a0bafd": "Bind story",
+  "fb604c5756eb4d72": "Unresolved bugs",
+  "a5a1790895151bd7": "Could not update story archive status",
+  "7a2fc6b6243c9093": ["Restore story ", ["name"]],
+  "b1f08d4ed3bd56b9": ["Archive story ", ["name"]],
+  "9f8a95faf42cc770": "Unassigned bugs",
+  "2c92c403caebcdec": "Archived stories",
+  "8e4f3eae19da2d9e": "All active stories",
+  "8291edd601f8134e": "Project unavailable",
+  "34d3e322be10a349": "Reset filters",
+  "b522e0cc3d0dfd4e": "Global status",
+  "009fe54ef26214e2": "Stories and projects",
+  "1f9388000692622f": ["Current thread: ", ["title"]],
+  "b5080c8611f5ee03": "All active",
+  "5790de8641a6d29a": "Needs intervention",
+  "9a1aaca9e7f952f2": "Running"
 }

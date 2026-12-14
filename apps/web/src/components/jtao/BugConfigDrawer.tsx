@@ -702,10 +702,12 @@ export function BugConfigDrawer({
   health,
   canOperate,
   onSaved,
+  quickBind = false,
 }: {
   readonly health: BugBridgeHealth["lark"] | undefined;
   readonly canOperate: boolean;
   readonly onSaved: () => void;
+  readonly quickBind?: boolean;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -843,10 +845,19 @@ export function BugConfigDrawer({
           void loadConfig();
         }}
       >
-        <Settings2Icon aria-hidden />
-        <span className="@max-[480px]:sr-only">
-          <T>Bug settings</T>
-        </span>
+        {quickBind ? (
+          <>
+            <PlusIcon aria-hidden />
+            <T>Bind story</T>
+          </>
+        ) : (
+          <>
+            <Settings2Icon aria-hidden />
+            <span className="@max-[480px]:sr-only">
+              <T>Bug settings</T>
+            </span>
+          </>
+        )}
       </Button>
       <Sheet
         open={open}

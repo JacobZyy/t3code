@@ -7,14 +7,17 @@ import { commands, page } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { Route as JtaoRoute } from "../../routes/_chat.jtao";
 import {
   readProjects,
+  useProjects,
   useQuietThreadShell,
   useVisibleThreadShells,
   waitForProject,
 } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
+import { useEnvironmentScope } from "../../state/session";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { getLastHomeThreadTarget, startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -35,11 +38,13 @@ import type {
 } from "./bugTypes";
 import { useJtaoOverview } from "./jtaoStore";
 import { parseJtaoRouteSearch } from "./routeState";
+import type { WorkItemProgress } from "./types";
 
 vi.mock("../Sidebar", () => ({ default: () => null }));
 vi.mock("../sidebar/mainAppLocation", { spy: true });
 vi.mock("../../state/entities", { spy: true });
 vi.mock("../../state/environments", { spy: true });
+vi.mock("../../state/session", { spy: true });
 vi.mock("./jtaoStore", { spy: true });
 
 const BUG: BugCard = {
@@ -275,6 +280,7 @@ it("creates a local story project with each bound checkout once and opens its dr
     ...STORY,
     workspaceRoot: "/repos/shared",
     storyWorkspaceRoot,
+    meegleStoryId: "123",
     meegleStoryName: " Improve checkout ",
   };
   const project = {
@@ -301,8 +307,8 @@ it("creates a local story project with each bound checkout once and opens its dr
     return created;
   });
   using _fetch = stubBugRequests(() => ({
-    ...bugSnapshot([BUG]),
-    projects: [{ ...PROJECT, id: "other", workspaceRoot: "/repos/other" }, story],
+    ...bugSnapshot([{ ...BUG, projectId: story.id }]),
+    projects: [{ ...PROJECT, id: "other", meegleStoryId: "124" }, story],
   }));
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
   await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
@@ -658,6 +664,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     columnStatus: "out_of_scope",
     boundaryVerdict: "out_of_scope_backend",
     boundaryReason: "The API dropped the selected variant.",
+    meegleStoryId: "123",
     meegleUrl: "https://project.feishu.cn/commerce/issue/detail/42",
     linkedWorkItems: [ACTIVE_LINK],
   };
@@ -666,6 +673,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   const snapshot = {
     ...bugSnapshot([card]),
     projects: [
+      { ...PROJECT, id: "other", meegleStoryId: "124", targetBranch: "feature/other" },
       {
         ...PROJECT,
         meegleStoryId: "123",
@@ -1318,7 +1326,9 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
 
-  await expect.element(screen.getByTestId("jtao-bug-sidebar")).not.toBeInTheDocument();
+  const sidebar = screen.getByTestId("jtao-bug-story-sidebar");
+  await expect.element(sidebar).toBeVisible();
+  await expect.element(sidebar.getByRole("button", { name: "Bind story" })).not.toBeInTheDocument();
   const article = screen.getByRole("article", { name: needsInput.title });
   await expect.element(article.getByText(needsInput.description)).not.toBeInTheDocument();
   const question = needsInput.decisionQuestions[0]!;
@@ -1338,17 +1348,288 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
   await workItems.click();
   await expect.element(workItems).toHaveAttribute("aria-pressed", "true");
-  await expect.element(screen.getByTestId("jtao-sidebar")).not.toBeInTheDocument();
+  await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
+  await expect.element(sidebar).not.toBeInTheDocument();
   expect(router.state.location.href).toBe("/jtao");
 
   await home.click();
   await expect.element(home).toHaveAttribute("aria-pressed", "true");
   await bugs.click();
+  await expect.element(screen.getByTestId("jtao-sidebar")).not.toBeInTheDocument();
   await expect.element(bugHeading).toHaveFocus();
   expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
   await bugs.click();
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
   await expect.element(screen.locator.getByRole("region")).toHaveLength(6);
+});
+
+it("intersects the active status with the session, story or single repository across work item views", async () => {
+  await page.viewport(1440, 900);
+  const story = {
+    ...LOCAL_PROJECT,
+    id: ProjectId.make("story"),
+    title: STORY.meegleStoryName,
+    workspaceRoot: "/stories/checkout",
+    trackedFolders: [
+      { name: "Web", path: BUG.workspaceRoot },
+      { name: "API", path: "/repos/api" },
+    ],
+  };
+  using _projects = vi.mocked(useProjects).mockReturnValue([story, LOCAL_PROJECT]);
+  using _session = vi.mocked(useQuietThreadShell, { partial: true }).mockReturnValue({
+    environmentId: LOCAL_PROJECT.environmentId,
+    projectId: LOCAL_PROJECT.id,
+    worktreePath: null,
+  });
+  function workItem(id: string, repo: string, state: WorkItemProgress["state"]): WorkItemProgress {
+    return {
+      id,
+      title: id,
+      workspacePath: `/repos/${repo}`,
+      projectPath: `/repos/${repo}`,
+      projectLabel: repo,
+      isGitRepo: true,
+      canPush: state === "done",
+      workItemStatus: "executing",
+      state,
+      liveProcess: false,
+      doneNodes: 0,
+      totalNodes: 1,
+      totalElapsedMs: 0,
+      statusLine: state,
+      updatedAt: BUG.updatedAt,
+      nodes: [],
+    };
+  }
+  const web = workItem("Restore selection", "commerce", "running");
+  const unrelated = workItem("Sync accounts", "accounts", "running");
+  const blocked = workItem("Fix checkout", "api", "blocked");
+  const api = {
+    ...workItem("Check response", "api", "running"),
+    dependsOn: [web, unrelated, blocked].map((item) => ({
+      ...item,
+      workItemId: item.id,
+      status: item.state,
+      require: "done",
+      satisfied: false,
+      failed: false,
+      pushed: false,
+    })),
+  };
+  const items = [
+    web,
+    api,
+    unrelated,
+    blocked,
+    { ...workItem("Old run", "api", "done"), archived: true },
+  ];
+  const workspaces = ["commerce", "api", "accounts"].map((label) => ({
+    path: `/repos/${label}`,
+    label,
+    workItemCount: items.filter((item) => item.projectLabel === label).length,
+  }));
+  const overview = {
+    connection: "live",
+    busyKeys: new Set<string>(),
+    snapshot: { workspaces, items },
+  } as const;
+  using store = vi.mocked(useJtaoOverview, { partial: true, deep: true }).mockReturnValue(overview);
+  using _fetch = stubBugRequests(() => bugSnapshot([]));
+  const Board = JtaoRoute.options.component!;
+  await Board.preload?.();
+  await using screen = await render(
+    <AppSidebarLayout>
+      <Board />
+    </AppSidebarLayout>,
+    { router: "/jtao" },
+  );
+  const sidebar = screen.getByTestId("jtao-sidebar");
+  const row = (name: RegExp) => sidebar.getByRole("button", { name });
+  const board = screen.getByRole("main");
+  const router = screen.router!;
+  await expect.element(row(/^Commerce/)).toHaveAttribute("aria-pressed", "true");
+  await expect.element(board.getByText(web.title)).toBeVisible();
+  await expect.element(board.getByText(api.title)).not.toBeInTheDocument();
+  await expect.element(row(/^All active/).getByText("4")).toBeVisible();
+  await expect.element(row(/^Running/).getByText("3")).toBeVisible();
+  await expect.element(row(/^Archived/).getByText("1")).toBeVisible();
+  await row(/^Improve checkout/).click();
+  await expect.element(board.getByText(api.title)).toBeVisible();
+  await expect.element(board.getByText(blocked.title)).toBeVisible();
+  await expect.element(board.getByText(unrelated.title)).not.toBeInTheDocument();
+  await row(/^Running/).click();
+  const selection = { project: "t3:local:story", filter: "running" };
+  expect(router.state.location.search).toEqual(selection);
+  await expect.element(row(/^Improve checkout/).getByText("2")).toBeVisible();
+  await expect.element(board.getByText(blocked.title)).not.toBeInTheDocument();
+  await expect.element(board.getByText(unrelated.title)).not.toBeInTheDocument();
+  await expect.element(board.getByText(web.title)).toBeVisible();
+  await board.getByText(api.title).click();
+  const dialog = page.getByRole("dialog", { name: api.title });
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual(selection);
+
+  await board.getByTestId("jtao-view-graph").click();
+  await expect.element(board.getByText(api.title)).toBeVisible();
+  await expect.element(board.getByText(web.title)).toBeVisible();
+  await expect.element(board.getByText(unrelated.title)).not.toBeInTheDocument();
+  await expect.element(board.getByText(blocked.title)).not.toBeInTheDocument();
+  await board.getByTestId("jtao-view-list").click();
+  await row(/^api/).click();
+  expect(router.state.location.search).toEqual({
+    project: "/repos/api",
+    view: "list",
+    filter: "running",
+  });
+  await expect.element(board.getByText(api.title)).toBeVisible();
+  await expect.element(board.getByText(web.title)).not.toBeInTheDocument();
+  await row(/^All repositories/).click();
+  expect(router.state.location.search).toEqual({ scope: "all", view: "list", filter: "running" });
+  await expect.element(board.getByText(unrelated.title)).toBeVisible();
+  await board.getByRole("searchbox").fill("response");
+  await board.getByRole("button", { name: "Reset filters" }).click();
+  expect(router.state.location.search).toEqual({ scope: "all", view: "list" });
+  await expect.element(board.getByRole("searchbox")).toHaveValue("");
+  await expect.element(board.getByText(blocked.title)).toBeVisible();
+
+  const updated = items.map((item) => (item === web ? workItem(web.id, "commerce", "done") : item));
+  store.mockReturnValue({ ...overview, snapshot: { workspaces, items: updated } });
+  await screen.rerender(
+    <AppSidebarLayout>
+      <Board />
+    </AppSidebarLayout>,
+  );
+  await expect.element(row(/^Running/).getByText("2")).toBeVisible();
+  await expect.element(row(/^Awaiting push/).getByText("1")).toBeVisible();
+  await row(/^Awaiting push/).click();
+  await expect.element(board.getByText(web.title)).toBeVisible();
+  await expect.element(board.getByText(api.title)).not.toBeInTheDocument();
+  await row(/^Archived/).click();
+  await expect.element(board.getByText("Old run")).toBeVisible();
+});
+
+it("isolates story boards in a shared repo and keeps archived bugs accessible", async () => {
+  await page.viewport(1440, 900);
+  using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  const checkout = {
+    ...PROJECT,
+    meegleStoryId: "123",
+    meegleStoryName: "Improve checkout",
+    feishuChatIds: [BUG.sourceChatId],
+  };
+  let orders = {
+    ...PROJECT,
+    id: "orders",
+    meegleStoryId: "124",
+    meegleStoryName: "Track orders",
+    feishuChatIds: [BUG.sourceChatId, "orders-chat"],
+    archived: false,
+  };
+  const cards: BugCard[] = [
+    { ...BUG, projectId: checkout.id },
+    {
+      ...BUG,
+      id: "tracking",
+      title: "Tracking link is missing",
+      meegleStoryId: "124",
+      updatedAt: "2026-12-11T12:00:00Z",
+      columnStatus: "needs_human",
+    },
+    {
+      ...BUG,
+      id: "resolved",
+      title: "Wrong carrier",
+      sourceChatId: "orders-chat",
+      columnStatus: "resolved",
+    },
+    {
+      ...BUG,
+      id: "other",
+      title: "Account is locked",
+      meegleProjectKey: "users",
+      meegleStoryId: "124",
+      meegleStoryName: "Manage accounts",
+    },
+    { ...BUG, id: "unknown", title: "Unknown issue" },
+  ];
+  const archive = vi.fn(async (request: Request) => {
+    const { archived } = await request.clone().json();
+    orders = { ...orders, archived };
+    return Response.json(orders);
+  });
+  using _fetch = stubBugRequests(() => ({ ...bugSnapshot(cards), projects: [checkout, orders] }), {
+    "/api/jtao-bridge/bugs/projects/archive": archive,
+    "/api/jtao-bridge/bugs/config": () =>
+      Response.json({
+        ownerOpenId: "",
+        allowedChatIds: [],
+        channelMode: "lark_cli",
+        botEnabled: false,
+        autoDispatchFix: false,
+        projects: [checkout, orders],
+      } satisfies BugBridgeConfig),
+  });
+  await using screen = await render(<BugNavigationView />, { router: "/jtao?mode=bugs" });
+  const router = screen.router!;
+  const sidebar = screen.getByTestId("jtao-bug-story-sidebar");
+  const select = (name: string) => sidebar.getByRole("button", { name: new RegExp(`^${name}`) });
+  const board = screen.getByRole("main");
+  const articles = board.getByRole("article");
+  await expect.element(select("Track orders")).toHaveAttribute("aria-pressed", "true");
+  expect(select("Track orders").element().textContent).toContain("Unresolved bugs 1");
+  await expect
+    .element(select("Track orders").getByRole("img", { name: "Needs my input" }))
+    .toBeVisible();
+  await expect.element(articles).toHaveLength(2);
+  await expect.element(board.getByRole("region")).toHaveLength(6);
+  expect(router.state.location.search).toEqual({ mode: "bugs", story: "commerce:124" });
+  await select("Bind story").click();
+  const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
+  await expect
+    .element(drawer.getByRole("form", { name: "Quick bind story / group" }))
+    .toBeVisible();
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await select("Improve checkout").click();
+  await expect.element(articles).toHaveLength(1);
+  await expect.element(articles).toHaveAccessibleName(BUG.title);
+  await select("Manage accounts").click();
+  await expect.element(articles).toHaveAccessibleName("Account is locked");
+  expect(router.state.location.search).toEqual({ mode: "bugs", story: "users:124" });
+
+  const bucket = sidebar.getByRole("button", { name: "Unassigned bugs", exact: true });
+  await bucket.click();
+  await select("Unknown issue").click();
+  await expect.element(board.getByRole("heading", { name: "Unknown issue" })).toHaveFocus();
+  await bucket.click();
+  await expect.element(select("Unknown issue")).not.toBeInTheDocument();
+  await select("Track orders").click();
+  await select("Archive story Track orders").click();
+  await expect.element(select("Improve checkout")).toHaveAttribute("aria-pressed", "true");
+  expect(archive.mock.calls[0]![0].method).toBe("POST");
+  expect(await archive.mock.calls[0]![0].json()).toEqual({ projectId: orders.id, archived: true });
+  await select("All active stories").click();
+  await expect.element(articles).toHaveLength(2);
+  await expect.element(board.getByText("Tracking link is missing")).not.toBeInTheDocument();
+  await expect.element(select("Track orders")).not.toBeInTheDocument();
+  await select("Archived stories").click();
+  await select("Track orders").click();
+  await expect.element(board.getByText("Archived", { exact: true })).toBeVisible();
+  await expect.element(articles).toHaveLength(2);
+  await select("Restore story Track orders").click();
+  await expect.element(select("Archived stories")).not.toBeInTheDocument();
+  expect(await archive.mock.calls[1]![0].json()).toEqual({ projectId: orders.id, archived: false });
+
+  await act(() => router.navigate({ to: "/jtao", search: { mode: "bugs", bug: BUG.id } }));
+  await expect.element(board.getByRole("heading", { name: BUG.title })).toHaveFocus();
+  await expect.element(select("Improve checkout")).toHaveAttribute("aria-pressed", "true");
+  await page.viewport(375, 800);
+  await screen.getByRole("button", { name: "Toggle main sidebar" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: /^Track orders/ }).click();
+  await expect.element(sheet).not.toBeInTheDocument();
+  await expect.element(articles).toHaveLength(2);
 });
 
 it("polls Feishu registration through completion and refreshes settings without losing the draft", async () => {

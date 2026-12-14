@@ -184,6 +184,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     if (openMobile !== state.openMobile) publish({ ...state, openMobile });
   };
   return {
+    storageKey,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -215,7 +216,8 @@ function SidebarProvider({
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
-  const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
+  const [store, setStore] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
+  if (store.storageKey !== storageKey) setStore(createSidebarOpenStore(defaultOpen, storageKey));
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,

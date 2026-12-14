@@ -1,3 +1,4 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { computeConnectedHighlightSet, computeDagLayout } from "./JtaoDagCanvas";
@@ -7,6 +8,7 @@ import {
   findDownstreamDependents,
   findFocusNode,
   formatDurationMs,
+  matchesJtaoFilter,
   nodeStatusText,
   resolveKanbanColumn,
   resolveKanbanDropAction,
@@ -24,10 +26,11 @@ import {
 import {
   buildWorkItemSessionPrompt,
   findMatchingT3Project,
+  jtaoProjectScopes,
   matchJtaoWorkspacesForProject,
   pathsOverlap,
   resolveActiveRepoScope,
-  type RepoScopeProjectLike,
+  workspacePathForItem,
 } from "./t3Context";
 import type { WorkItemProgress, WorkspaceSummary } from "./types";
 
@@ -95,12 +98,19 @@ describe("jtao web helpers", () => {
         commit: { hash: "abc", shortHash: "abc", integrated: true, pushed: true },
       }),
       makeItem({ id: "7", state: "paused" }),
+      makeItem({ id: "8", state: "running", archived: true }),
+      makeItem({ id: "9", state: "done", canPush: true, deliveryMode: "branch_release" }),
     ];
     const counts = computeFilterCounts(items);
-    expect(counts.all).toBe(7);
+    expect(counts.all).toBe(8);
     expect(counts.attention).toBe(2);
+    expect(counts.running).toBe(1);
+    expect(counts.archived).toBe(1);
     expect(counts.to_push).toBe(1);
     expect(counts.pushed).toBe(1);
+    for (const filter of ["all", "running", "attention", "to_push", "archived"] as const) {
+      expect(items.filter((item) => matchesJtaoFilter(item, filter))).toHaveLength(counts[filter]);
+    }
   });
 
   it("prioritizes default selected node and primary actions", () => {
@@ -189,17 +199,30 @@ describe("jtao web helpers", () => {
   });
 
   it("validates route search params safely", () => {
-    expect(parseJtaoRouteSearch({ mode: "bugs", bug: " bug-42 ", filter: "blocked" })).toEqual({
+    expect(
+      parseJtaoRouteSearch({
+        mode: "bugs",
+        bug: " bug-42 ",
+        story: " space:24 ",
+        filter: "blocked",
+      }),
+    ).toEqual({
       mode: "bugs",
       bug: "bug-42",
+      story: "space:24",
       filter: "blocked",
     });
-    expect(parseJtaoRouteSearch({ bug: "bug-42", workspace: "/repo/a", workItem: "wi-1" })).toEqual(
-      {
+    expect(
+      parseJtaoRouteSearch({
+        bug: "bug-42",
+        story: "space:24",
         workspace: "/repo/a",
         workItem: "wi-1",
-      },
-    );
+      }),
+    ).toEqual({
+      workspace: "/repo/a",
+      workItem: "wi-1",
+    });
     expect(
       parseJtaoRouteSearch({
         workspace: "/repo/a",
@@ -223,6 +246,9 @@ describe("jtao web helpers", () => {
       view: "list",
       scope: "all",
     });
+    expect(
+      parseJtaoRouteSearch({ project: "t3:env-1:story", scope: "all", filter: "running" }),
+    ).toEqual({ project: "t3:env-1:story", filter: "running" });
     expect(
       parseJtaoRouteSearch({
         project: "/repo/a",
@@ -396,12 +422,17 @@ describe("jtao web helpers", () => {
     expect(pathsOverlap("/repo/app", "/repo/app/packages/web")).toBe(true);
     expect(pathsOverlap("/repo/app", "/repo/app-other")).toBe(false);
 
-    const project: RepoScopeProjectLike = {
-      id: "proj-1",
-      environmentId: "env-1",
+    const project = {
+      id: ProjectId.make("proj-1"),
+      environmentId: EnvironmentId.make("env-1"),
       title: "App Monorepo",
       workspaceRoot: "/repo/app",
-      trackedFolders: [{ path: "/repo/shared-lib" }],
+      trackedFolders: [{ path: "/repo/shared-lib", name: "shared" }],
+      repositoryIdentity: null,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
     };
     const workspaces: WorkspaceSummary[] = [
       { path: "/repo/app/sub", label: "app-sub", workItemCount: 3 },
@@ -414,43 +445,59 @@ describe("jtao web helpers", () => {
       "/repo/shared-lib",
     ]);
 
-    expect(
-      resolveActiveRepoScope({
-        manualProject: "/repo/unrelated",
-        scope: undefined,
-        workspaces,
-        sessionProjectTitle: project.title,
-        sessionWorkspacePaths: ["/repo/app/sub"],
-      }),
-    ).toEqual({
+    const story = {
+      ...project,
+      id: ProjectId.make("story"),
+      title: "Checkout",
+      workspaceRoot: "/repo",
+      trackedFolders: [
+        { path: "/repo/shared-lib", name: "shared" },
+        { path: "/repo/shared-lib/", name: "same repo" },
+        { path: "/repo/unrelated", name: "other" },
+      ],
+    };
+    const tree = { path: "/repo/shared-lib/.worktrees/fix", label: "fix", workItemCount: 1 };
+    const registeredWorkspaces = [...workspaces, tree];
+    const projects = jtaoProjectScopes(
+      [story, project, { ...story, id: ProjectId.make("old"), archivedAt: project.createdAt }],
+      "env-1:proj-1",
+      tree.path,
+      registeredWorkspaces,
+    );
+    expect(projects.map((candidate) => candidate.key)).toEqual([
+      "t3:env-1:proj-1",
+      "t3:env-1:story",
+    ]);
+
+    const resolve = (manualProject?: string, scope?: "all") =>
+      resolveActiveRepoScope({ manualProject, scope, workspaces: registeredWorkspaces, projects });
+    expect(resolve("/repo/unrelated")).toEqual({
       mode: "manual",
       workspacePaths: ["/repo/unrelated"],
       label: "unrelated",
     });
 
-    expect(
-      resolveActiveRepoScope({
-        manualProject: undefined,
-        scope: undefined,
-        workspaces,
-        sessionProjectTitle: project.title,
-        sessionWorkspacePaths: ["/repo/app/sub", "/repo/shared-lib"],
-      }),
-    ).toEqual({
+    const selected = resolve("t3:env-1:story");
+    expect(selected).toEqual({
+      mode: "manual",
+      workspacePaths: ["/repo/shared-lib", "/repo/unrelated"],
+      label: story.title,
+    });
+    const registered = new Set(registeredWorkspaces.map((workspace) => workspace.path));
+    const worktree = makeItem({ workspacePath: tree.path, projectPath: "/repo/shared-lib" });
+    expect(workspacePathForItem(worktree, registered)).toBe(tree.path);
+    registered.delete(worktree.workspacePath);
+    expect(workspacePathForItem(worktree, registered)).toBe("/repo/shared-lib");
+    expect(resolve("t3:env-2:story").workspacePaths).toEqual([]);
+    expect(resolve("t3:env-1:old").workspacePaths).toEqual([]);
+
+    expect(resolve()).toEqual({
       mode: "session",
-      workspacePaths: ["/repo/app/sub", "/repo/shared-lib"],
+      workspacePaths: ["/repo/app/sub", "/repo/shared-lib", tree.path],
       label: "App Monorepo",
     });
 
-    expect(
-      resolveActiveRepoScope({
-        manualProject: undefined,
-        scope: "all",
-        workspaces,
-        sessionProjectTitle: project.title,
-        sessionWorkspacePaths: ["/repo/app/sub"],
-      }),
-    ).toEqual({
+    expect(resolve(undefined, "all")).toEqual({
       mode: "all",
       workspacePaths: null,
       label: null,

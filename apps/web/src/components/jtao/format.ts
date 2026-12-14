@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatRelativeElapsed, relativeTimeElapsedMs } from "../../timestampFormat";
@@ -41,6 +41,22 @@ export function isDoneToPush(item: WorkItemProgress): boolean {
 export function isDonePushed(item: WorkItemProgress): boolean {
   return item.state === "done" && Boolean(item.commit?.pushed);
 }
+
+export const JTAO_FILTER_LABELS = {
+  all: msg("All active"),
+  attention: msg({ context: "jtao work item status" })`Needs intervention`,
+  running: msg({ context: "jtao work item status" })`Running`,
+  waiting: msg("Waiting for dependencies"),
+  blocked: msg("Blocked"),
+  merge_pending: msg("Awaiting merge"),
+  to_push: msg("Awaiting push"),
+  paused: msg("Paused"),
+  idle: msg("Not started"),
+  done: msg("Completed"),
+  pushed: msg("Pushed"),
+  cancelled: msg("Cancelled"),
+  archived: msg("Archived"),
+} satisfies Record<JtaoFilterKey, string | Msg>;
 
 export function matchesJtaoFilter(item: WorkItemProgress, filter: JtaoFilterKey): boolean {
   if (filter === "archived") return Boolean(item.archived);

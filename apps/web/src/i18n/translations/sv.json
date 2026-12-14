@@ -23344,14 +23344,7 @@
   "f3fb13a2608c7380": "Synkronisering i realtid",
   "70450f976f95d20f": "Inte redo",
   "283ae749c6d2679f": "Kräver åtgärd",
-  "58d8a8a5dd144055": "Blockerade eller väntar på sammanslagning",
-  "4d77eb3275ae88ab": "Inga hinder",
-  "a282660cafce2c43": ["Väntar på beroenden: ", ["count"]],
-  "2492b4788cac1413": "Aktiva bakgrundsuppgifter",
   "41e9564e384c9ca4": "Redo för push",
-  "5cdb032dc1e56d9d": "Sammanslagna och redo för push",
-  "abb05d197f9e1f77": "Allt synkroniserat",
-  "2558122af1fbb3ab": ["Pushade: ", ["count"]],
   "45f47d3ba12b483c": ["Steg ", ["done"], "/", ["total"]],
   "6d5816ac82eb5dca": "Sökväg till worktree",
   "a6b06ee78000826b": ["Nytt försök ", ["count"], "/", ["max"]],
@@ -23359,8 +23352,6 @@
   "db19d86aef584fb3": ["Commit-hash ", ["hash"]],
   "826e107e6929cde9": "✓ Kopierat",
   "5f5b5120164b4f96": "Lista över arbetsobjekt",
-  "a7f7c7c39996de84": "Rensa filtret för aktuell tråd",
-  "4d906a39e03b86cd": "Rensa arkivfiltret för aktuell tråd",
   "347a4e9659be69d2": "Beroenden mellan arbetsobjekt",
   "144f278d95a2fc3c": "Tavla för arbetsobjekt",
   "35bd24d1e3ea501f": ["Installera den senaste versionen av jtao med stöd för ", ["command"], "."],
@@ -23390,15 +23381,6 @@
     },
     ")"
   ],
-  "cace44c25b2529ad": "Filtrerat",
-  "74ee02fd98e0b03c": [
-    "Aktuell tråd: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9d67576540538403": "Återställ filter",
   "6070dcf561b4195a": [
     "Arkiv: ",
     {
@@ -23610,5 +23592,22 @@
   "0e8ee82319aa6389": "Integrationssteg",
   "226cad5a8500ba98": "Sammanslagningskontroll",
   "e26a66d3e148753a": "Avbryt arbetsobjekt",
-  "1ec5797185801905": "Hoppa över beroenden och kör nu"
+  "1ec5797185801905": "Hoppa över beroenden och kör nu",
+  "85f34d463b48d5df": "Storyer",
+  "558d6107d6a0bafd": "Koppla story",
+  "fb604c5756eb4d72": "Olösta fel",
+  "a5a1790895151bd7": "Det gick inte att uppdatera arkivstatus för storyn",
+  "7a2fc6b6243c9093": ["Återställ storyn ", ["name"]],
+  "b1f08d4ed3bd56b9": ["Arkivera storyn ", ["name"]],
+  "9f8a95faf42cc770": "Otilldelade fel",
+  "2c92c403caebcdec": "Arkiverade storyer",
+  "8e4f3eae19da2d9e": "Alla aktiva storyer",
+  "8291edd601f8134e": "Projektet är inte tillgängligt",
+  "34d3e322be10a349": "Återställ filter",
+  "b522e0cc3d0dfd4e": "Global status",
+  "009fe54ef26214e2": "Användarberättelser och projekt",
+  "1f9388000692622f": ["Aktuell tråd: ", ["title"]],
+  "b5080c8611f5ee03": "Alla aktiva",
+  "5790de8641a6d29a": "Kräver åtgärd",
+  "9a1aaca9e7f952f2": "Körs"
 }

@@ -11,6 +11,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   CheckCircle2Icon,
@@ -24,7 +25,7 @@ import {
   ShieldAlertIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
@@ -36,12 +37,13 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { syncBugs } from "./bugApi";
-import { useBugOverview } from "./bugStore";
+import { useBugStories } from "./bugStories";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
 import { BugDetailDialog } from "./BugDetailDialog";
 import { BugIssueLink, BugLinks } from "./BugLinks";
 import { BugResolveDialog } from "./BugResolveDialog";
+import { parseJtaoRouteSearch } from "./routeState";
 import { refreshBugBoard, useStartBugThread } from "./useT3JtaoBridge";
 
 const COLUMNS = [
@@ -256,7 +258,8 @@ export function JtaoBugKanbanBoard({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { snapshot, error } = useBugOverview();
+  const navigate = useNavigate();
+  const { snapshot, error, selected, active, mode, story } = useBugStories();
   const startBugThread = useStartBugThread(canOperate);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<BugDialog | null>(null);
@@ -265,11 +268,26 @@ export function JtaoBugKanbanBoard({
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
   );
-  const cards = snapshot?.cards;
+  const cards = selected.cards;
+  const selectedKey = selected.key;
+  const persistSelection =
+    mode === "bugs" &&
+    snapshot !== null &&
+    (active.length > 0 || Boolean(story) || Boolean(selected.project?.archived));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pin the initial board in the URL so an incoming event can't switch stories.
+  useEffect(() => {
+    if (!persistSelection || selectedKey === story) return;
+    void navigate({
+      to: "/jtao",
+      replace: true,
+      search: (previous) => parseJtaoRouteSearch({ ...previous, mode: "bugs", story: selectedKey }),
+    });
+  }, [persistSelection, selectedKey, story, navigate]);
   const { pollIntervalMinutes, nextPollAt } = snapshot?.health.meegle ?? {};
   const nextSync = nextPollAt && parseTimestampDate(nextPollAt)?.toTimeString().slice(0, 5);
-  const draggedCard = cards?.find((card) => card.id === draggingId);
-  const selectedCard = cards?.find((card) => card.id === dialog?.id);
+  const draggedCard = cards.find((card) => card.id === draggingId);
+  const selectedCard = cards.find((card) => card.id === dialog?.id);
+  if (dialog && !selectedCard) setDialog(null);
   const sourceColumn = COLUMNS.find((column) => column.id === selectedCard?.columnStatus);
   const buckets: Record<BugColumnStatus, BugCard[]> = {
     triaging: [],
@@ -279,7 +297,7 @@ export function JtaoBugKanbanBoard({
     pending_verify: [],
     resolved: [],
   };
-  for (const card of cards ?? []) buckets[card.columnStatus].push(card);
+  for (const card of cards) buckets[card.columnStatus].push(card);
 
   async function syncBoard() {
     if (!canOperate || syncing) return;
@@ -315,7 +333,7 @@ export function JtaoBugKanbanBoard({
   function handleDrop({ active, over }: DragEndEvent) {
     setDraggingId(null);
     if (!canOperate || dialog || over?.id !== "resolved") return;
-    const card = cards?.find((candidate) => candidate.id === active.id);
+    const card = cards.find((candidate) => candidate.id === active.id);
     if (card && card.columnStatus !== "resolved" && isResolvable(card)) {
       setDialog({ kind: "resolve", id: card.id });
     }
@@ -327,9 +345,24 @@ export function JtaoBugKanbanBoard({
         electron={isElectron}
         className="@container justify-between border-b border-border max-sm:gap-2"
       >
-        <h1 className="truncate text-sm font-semibold">
-          <T>Bug board</T>
-        </h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-sm font-semibold">
+            <span className="not-last:text-muted-foreground not-last:@max-[580px]:sr-only">
+              <T>Bug board</T>
+            </span>
+            {snapshot && (active.length > 0 || selectedKey !== "all") && (
+              <span>
+                <span className="mx-2 text-muted-foreground @max-[580px]:hidden" aria-hidden>
+                  /
+                </span>
+                {selected.name}
+              </span>
+            )}
+          </h1>
+          {selected.project?.archived && (
+            <Badge variant="secondary" size="sm">{gt`Archived`}</Badge>
+          )}
+        </div>
         <div className="flex items-center gap-2 [-webkit-app-region:no-drag] @max-[360px]:gap-1.5">
           {pollIntervalMinutes !== undefined && (
             <span
@@ -381,7 +414,7 @@ export function JtaoBugKanbanBoard({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        {snapshot && focusedBugId && !cards?.some((card) => card.id === focusedBugId) && (
+        {snapshot && focusedBugId && !cards.some((card) => card.id === focusedBugId) && (
           <Alert variant="warning" size="compact">
             <AlertDescription>
               <T>The linked bug could not be found.</T>
@@ -398,7 +431,7 @@ export function JtaoBugKanbanBoard({
             onDragCancel={() => setDraggingId(null)}
             onDragEnd={handleDrop}
           >
-            <div className="min-h-0 flex-1 overflow-x-auto">
+            <div key={selectedKey} className="min-h-0 flex-1 overflow-x-auto">
               <div className="grid h-full grid-cols-[repeat(6,minmax(20rem,1fr))] gap-2.5">
                 {COLUMNS.map((column) => (
                   <BugBoardColumn

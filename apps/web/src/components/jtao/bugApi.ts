@@ -7,6 +7,7 @@ import type {
   BugOverviewSnapshot,
   BugProjectBindRequest,
   BugProjectBindResult,
+  BugProjectConfig,
   BugProjectUnbindRequest,
   BugResolveFieldsResponse,
   BugResolveRequest,
@@ -98,6 +99,13 @@ export function bindBugProject(request: BugProjectBindRequest): Promise<BugProje
 /** @public Bridge API for removing a story or group binding. */
 export function unbindBugProject(request: BugProjectUnbindRequest): Promise<unknown> {
   return postJson("/bugs/projects/unbind", request);
+}
+
+export function archiveBugProject(request: {
+  readonly projectId: string;
+  readonly archived: boolean;
+}): Promise<BugProjectConfig> {
+  return postJson("/bugs/projects/archive", request);
 }
 
 export function startBotRegistration(signal?: AbortSignal): Promise<BotRegistrationStatus> {

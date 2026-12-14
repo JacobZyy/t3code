@@ -28,7 +28,7 @@ import {
   XCircleIcon,
   ZapIcon,
 } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -582,6 +582,18 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
   }
 
   const columns = activeFilter === "archived" ? ARCHIVED_COLUMNS : STANDARD_COLUMNS;
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const filteredColumn =
+    activeFilter === "all" ? -1 : columns.findIndex((column) => buckets[column.id].length > 0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal the matching column without moving the other drag targets
+  useLayoutEffect(() => {
+    if (filteredColumn < 0) return;
+    scrollArea.current?.children[filteredColumn]?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [filteredColumn]);
+
   const activeDragItem = activeDragKey ? (itemsByKey.get(activeDragKey) ?? null) : null;
   const activeHoverAction =
     activeDragItem && overTargetId ? resolveKanbanDropAction(activeDragItem, overTargetId) : null;
@@ -675,6 +687,7 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
         ) : null}
 
         <div
+          ref={scrollArea}
           className={cn(
             "flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]",
             activeFilter === "archived" ? "*:min-w-44" : "*:min-w-[20.75rem]",

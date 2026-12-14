@@ -11,6 +11,7 @@ import {
   isBugsLocation,
   isJtaoPath,
   parseAppHref,
+  parseJtaoRouteSearch,
   readLastBugsHref,
   readLastHomeHref,
   readLastJtaoHref,
@@ -135,7 +136,7 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   const navigate = useNavigate();
   const { snapshot, connection } = useJtaoOverview({ eager: props.mode === "jtao" });
   const bugs = useBugOverview();
-  const sessionContext = useActiveSessionRepoContext([]);
+  const sessionContext = useActiveSessionRepoContext();
   const counts = snapshot?.counts ?? EMPTY_OVERVIEW_COUNTS;
   const indicatorTone = resolveRailIndicatorTone(counts);
   const jtaoTooltip = buildJtaoTooltip(counts, connection);
@@ -177,7 +178,10 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
 
   const handleSelectBugs = () => {
     if (props.mode === "bugs") {
-      void navigate({ to: "/jtao", search: { mode: "bugs" } });
+      void navigate({
+        to: "/jtao",
+        search: (previous) => ({ mode: "bugs", story: parseJtaoRouteSearch(previous).story }),
+      });
       return;
     }
     void navigate({ href: readLastBugsHref() });

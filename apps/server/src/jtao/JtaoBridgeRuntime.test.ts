@@ -314,6 +314,7 @@ describe("JtaoBridgeHttp", () => {
       responseStatus: 200,
     },
     ...[
+      "/bugs/projects/archive",
       "/bugs/threads/link",
       "/bugs/threads/unlink",
       "/bugs/workitems/link",

@@ -23503,14 +23503,7 @@
   "f3fb13a2608c7380": "Sincronización en vivo",
   "70450f976f95d20f": "Sin preparar",
   "283ae749c6d2679f": "Requiere intervención",
-  "58d8a8a5dd144055": "Bloqueadas o pendientes de fusión",
-  "4d77eb3275ae88ab": "Sin bloqueos",
-  "a282660cafce2c43": ["En espera de dependencias: ", ["count"]],
-  "2492b4788cac1413": "Tareas activas en segundo plano",
   "41e9564e384c9ca4": "Listas para enviar",
-  "5cdb032dc1e56d9d": "Fusionadas y listas para enviar",
-  "abb05d197f9e1f77": "Todo sincronizado",
-  "2558122af1fbb3ab": ["Enviadas: ", ["count"]],
   "45f47d3ba12b483c": ["Pasos ", ["done"], "/", ["total"]],
   "6d5816ac82eb5dca": "Ruta del worktree",
   "a6b06ee78000826b": ["Reintento ", ["count"], "/", ["max"]],
@@ -23518,8 +23511,6 @@
   "db19d86aef584fb3": ["Hash del commit ", ["hash"]],
   "826e107e6929cde9": "✓ Copiado",
   "5f5b5120164b4f96": "Lista de tareas",
-  "a7f7c7c39996de84": "Quitar el filtro del hilo actual",
-  "4d906a39e03b86cd": "Quitar el filtro de repositorios del hilo actual",
   "347a4e9659be69d2": "Dependencias de tareas",
   "144f278d95a2fc3c": "Tablero de tareas",
   "35bd24d1e3ea501f": ["Instala la última versión de jtao compatible con ", ["command"], "."],
@@ -23549,15 +23540,6 @@
     },
     ")"
   ],
-  "cace44c25b2529ad": "Filtrado",
-  "74ee02fd98e0b03c": [
-    "Hilo actual: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9d67576540538403": "Restablecer filtros",
   "6070dcf561b4195a": [
     "Repositorios: ",
     {
@@ -23769,5 +23751,22 @@
   "0e8ee82319aa6389": "Paso de integración",
   "226cad5a8500ba98": "Control de fusión",
   "e26a66d3e148753a": "Cancelar tarea",
-  "1ec5797185801905": "Omitir dependencias y ejecutar ahora"
+  "1ec5797185801905": "Omitir dependencias y ejecutar ahora",
+  "85f34d463b48d5df": "Historias",
+  "558d6107d6a0bafd": "Vincular historia",
+  "fb604c5756eb4d72": "Errores sin resolver",
+  "a5a1790895151bd7": "No se pudo actualizar el estado de archivo de la historia",
+  "7a2fc6b6243c9093": ["Restaurar la historia ", ["name"]],
+  "b1f08d4ed3bd56b9": ["Archivar la historia ", ["name"]],
+  "9f8a95faf42cc770": "Errores sin asignar",
+  "2c92c403caebcdec": "Historias archivadas",
+  "8e4f3eae19da2d9e": "Todas las historias activas",
+  "8291edd601f8134e": "Proyecto no disponible",
+  "34d3e322be10a349": "Restablecer filtros",
+  "b522e0cc3d0dfd4e": "Estado global",
+  "009fe54ef26214e2": "Historias y proyectos",
+  "1f9388000692622f": ["Hilo actual: ", ["title"]],
+  "b5080c8611f5ee03": "Todos los activos",
+  "5790de8641a6d29a": "Requiere intervención",
+  "9a1aaca9e7f952f2": "En ejecución"
 }

@@ -29,7 +29,7 @@ import type {
   BugProjectConfig,
 } from "./bugTypes";
 import { BugIssueLink, BugLinks, isBugLink } from "./BugLinks";
-import { normalizeRepoPath } from "./t3Context";
+import { resolveBugProjectMapping } from "./t3Context";
 
 const SYNC_STATUS = {
   not_synced: { label: msg("Not synced to Feishu"), variant: "secondary" },
@@ -44,31 +44,6 @@ const BOUNDARY = {
   needs_human: msg("Needs review"),
   unknown: msg("Ownership unknown"),
 };
-
-function mappedProject(
-  projects: readonly BugProjectConfig[],
-  card: BugCardRecord,
-  storyId?: string,
-) {
-  const workspace = normalizeRepoPath(card.workspaceRoot);
-  const matches = projects.filter((project) => {
-    if (!project.enabled) return false;
-    if (card.meegleProjectKey && card.meegleProjectKey !== project.meegleProjectKey) return false;
-    if (storyId && project.meegleStoryId && project.meegleStoryId !== storyId) return false;
-    if (workspace) {
-      return (
-        normalizeRepoPath(project.workspaceRoot) === workspace ||
-        project.boundRepos?.some(
-          (repo) => repo.workspaceRoot && normalizeRepoPath(repo.workspaceRoot) === workspace,
-        )
-      );
-    }
-    return Boolean(card.meegleProjectKey) || project.feishuChatIds.includes(card.sourceChatId);
-  });
-  const story = matches.filter((project) => storyId && project.meegleStoryId === storyId);
-  if (story.length === 1) return story[0];
-  return matches.length === 1 ? matches[0] : undefined;
-}
 
 function userName(user?: BugMeegleUser) {
   return typeof user === "string" ? user : user?.name || user?.email || user?.userKey;
@@ -280,9 +255,12 @@ export function BugDetailDialog({
   const detail = data?.detail;
   const detailError = data?.detailError || error;
   const sync = SYNC_STATUS[card.externalSyncStatus];
-  const project = mappedProject(projects, card, detail?.linkedStoryId?.toString());
-  const storyName = detail?.linkedStoryName || project?.meegleStoryName;
-  const storyId = detail?.linkedStoryId || project?.meegleStoryId;
+  const linkedStoryId = detail?.linkedStoryId?.toString();
+  const mappedCard =
+    linkedStoryId && !card.meegleStoryId ? { ...card, meegleStoryId: linkedStoryId } : card;
+  const project = resolveBugProjectMapping(mappedCard, projects);
+  const storyName = detail?.linkedStoryName || card.meegleStoryName || project?.meegleStoryName;
+  const storyId = linkedStoryId || card.meegleStoryId || project?.meegleStoryId;
   const storyUrl = project?.meegleStoryUrl;
   const fields = detail?.displayFields ?? [];
   const assignees = detail?.operators?.map(userName).filter(Boolean).join(", ");
@@ -451,7 +429,7 @@ export function BugDetailDialog({
           <Button variant="outline" onClick={onClose}>
             <T>Close</T>
           </Button>
-          <Button variant="outline" onClick={() => onStartThread(card)}>
+          <Button variant="outline" onClick={() => onStartThread(mappedCard)}>
             <MessageSquarePlusIcon aria-hidden />
             <T>Intervene in a T3 thread</T>
           </Button>

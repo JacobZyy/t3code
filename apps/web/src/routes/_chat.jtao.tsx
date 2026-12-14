@@ -6,15 +6,11 @@ import { ArrowLeftIcon } from "lucide-react";
 import { JtaoBugKanbanBoard } from "../components/jtao/JtaoBugKanbanBoard";
 import { JtaoOverviewBoard } from "../components/jtao/JtaoOverviewBoard";
 import { JtaoWorkItemDetailView } from "../components/jtao/JtaoWorkItemDetailView";
-import { matchesJtaoFilter, workItemKey } from "../components/jtao/format";
+import { workItemKey } from "../components/jtao/format";
 import { runJtaoWorkItemAction, useJtaoOverview } from "../components/jtao/jtaoStore";
 import { parseJtaoRouteSearch, type JtaoRouteSearch } from "../components/jtao/routeState";
-import { itemMatchesRepoScope, resolveActiveRepoScope } from "../components/jtao/t3Context";
 import type { JtaoFilterKey, WorkItemActionKind, WorkItemProgress } from "../components/jtao/types";
-import {
-  useActiveSessionRepoContext,
-  useStartWorkItemThread,
-} from "../components/jtao/useT3JtaoBridge";
+import { useJtaoBoardScope, useStartWorkItemThread } from "../components/jtao/useT3JtaoBridge";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -65,33 +61,8 @@ function JtaoEngineeringPage({ canOperate }: { readonly canOperate: boolean }) {
   const workspaces = snapshot?.workspaces ?? [];
   const allItems = snapshot?.items ?? [];
 
-  const sessionContext = useActiveSessionRepoContext(workspaces);
+  const { repoScope } = useJtaoBoardScope(workspaces, search);
   const startWorkItemThread = useStartWorkItemThread();
-
-  const repoScope = resolveActiveRepoScope({
-    manualProject: search.project,
-    scope: search.scope,
-    workspaces,
-    sessionProjectTitle: sessionContext.project?.title ?? null,
-    sessionWorkspacePaths: sessionContext.matchedWorkspacePaths,
-  });
-
-  const sessionScopeOption =
-    sessionContext.project && sessionContext.matchedWorkspacePaths.length > 0
-      ? {
-          title: sessionContext.project.title,
-          matchedCount: allItems.filter(
-            (item) =>
-              matchesJtaoFilter(item, activeFilter) &&
-              itemMatchesRepoScope(item, sessionContext.matchedWorkspacePaths),
-          ).length,
-        }
-      : null;
-
-  const scopedItems = allItems.filter((item) =>
-    itemMatchesRepoScope(item, repoScope.workspacePaths),
-  );
-  const visibleItems = scopedItems.filter((item) => matchesJtaoFilter(item, activeFilter));
 
   const viewMode: "kanban" | "list" | "graph" =
     search.view === "list" ? "list" : search.view === "graph" ? "graph" : "kanban";
@@ -131,20 +102,6 @@ function JtaoEngineeringPage({ canOperate }: { readonly canOperate: boolean }) {
     updateSearch({ filter });
   };
 
-  const handleProjectChange = (project: string | undefined) => {
-    updateSearch(
-      project === undefined ? { project: undefined, scope: "all" } : { project, scope: undefined },
-    );
-  };
-
-  const handleUseSessionScope = () => {
-    updateSearch({ project: undefined, scope: undefined });
-  };
-
-  const handleClearSessionScope = () => {
-    updateSearch({ project: undefined, scope: "all" });
-  };
-
   const handleViewModeChange = (nextViewMode: "kanban" | "list" | "graph") => {
     updateSearch({ view: nextViewMode === "kanban" ? undefined : nextViewMode });
   };
@@ -170,10 +127,8 @@ function JtaoEngineeringPage({ canOperate }: { readonly canOperate: boolean }) {
       <JtaoOverviewBoard
         snapshot={snapshot}
         canOperate={canOperate}
-        visibleItems={visibleItems}
         activeFilter={activeFilter}
         repoScope={repoScope}
-        sessionScopeOption={sessionScopeOption}
         viewMode={viewMode}
         connection={connection}
         backendStatus={backendStatus}
@@ -184,9 +139,6 @@ function JtaoEngineeringPage({ canOperate }: { readonly canOperate: boolean }) {
         restarting={restarting}
         onSelectItem={(item) => handleSelectItem(item.workspacePath, item.id)}
         onFilterChange={handleFilterChange}
-        onProjectChange={handleProjectChange}
-        onUseSessionScope={handleUseSessionScope}
-        onClearSessionScope={handleClearSessionScope}
         onViewModeChange={handleViewModeChange}
         onResetFilters={handleResetFilters}
         onAction={(target, action) => void handleAction(target, action)}

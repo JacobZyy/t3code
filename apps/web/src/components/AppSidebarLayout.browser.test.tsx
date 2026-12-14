@@ -53,14 +53,19 @@ describe("board navigation", () => {
     const { x, y } = home.element().getBoundingClientRect();
     expect(homeWidth).toBeGreaterThan(48);
 
-    for (const button of [workItems, bugs]) {
-      await button.click();
-      await expect.element(button).toHaveAttribute("aria-pressed", "true");
-      await expect.element(toggle).not.toBeInTheDocument();
-      expect(screen.container.querySelector('[data-sidebar="rail"]')).toBeNull();
-      expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
-      expect(main.element().getBoundingClientRect().left).toBe(48);
-    }
+    await workItems.click();
+    await expect.element(workItems).toHaveAttribute("aria-pressed", "true");
+    const filters = screen.getByTestId("jtao-sidebar");
+    await expect.element(filters).toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.container.querySelector('[data-sidebar="rail"]')).toBeNull();
+    expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
+    expect(main.element().getBoundingClientRect().left).toBeGreaterThan(48);
+    await toggle.click();
+    await expect.element(filters).not.toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
+    expect(main.element().getBoundingClientRect().left).toBe(48);
     const title = screen.getByText("Page title");
     const boardTitleLeft = title.element().getBoundingClientRect().left;
     await home.click();
@@ -71,10 +76,22 @@ describe("board navigation", () => {
 
     await act(() => screen.router!.navigate({ to: "/jtao", search: { mode: "bugs" } }));
     await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
+    const stories = screen.getByTestId("jtao-bug-story-sidebar");
+    await expect.element(stories).toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(main.element().getBoundingClientRect().left).toBeGreaterThan(48);
+    await userEvent.keyboard("{Control>}b{/Control}");
+    await expect.element(stories).not.toBeVisible();
     expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
     expect(main.element().getBoundingClientRect().left).toBe(48);
     expect(title.element().getBoundingClientRect().left).toBe(boardTitleLeft);
+    await toggle.click();
+    await expect.element(stories).toBeVisible();
+    await workItems.click();
+    await expect.element(filters).not.toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     await userEvent.keyboard("{Control>}b{/Control}");
+    await expect.element(filters).toBeVisible();
     await home.click();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     await toggle.click();
@@ -100,6 +117,12 @@ describe("board navigation", () => {
       await expect.element(sheet).not.toBeInTheDocument();
       expect(screen.router!.state.location.href).toBe(href);
       expect(screen.getByRole("main").element().getBoundingClientRect().left).toBe(0);
+      if (mode === "jtao") {
+        await toggle.click();
+        await sheet.getByRole("button", { name: /^Running/ }).click();
+        await expect.element(sheet).not.toBeInTheDocument();
+        expect(screen.router!.state.location.search).toEqual({ filter: "running" });
+      }
     }
   });
 });
