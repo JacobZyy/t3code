@@ -51,6 +51,7 @@ export interface BugProjectConfig {
   readonly meegleStoryName?: string;
   readonly meegleStoryUrl?: string;
   readonly meegleStoryFieldKey?: string;
+  readonly storyWorkspaceRoot?: string;
   readonly targetBranch?: string;
   readonly boundRepos?: readonly BugBoundRepo[];
   readonly enabled: boolean;

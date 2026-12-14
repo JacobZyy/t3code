@@ -1,13 +1,15 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { readProjects } from "../../state/entities";
+import { readProjects, waitForProject } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { projectEnvironment } from "../../state/projects";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -25,11 +27,13 @@ import type {
   BugResolveFieldsResponse,
   BugSyncResult,
 } from "./bugTypes";
+import { useJtaoOverview } from "./jtaoStore";
 import { parseJtaoRouteSearch } from "./routeState";
 
 vi.mock("../Sidebar", () => ({ default: () => null }));
 vi.mock("../../state/entities", { spy: true });
 vi.mock("../../state/environments", { spy: true });
+vi.mock("./jtaoStore", { spy: true });
 
 const BUG: BugCard = {
   id: "bug-checkout",
@@ -74,6 +78,52 @@ const PROJECT: BugProjectConfig = {
   meegleResolveFieldKey: "",
   enabled: true,
 };
+
+const STORY = {
+  ...PROJECT,
+  meegleStoryName: "Improve checkout",
+  boundRepos: [
+    { name: "checkout-web", workspaceRoot: BUG.workspaceRoot },
+    { name: "web alias", workspaceRoot: `${BUG.workspaceRoot}/` },
+    { name: "checkout-api", workspaceRoot: "/repos/api" },
+    { name: "docs", gitUrl: "https://example.com/docs.git" },
+  ],
+};
+
+const LOCAL_PROJECT = {
+  id: ProjectId.make("commerce"),
+  environmentId: EnvironmentId.make("local"),
+  title: "Commerce",
+  workspaceRoot: BUG.workspaceRoot,
+  repositoryIdentity: null,
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: BUG.createdAt,
+  updatedAt: BUG.updatedAt,
+};
+
+const ACTIVE_LINK = {
+  workspacePath: BUG.workspaceRoot,
+  workItemId: "fix-checkout",
+  title: "Restore selection",
+  state: "running",
+  branch: "fix/checkout",
+  commitHash: "",
+};
+
+function readBugDraft(projectId: ProjectId) {
+  const drafts = useComposerDraftStore.getState();
+  const draft = drafts.getDraftSessionByProjectRef({
+    environmentId: LOCAL_PROJECT.environmentId,
+    projectId,
+  });
+  if (!draft) throw new Error(`No draft for project ${projectId}`);
+  return {
+    ...draft,
+    prompt: drafts.getComposerDraft(draft.draftId)?.prompt,
+    [Symbol.dispose]: () => drafts.clearDraftThread(draft.draftId),
+  };
+}
 
 const LARK_HEALTH: BugBridgeHealth["lark"] = {
   mode: "lark_cli",
@@ -161,42 +211,156 @@ it.each([
   },
   { meegleWorkItemId: "", meegleUrl: "", heading: `Investigate bug: ${BUG.title}` },
 ])(
-  "opens a compact bug thread draft for $heading",
+  "opens a compact single-repo draft for $heading when the story has no workspace",
   async ({ meegleWorkItemId, meegleUrl, heading }) => {
     const card = { ...BUG, meegleWorkItemId, meegleUrl };
-    const environmentId = EnvironmentId.make("local");
-    const projectId = ProjectId.make("commerce");
+    const { environmentId, id: projectId } = LOCAL_PROJECT;
     using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
-    using _projects = vi.mocked(readProjects).mockReturnValue([
-      {
-        id: projectId,
-        environmentId,
-        title: "Commerce",
-        workspaceRoot: card.workspaceRoot,
-        repositoryIdentity: null,
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: card.createdAt,
-        updatedAt: card.updatedAt,
-      },
-    ]);
-    using _fetch = stubBugRequests(() => bugSnapshot([card]));
+    using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT]);
+    using _fetch = stubBugRequests(() => ({ ...bugSnapshot([card]), projects: [STORY] }));
     await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
 
     await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
 
-    const drafts = useComposerDraftStore.getState();
-    const { draftId } = drafts.getDraftSessionByProjectRef({ environmentId, projectId })!;
-    using _draft = { [Symbol.dispose]: () => drafts.clearDraftThread(draftId) };
-    const prompt = drafts.getComposerDraft(draftId)?.prompt;
-    expect(prompt).not.toContain(card.description);
-    expect(prompt?.split("\n")).toEqual([
+    using draft = readBugDraft(projectId);
+    expect(draft.envMode).toBe("local");
+    expect(draft.prompt).not.toContain(card.description);
+    expect(draft.prompt?.split("\n")).toEqual([
       heading,
       ...(meegleUrl ? [`Feishu issue: ${meegleUrl}`] : []),
       `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
     ]);
   },
 );
+
+it("creates a local story project with each bound checkout once and opens its draft", async () => {
+  const { environmentId } = LOCAL_PROJECT;
+  const storyWorkspaceRoot = "/stories/checkout";
+  const story = {
+    ...STORY,
+    workspaceRoot: "/repos/shared",
+    storyWorkspaceRoot,
+    meegleStoryName: " Improve checkout ",
+  };
+  const project = {
+    ...LOCAL_PROJECT,
+    workspaceRoot: storyWorkspaceRoot,
+    title: STORY.meegleStoryName,
+  };
+  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  using projects = vi
+    .mocked(readProjects)
+    .mockReturnValue([
+      LOCAL_PROJECT,
+      { ...project, id: ProjectId.make("old"), archivedAt: BUG.updatedAt },
+      { ...project, environmentId: EnvironmentId.make("remote") },
+    ]);
+  using create = vi
+    .spyOn(projectEnvironment.create, "run")
+    .mockImplementation((_, { input }) =>
+      Effect.succeed({ ...project, id: input.projectId, deletedAt: null }),
+    );
+  using wait = vi.mocked(waitForProject).mockImplementation(async ({ projectId }) => {
+    const created = { ...project, id: projectId };
+    projects.mockReturnValue([LOCAL_PROJECT, created]);
+    return created;
+  });
+  using _fetch = stubBugRequests(() => ({
+    ...bugSnapshot([BUG]),
+    projects: [{ ...PROJECT, id: "other", workspaceRoot: "/repos/other" }, story],
+  }));
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
+
+  expect(create).toHaveBeenCalledTimes(1);
+  const { projectId } = create.mock.calls[0]![1].input;
+  expect(create.mock.calls[0]![1]).toEqual({
+    environmentId,
+    input: {
+      projectId,
+      title: "Improve checkout",
+      workspaceRoot: storyWorkspaceRoot,
+      createWorkspaceRootIfMissing: true,
+      defaultModelSelection: null,
+      trackedFolders: [
+        { path: BUG.workspaceRoot, name: "checkout-web" },
+        { path: "/repos/api", name: "checkout-api" },
+        { path: "/repos/shared", name: "shared" },
+      ],
+    },
+  });
+  expect(wait).toHaveBeenCalledWith({ environmentId, projectId }, 3_000);
+  using draft = readBugDraft(projectId);
+  expect(draft.envMode).toBe("local");
+  expect(draft.prompt?.split("\n").at(-1)).toBe(
+    `Story repos & branches: see \`STORY_REPOS.md\` or run \`jtao-bridge bug show ${BUG.id}\`.`,
+  );
+});
+
+it("reuses the story project and adds only missing repos without replacing manual folders", async () => {
+  const { environmentId } = LOCAL_PROJECT;
+  const story = { ...STORY, storyWorkspaceRoot: "/stories/checkout" };
+  const project = {
+    ...LOCAL_PROJECT,
+    id: ProjectId.make("story"),
+    title: story.meegleStoryName,
+    workspaceRoot: `${story.storyWorkspaceRoot}/`,
+    trackedFolders: [
+      { path: `${BUG.workspaceRoot}/`, name: "Custom web name" },
+      { path: "/repos/manual", name: "Manual" },
+    ],
+  };
+  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT, project]);
+  using update = vi
+    .spyOn(projectEnvironment.update, "run")
+    .mockReturnValue(Effect.succeed({ ...project, deletedAt: null }));
+  using _fetch = stubBugRequests(() => ({ ...bugSnapshot([BUG]), projects: [story] }));
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
+
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update.mock.calls[0]![1]).toEqual({
+    environmentId,
+    input: {
+      projectId: project.id,
+      trackFolders: [{ path: "/repos/api", name: "checkout-api" }],
+    },
+  });
+  using draft = readBugDraft(project.id);
+  expect(draft.envMode).toBe("local");
+});
+
+it("keeps an active linked worktree and its branch ahead of the story workspace", async () => {
+  const { environmentId, id: projectId } = LOCAL_PROJECT;
+  const worktreePath = "/worktrees/fix-checkout";
+  using _overview = vi.mocked(useJtaoOverview, { deep: true, partial: true }).mockReturnValue({
+    snapshot: {
+      items: [
+        {
+          id: ACTIVE_LINK.workItemId,
+          state: "running",
+          projectPath: BUG.workspaceRoot,
+          workspacePath: ACTIVE_LINK.workspacePath,
+          worktreePath,
+          primaryBranch: ACTIVE_LINK.branch,
+        },
+      ],
+    },
+  });
+  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT]);
+  using _fetch = stubBugRequests(() => ({
+    ...bugSnapshot([{ ...BUG, linkedWorkItems: [ACTIVE_LINK] }]),
+    projects: [{ ...STORY, storyWorkspaceRoot: "/stories/checkout" }],
+  }));
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
+
+  using draft = readBugDraft(projectId);
+  expect(draft).toMatchObject({ envMode: "worktree", worktreePath, branch: ACTIVE_LINK.branch });
+  expect(draft.prompt).not.toContain("STORY_REPOS.md");
+});
 
 it("opens an outside-ownership bug with live Feishu fields, ordered comments, and local actions", async () => {
   await page.viewport(1440, 960);
@@ -205,16 +369,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     columnStatus: "out_of_scope",
     boundaryVerdict: "out_of_scope_backend",
     meegleUrl: "https://project.feishu.cn/commerce/issue/detail/42",
-    linkedWorkItems: [
-      {
-        workspacePath: BUG.workspaceRoot,
-        workItemId: "fix-checkout",
-        title: "Restore selection",
-        state: "running",
-        branch: "fix/checkout",
-        commitHash: "",
-      },
-    ],
+    linkedWorkItems: [ACTIVE_LINK],
   };
   const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
   const imageUrl = "https://example.com/checkout.png";

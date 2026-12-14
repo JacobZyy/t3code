@@ -1,3 +1,6 @@
+import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts";
+import { fileBasename } from "@t3tools/shared/path";
+import type { BugCard, BugProjectConfig } from "./bugTypes";
 import { effectiveStateLabel, findFocusNode, nodeStatusText } from "./format";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
 
@@ -20,6 +23,52 @@ export function normalizeRepoPath(raw: string): string {
   const replaced = raw.trim().replaceAll("\\", "/");
   if (replaced.length <= 1) return replaced;
   return replaced.replace(/\/+$/, "") || "/";
+}
+
+export function resolveBugProjectMapping(card: BugCard, projects: readonly BugProjectConfig[]) {
+  const candidates = projects.filter(
+    (project) =>
+      project.enabled &&
+      (!card.meegleProjectKey || project.meegleProjectKey === card.meegleProjectKey),
+  );
+  const root = normalizeRepoPath(card.workspaceRoot);
+  if (root) {
+    const matches = candidates.filter(
+      (project) =>
+        normalizeRepoPath(project.workspaceRoot) === root ||
+        project.boundRepos?.some((repo) => normalizeRepoPath(repo.workspaceRoot ?? "") === root),
+    );
+    if (matches.length === 1) return matches[0];
+  }
+  const matches = card.meegleProjectKey
+    ? candidates
+    : candidates.filter((project) => project.feishuChatIds.includes(card.sourceChatId));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function resolveBugStoryProjectPlan(card: BugCard, projects: readonly BugProjectConfig[]) {
+  const mapping = resolveBugProjectMapping(card, projects);
+  const workspaceRoot = mapping?.storyWorkspaceRoot?.trim();
+  if (!mapping || !workspaceRoot) return null;
+
+  const folders = new Map<string, ProjectTrackedFolder>();
+  const addRepo = (rawPath?: string, repoName?: string) => {
+    const path = rawPath?.trim();
+    if (!path || folders.size >= PROJECT_TRACKED_FOLDERS_MAX) return;
+    const key = normalizeRepoPath(path);
+    if (folders.has(key)) return;
+    const name = (repoName?.trim() || fileBasename(path)).slice(0, 128).trimEnd();
+    folders.set(key, { path, name });
+  };
+  for (const repo of mapping.boundRepos ?? []) addRepo(repo.workspaceRoot, repo.name);
+  addRepo(mapping.workspaceRoot);
+
+  if (!mapping.meegleStoryName && !mapping.meegleStoryId && folders.size <= 1) return null;
+  return {
+    title: mapping.meegleStoryName?.trim() || mapping.name,
+    workspaceRoot,
+    trackedFolders: Array.from(folders.values()),
+  };
 }
 
 export function pathsOverlap(a: string, b: string): boolean {

@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { readLastUsedProjectKey, useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import { m } from "../../i18n/messages";
 import { newProjectId } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -31,6 +32,8 @@ import {
   findMatchingT3Project,
   matchJtaoWorkspacesForProject,
   normalizeRepoPath,
+  resolveBugProjectMapping,
+  resolveBugStoryProjectPlan,
 } from "./t3Context";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
 
@@ -112,6 +115,7 @@ type JtaoThreadTarget = Pick<
   WorkItemProgress,
   "projectPath" | "workspacePath" | "projectLabel" | "worktreePath" | "primaryBranch" | "commit"
 >;
+type BugStoryProjectPlan = NonNullable<ReturnType<typeof resolveBugStoryProjectPlan>>;
 
 function useOpenJtaoThread(projectScope: "all" | "primary") {
   const handleNewThread = useNewThreadHandler();
@@ -119,36 +123,79 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
+  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
 
-  return async (target: JtaoThreadTarget, prompt: string) => {
+  return async (target: JtaoThreadTarget | BugStoryProjectPlan, prompt: string) => {
     const projects = readProjects();
     const currentProjects =
       projectScope === "primary"
         ? projects.filter((project) => project.environmentId === primaryEnvironmentId)
         : projects;
-    const matchedProject = findMatchingT3Project(target, currentProjects);
+    const isStory = "trackedFolders" in target;
+    const repoPath = isStory ? target.workspaceRoot : target.projectPath || target.workspacePath;
+    const storyRoot = isStory ? normalizeRepoPath(repoPath) : null;
+    const matchedProject = isStory
+      ? currentProjects.find(
+          (project) =>
+            project.archivedAt == null && normalizeRepoPath(project.workspaceRoot) === storyRoot,
+        )
+      : findMatchingT3Project(target, currentProjects);
     let projectRef: ScopedProjectRef | null = matchedProject
       ? scopeProjectRef(matchedProject.environmentId, matchedProject.id)
       : null;
 
-    const repoPath = target.projectPath || target.workspacePath;
+    if (isStory && matchedProject) {
+      const tracked = new Set(
+        matchedProject.trackedFolders?.map((folder) => normalizeRepoPath(folder.path)),
+      );
+      const missingFolders = target.trackedFolders.filter(
+        (folder) => !tracked.has(normalizeRepoPath(folder.path)),
+      );
+      const titleChanged = matchedProject.title !== target.title;
+      if (titleChanged || missingFolders.length > 0) {
+        const result = await updateProject({
+          environmentId: matchedProject.environmentId,
+          input: {
+            projectId: matchedProject.id,
+            ...(titleChanged ? { title: target.title } : {}),
+            ...(missingFolders.length > 0 ? { trackFolders: missingFolders } : {}),
+          },
+        });
+        if (result._tag === "Failure") {
+          reportProjectFailure(
+            missingFolders.length > 0
+              ? m(msg("Failed to add folder"))
+              : m(msg("Failed to rename project")),
+            result,
+          );
+          return false;
+        }
+      }
+    }
+
     if (!projectRef && primaryEnvironmentId && repoPath) {
       const projectId = newProjectId();
       const createResult = await createProject({
         environmentId: primaryEnvironmentId,
         input: {
           projectId,
-          title: target.projectLabel || inferProjectTitleFromPath(repoPath),
-          workspaceRoot: repoPath,
-          createWorkspaceRootIfMissing: false,
+          ...(isStory
+            ? target
+            : {
+                title: target.projectLabel || inferProjectTitleFromPath(repoPath),
+                workspaceRoot: repoPath,
+              }),
+          createWorkspaceRootIfMissing: isStory,
           defaultModelSelection: null,
         },
       });
-      if (createResult._tag === "Success") {
-        const candidateRef = scopeProjectRef(primaryEnvironmentId, projectId);
-        await waitForProject(candidateRef, 3_000).catch(() => null);
-        projectRef = candidateRef;
+      if (createResult._tag === "Failure") {
+        reportProjectFailure(m(msg("Failed to add project")), createResult);
+        return false;
       }
+      const candidateRef = scopeProjectRef(primaryEnvironmentId, projectId);
+      await waitForProject(candidateRef, 3_000).catch(() => null);
+      projectRef = candidateRef;
     }
 
     if (!projectRef) {
@@ -161,12 +208,15 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
     }
 
     const projectRoot = matchedProject?.workspaceRoot ?? repoPath;
-    const worktreePath = target.worktreePath;
-    if (worktreePath && normalizeRepoPath(worktreePath) !== normalizeRepoPath(projectRoot)) {
+    if (
+      !isStory &&
+      target.worktreePath &&
+      normalizeRepoPath(target.worktreePath) !== normalizeRepoPath(projectRoot)
+    ) {
       return handleNewThread(projectRef, {
         prompt,
         envMode: "worktree",
-        worktreePath,
+        worktreePath: target.worktreePath,
         branch: target.commit?.branch ?? target.primaryBranch ?? null,
       });
     }
@@ -194,41 +244,48 @@ export function useStartBugThread() {
   const { snapshot } = useJtaoOverview();
 
   return async (card: BugCard, projects: readonly BugProjectConfig[]) => {
-    const activeLink = card.linkedWorkItems.find((link) => link.state !== "done");
+    const activeLink = card.linkedWorkItems.find(
+      (link) => link.state !== "done" && link.state !== "cancelled",
+    );
     const link =
       activeLink ?? (card.linkedWorkItems.length === 1 ? card.linkedWorkItems[0] : undefined);
     const workItem = snapshot?.items.find(
-      (item) => item.id === link?.workItemId && item.workspacePath === link.workspacePath,
+      (item) =>
+        item.id === link?.workItemId &&
+        normalizeRepoPath(item.workspacePath) === normalizeRepoPath(link.workspacePath),
     );
-    const mappings = projects.filter((project) => {
-      if (!project.enabled) return false;
-      return card.meegleProjectKey
-        ? project.meegleProjectKey === card.meegleProjectKey
-        : project.feishuChatIds.includes(card.sourceChatId);
-    });
-    const mapping = mappings.length === 1 ? mappings[0] : undefined;
-    const workspacePath = card.workspaceRoot || link?.workspacePath || mapping?.workspaceRoot || "";
-    if (!workspacePath && !workItem) {
-      toastManager.add({ type: "error", title: m(msg("Map this bug to a repository first")) });
-      return;
-    }
+    const hasActiveWorktree =
+      activeLink &&
+      workItem?.worktreePath?.trim() &&
+      !workItem.archived &&
+      workItem.state !== "done" &&
+      workItem.state !== "cancelled" &&
+      normalizeRepoPath(workItem.worktreePath) !==
+        normalizeRepoPath(workItem.projectPath || workItem.workspacePath);
+    const storyPlan = hasActiveWorktree ? null : resolveBugStoryProjectPlan(card, projects);
 
     const prompt = [
       `Investigate bug: ${card.meegleWorkItemId ? `#${card.meegleWorkItemId} ` : ""}${card.title}`,
       card.meegleUrl && `Feishu issue: ${card.meegleUrl}`,
       // oxlint-disable-next-line t3code/no-em-dash-copy -- Keep the specified separator between the card ID and the CLI command.
       `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
+      storyPlan &&
+        `Story repos & branches: see \`STORY_REPOS.md\` or run \`jtao-bridge bug show ${card.id}\`.`,
     ]
       .filter(Boolean)
       .join("\n");
 
-    await openThread(
-      workItem ?? {
-        workspacePath,
-        projectPath: "",
-        projectLabel: mapping?.name ?? "",
-      },
-      prompt,
-    );
+    const target = storyPlan ?? workItem;
+    if (target) {
+      await openThread(target, prompt);
+      return;
+    }
+    const mapping = resolveBugProjectMapping(card, projects);
+    const workspacePath = card.workspaceRoot || link?.workspacePath || mapping?.workspaceRoot;
+    if (!workspacePath) {
+      toastManager.add({ type: "error", title: m(msg("Map this bug to a repository first")) });
+      return;
+    }
+    await openThread({ workspacePath, projectPath: "", projectLabel: mapping?.name ?? "" }, prompt);
   };
 }
