@@ -23780,5 +23780,10 @@
   "74c1b9ef3efc786c": "Bug reavaliado",
   "8a86e5bf2bb9bc9c": "Não foi possível reavaliar o bug",
   "03a1522a3a3a4916": ["Todos os repositórios da história (", ["count"], ")"],
-  "38760c2e8978894f": "Reavaliar"
+  "38760c2e8978894f": "Reavaliar",
+  "28872c706efb3717": "Disparar correções Solo automaticamente",
+  "32e4b3d0ebcc46f9": "Inicia automaticamente uma correção do jtao Solo quando a triagem confirma uma causa local no frontend.",
+  "9e78a1886149f864": "Disparar Solo",
+  "0cbc659bc1fba617": "Correção Solo disparada",
+  "6f696b31b2799eaa": "Não foi possível disparar a correção Solo"
 }

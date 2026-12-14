@@ -23883,5 +23883,10 @@
   "74c1b9ef3efc786c": "Bug réévalué",
   "8a86e5bf2bb9bc9c": "Impossible de réévaluer le bug",
   "03a1522a3a3a4916": ["Tous les dépôts de la story (", ["count"], ")"],
-  "38760c2e8978894f": "Réévaluer"
+  "38760c2e8978894f": "Réévaluer",
+  "28872c706efb3717": "Lancer automatiquement les correctifs Solo",
+  "32e4b3d0ebcc46f9": "Démarre automatiquement un correctif jtao Solo lorsque le triage confirme une cause locale côté frontend.",
+  "9e78a1886149f864": "Lancer Solo",
+  "0cbc659bc1fba617": "Correctif Solo lancé",
+  "6f696b31b2799eaa": "Impossible de lancer le correctif Solo"
 }

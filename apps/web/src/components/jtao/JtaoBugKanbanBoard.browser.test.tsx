@@ -1318,10 +1318,12 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   const interval = drawer.getByRole("spinbutton", { name: "Meegle auto-sync interval (minutes)" });
   const assigned = drawer.getByRole("switch", { name: "Only sync bugs assigned to me" });
   const mute = drawer.getByRole("switch", { name: "Mute group chats" });
+  const autoDispatch = drawer.getByRole("switch", { name: "Auto-dispatch Solo fixes" });
   await expect.element(name).toBeDisabled();
   await expect.element(interval).toBeDisabled();
   await expect.element(assigned).toBeDisabled();
   await expect.element(mute).toBeDisabled();
+  await expect.element(autoDispatch).toBeDisabled();
   await expect.element(form).not.toBeInTheDocument();
   await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
 
@@ -1330,10 +1332,12 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(interval).toHaveValue(20);
   await expect.element(assigned).toBeChecked();
   await expect.element(mute).toBeChecked();
+  await expect.element(autoDispatch).not.toBeChecked();
   await interval.fill("0");
   await expect.element(save).toBeEnabled();
   await assigned.click();
   await mute.click();
+  await autoDispatch.click();
   await name.fill("Checkout QA");
   await story.fill(storyUrl);
   await bindButton.click();
@@ -1369,6 +1373,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     meeglePollIntervalMinutes: 0,
     onlyAssignedToMe: false,
     groupChatMuted: false,
+    autoDispatchFix: true,
     projects: [{ ...bound, name: "Checkout QA", targetBranch: "release/checkout" }],
   });
 
@@ -1376,6 +1381,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(interval).toHaveValue(0);
   await expect.element(assigned).not.toBeChecked();
   await expect.element(mute).not.toBeChecked();
+  await expect.element(autoDispatch).toBeChecked();
   await mute.click();
   await save.click();
   await expect.element(drawer).not.toBeInTheDocument();
@@ -1841,4 +1847,80 @@ it("polls Feishu registration through completion and refreshes settings without 
   expect(poll).toHaveBeenCalledTimes(3);
   expect(fetchConfig).toHaveBeenCalledTimes(2);
   expect(fetchOverview).toHaveBeenCalledTimes(1);
+});
+
+it("dispatches a Solo fix for verified frontend bugs from the card and detail dialog", async () => {
+  await page.viewport(1280, 900);
+  const readyCard: BugCard = {
+    ...BUG,
+    id: "bug_ready",
+    title: "Hide batch actions on All tab",
+    columnStatus: "triaging",
+    boundaryVerdict: "frontend_local",
+    evidenceRefs: ["file:src/AllProducts.tsx:48"],
+    workspaceRoot: "/repos/commerce",
+    linkedWorkItems: [],
+  };
+  const needsHumanCard: BugCard = {
+    ...BUG,
+    id: "bug_human",
+    title: "Payment page fails",
+    columnStatus: "needs_human",
+    boundaryVerdict: "needs_human",
+    evidenceRefs: [],
+    linkedWorkItems: [],
+  };
+  let cards: readonly BugCard[] = [readyCard, needsHumanCard];
+  const dispatch = vi.fn(async (request: Request) => {
+    expect(request.method).toBe("POST");
+    const body = (await request.json()) as { bugId: string };
+    expect(body).toEqual({ bugId: readyCard.id });
+    const updated: BugCard = {
+      ...readyCard,
+      columnStatus: "fixing",
+      linkedWorkItems: [
+        {
+          workspacePath: "/repos/commerce",
+          workItemId: "fix-ready-1",
+          title: readyCard.title,
+          state: "running",
+          branch: "",
+          commitHash: "",
+        },
+      ],
+      updatedAt: "2026-12-14T15:00:00Z",
+    };
+    cards = [updated, needsHumanCard];
+    return Response.json(updated);
+  });
+  using _fetch = stubBugRequests(() => bugSnapshot(cards), {
+    "/api/jtao-bridge/bugs/dispatch-fix": dispatch,
+    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card: cards[0] }),
+    "/api/jtao-bridge/bugs/overview": () => Response.json(bugSnapshot(cards)),
+  });
+
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  const readyArticle = screen.getByRole("article", { name: readyCard.title });
+  const humanArticle = screen.getByRole("article", { name: needsHumanCard.title });
+  await expect.element(readyArticle.getByRole("button", { name: "Dispatch Solo" })).toBeVisible();
+  await expect
+    .element(humanArticle.getByRole("button", { name: "Dispatch Solo" }))
+    .not.toBeInTheDocument();
+
+  await readyArticle.getByRole("button", { name: readyCard.title }).click();
+  const dialog = page.getByRole("dialog", { name: readyCard.title });
+  await dialog.getByRole("button", { name: "Dispatch Solo" }).click();
+
+  await expect
+    .element(dialog.getByRole("button", { name: "Dispatch Solo" }))
+    .not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: /Auto-fixing/ })
+        .getByRole("article", { name: readyCard.title }),
+    )
+    .toBeVisible();
 });

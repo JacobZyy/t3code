@@ -4,6 +4,7 @@ import type {
   BugBridgeConfig,
   BugCard,
   BugDetailResponse,
+  BugDispatchFixRequest,
   BugOverviewSnapshot,
   BugProjectBindRequest,
   BugProjectBindResult,
@@ -95,6 +96,10 @@ export function syncBugs(request: BugSyncRequest = {}): Promise<BugSyncResult> {
 
 export function triageBug(bugId: string): Promise<unknown> {
   return postJson("/bugs/triage", { bugId } satisfies BugTriageRequest);
+}
+
+export function dispatchBugFix(request: BugDispatchFixRequest): Promise<BugCard> {
+  return postJson("/bugs/dispatch-fix", request);
 }
 
 export function bindBugProject(request: BugProjectBindRequest): Promise<BugProjectBindResult> {

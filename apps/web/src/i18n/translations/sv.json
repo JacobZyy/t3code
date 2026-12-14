@@ -23613,5 +23613,10 @@
   "74c1b9ef3efc786c": "Felet har bedömts på nytt",
   "8a86e5bf2bb9bc9c": "Det gick inte att bedöma felet på nytt",
   "03a1522a3a3a4916": ["Alla kodförråd för användarberättelsen (", ["count"], ")"],
-  "38760c2e8978894f": "Bedöm på nytt"
+  "38760c2e8978894f": "Bedöm på nytt",
+  "28872c706efb3717": "Skicka Solo-fixar automatiskt",
+  "32e4b3d0ebcc46f9": "Startar automatiskt en jtao Solo-fix när triageringen bekräftar en lokal frontend-orsak.",
+  "9e78a1886149f864": "Starta Solo",
+  "0cbc659bc1fba617": "Solo-fix startad",
+  "6f696b31b2799eaa": "Kunde inte starta Solo-fix"
 }

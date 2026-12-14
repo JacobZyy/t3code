@@ -36,11 +36,11 @@ import { Button, InlineButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { syncBugs } from "./bugApi";
+import { dispatchBugFix, syncBugs } from "./bugApi";
 import { useBugStories } from "./bugStories";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
-import { BugDetailDialog } from "./BugDetailDialog";
+import { BugDetailDialog, canDispatchSoloFix } from "./BugDetailDialog";
 import { BugIssueLink, BugLinks } from "./BugLinks";
 import { BugResolveDialog } from "./BugResolveDialog";
 import { parseJtaoRouteSearch } from "./routeState";
@@ -93,12 +93,16 @@ function BugBoardCard({
   card,
   focused,
   canOperate,
+  dispatching,
+  onDispatchFix,
   onOpenDialog,
   onStartThread,
 }: {
   readonly card: BugCard;
   readonly focused: boolean;
   readonly canOperate: boolean;
+  readonly dispatching: boolean;
+  readonly onDispatchFix: (card: BugCard) => void;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
@@ -172,6 +176,18 @@ function BugBoardCard({
               <T>Intervene in a T3 thread</T>
             </Button>
           )}
+          {canOperate && canDispatchSoloFix(card) && (
+            <Button
+              variant="outline"
+              size="xs-multiline"
+              disabled={dispatching}
+              aria-busy={dispatching}
+              onClick={() => onDispatchFix(card)}
+            >
+              {dispatching ? <Spinner aria-hidden /> : <WrenchIcon aria-hidden />}
+              <T>Dispatch Solo</T>
+            </Button>
+          )}
           {canOperate && (
             <Button
               variant="outline"
@@ -193,6 +209,8 @@ function BugBoardColumn({
   cards,
   focusedBugId,
   canOperate,
+  dispatchingIds,
+  onDispatchFix,
   onOpenDialog,
   onStartThread,
 }: {
@@ -200,6 +218,8 @@ function BugBoardColumn({
   readonly cards: readonly BugCard[];
   readonly focusedBugId: string | undefined;
   readonly canOperate: boolean;
+  readonly dispatchingIds: ReadonlySet<string>;
+  readonly onDispatchFix: (card: BugCard) => void;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
@@ -235,6 +255,8 @@ function BugBoardColumn({
             card={card}
             focused={focusedBugId === card.id}
             canOperate={canOperate}
+            dispatching={dispatchingIds.has(card.id)}
+            onDispatchFix={onDispatchFix}
             onOpenDialog={onOpenDialog}
             onStartThread={onStartThread}
           />
@@ -264,6 +286,7 @@ export function JtaoBugKanbanBoard({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<BugDialog | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [dispatchingIds, setDispatchingIds] = useState<ReadonlySet<string>>(() => new Set());
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -328,6 +351,34 @@ export function JtaoBugKanbanBoard({
       });
     }
     setSyncing(false);
+  }
+
+  async function dispatchFix(card: BugCard) {
+    if (!canOperate || dispatchingIds.has(card.id)) return false;
+    setDispatchingIds((current) => new Set(current).add(card.id));
+    let dispatched = false;
+    try {
+      await dispatchBugFix({ bugId: card.id });
+      await refreshBugBoard();
+      toastManager.add({
+        type: "success",
+        title: gt`Solo fix dispatched`,
+        description: card.title,
+      });
+      dispatched = true;
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not dispatch Solo fix`,
+        description: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+    setDispatchingIds((current) => {
+      const next = new Set(current);
+      next.delete(card.id);
+      return next;
+    });
+    return dispatched;
   }
 
   function handleDrop({ active, over }: DragEndEvent) {
@@ -440,6 +491,8 @@ export function JtaoBugKanbanBoard({
                     cards={buckets[column.id]}
                     focusedBugId={focusedBugId}
                     canOperate={canOperate}
+                    dispatchingIds={dispatchingIds}
+                    onDispatchFix={(card) => void dispatchFix(card)}
                     onOpenDialog={setDialog}
                     onStartThread={(card) => void startBugThread(card, snapshot.projects)}
                   />
@@ -473,7 +526,9 @@ export function JtaoBugKanbanBoard({
             sourceColumnLabel={m(sourceColumn.label)}
             canOperate={canOperate}
             canResolve={canOperate && isResolvable(selectedCard)}
+            dispatching={dispatchingIds.has(selectedCard.id)}
             onClose={() => setDialog(null)}
+            onDispatchFix={dispatchFix}
             onResolve={() => setDialog({ kind: "resolve", id: selectedCard.id })}
             onStartThread={(card) => {
               setDialog(null);

@@ -55,13 +55,21 @@ const DELIVERY_MODES = {
 const SYNC_OPTIONS = [
   {
     key: "onlyAssignedToMe",
+    defaultChecked: true,
     label: msg("Only sync bugs assigned to me"),
     help: msg("Includes bugs where you’re one of several assignees."),
   },
   {
     key: "groupChatMuted",
+    defaultChecked: true,
     label: msg("Mute group chats"),
     help: msg("Update statuses and add comments in Feishu Project without posting to group chats."),
+  },
+  {
+    key: "autoDispatchFix",
+    defaultChecked: false,
+    label: msg("Auto-dispatch Solo fixes"),
+    help: msg("Automatically start a jtao Solo fix when triage verifies a local frontend cause."),
   },
 ] as const;
 
@@ -605,13 +613,13 @@ function BugConfigForm({
                 <T>Set to 0 for manual sync only. Syncing manually restarts the interval.</T>
               </p>
             </div>
-            {SYNC_OPTIONS.map(({ key, label, help }) => (
+            {SYNC_OPTIONS.map(({ key, defaultChecked, label, help }) => (
               <div key={key} className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor={`${id}-${key}`}>{m(label)}</Label>
                   <Switch
                     id={`${id}-${key}`}
-                    checked={draft[key] ?? config[key] ?? true}
+                    checked={draft[key] ?? config[key] ?? defaultChecked}
                     onCheckedChange={(checked) => setDraft({ ...draft, [key]: checked })}
                     aria-describedby={`${id}-${key}-help`}
                     disabled={disabled}

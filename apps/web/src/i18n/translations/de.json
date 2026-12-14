@@ -23846,5 +23846,10 @@
   "74c1b9ef3efc786c": "Fehler neu eingestuft",
   "8a86e5bf2bb9bc9c": "Fehler konnte nicht neu eingestuft werden",
   "03a1522a3a3a4916": ["Alle Repositorys der Story (", ["count"], ")"],
-  "38760c2e8978894f": "Neu einstufen"
+  "38760c2e8978894f": "Neu einstufen",
+  "28872c706efb3717": "Solo-Fixes automatisch auslösen",
+  "32e4b3d0ebcc46f9": "Startet automatisch einen jtao-Solo-Fix, wenn die Triage eine lokale Frontend-Ursache bestätigt.",
+  "9e78a1886149f864": "Solo starten",
+  "0cbc659bc1fba617": "Solo-Fix gestartet",
+  "6f696b31b2799eaa": "Solo-Fix konnte nicht gestartet werden"
 }

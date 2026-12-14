@@ -6,6 +6,7 @@ import {
   ImageIcon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
+  WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -291,13 +292,27 @@ function BugComments({ comments }: { readonly comments: readonly BugCommentItem[
   );
 }
 
+export function canDispatchSoloFix(card: BugCardRecord) {
+  return (
+    card.columnStatus !== "resolved" &&
+    card.columnStatus !== "fixing" &&
+    card.externalSyncStatus !== "syncing" &&
+    card.boundaryVerdict === "frontend_local" &&
+    Boolean(card.workspaceRoot) &&
+    card.evidenceRefs.length > 0 &&
+    card.linkedWorkItems.every((item) => item.state === "done")
+  );
+}
+
 export function BugDetailDialog({
   card: selectedCard,
   projects,
   sourceColumnLabel,
   canOperate,
   canResolve,
+  dispatching,
   onClose,
+  onDispatchFix,
   onResolve,
   onStartThread,
 }: {
@@ -306,7 +321,9 @@ export function BugDetailDialog({
   readonly sourceColumnLabel: string;
   readonly canOperate: boolean;
   readonly canResolve: boolean;
+  readonly dispatching: boolean;
   readonly onClose: () => void;
+  readonly onDispatchFix: (card: BugCardRecord) => Promise<boolean>;
   readonly onResolve: () => void;
   readonly onStartThread: (card: BugCardRecord) => void;
 }) {
@@ -345,12 +362,20 @@ export function BugDetailDialog({
   }
   const decisionQuestions = [...new Set(card.decisionQuestions)];
   const canRetriage = canOperate && card.columnStatus !== "resolved";
+  const canDispatch = canOperate && canDispatchSoloFix(card);
   const hasTriage =
     card.triageSummary ||
     card.boundaryReason ||
     decisionQuestions.length > 0 ||
     card.resolutionReasonFinal ||
     card.externalSyncError;
+
+  async function dispatchFix() {
+    if (!canDispatch || dispatching) return;
+    if (await onDispatchFix(card)) {
+      refresh();
+    }
+  }
 
   async function retriage() {
     if (!canRetriage || triaging) return;
@@ -543,6 +568,17 @@ export function BugDetailDialog({
             <MessageSquarePlusIcon aria-hidden />
             <T>Intervene in a T3 thread</T>
           </Button>
+          {canDispatch && (
+            <Button
+              variant="outline"
+              disabled={dispatching}
+              aria-busy={dispatching}
+              onClick={() => void dispatchFix()}
+            >
+              {dispatching ? <Spinner aria-hidden /> : <WrenchIcon aria-hidden />}
+              <T>Dispatch Solo</T>
+            </Button>
+          )}
           {canResolve && (
             <Button onClick={onResolve}>
               {card.externalSyncStatus === "sync_failed" ? (

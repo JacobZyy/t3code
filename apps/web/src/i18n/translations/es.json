@@ -23772,5 +23772,10 @@
   "74c1b9ef3efc786c": "Error reclasificado",
   "8a86e5bf2bb9bc9c": "No se pudo reclasificar el error",
   "03a1522a3a3a4916": ["Todos los repositorios de la historia (", ["count"], ")"],
-  "38760c2e8978894f": "Reclasificar"
+  "38760c2e8978894f": "Reclasificar",
+  "28872c706efb3717": "Despachar correcciones Solo automáticamente",
+  "32e4b3d0ebcc46f9": "Inicia automáticamente una corrección de jtao Solo cuando la evaluación confirma una causa local en el frontend.",
+  "9e78a1886149f864": "Lanzar Solo",
+  "0cbc659bc1fba617": "Corrección Solo iniciada",
+  "6f696b31b2799eaa": "No se pudo iniciar la corrección Solo"
 }

@@ -25407,5 +25407,10 @@
   "74c1b9ef3efc786c": "Ponownie oceniono błąd",
   "8a86e5bf2bb9bc9c": "Nie udało się ponownie ocenić błędu",
   "03a1522a3a3a4916": ["Wszystkie repozytoria historyjki (", ["count"], ")"],
-  "38760c2e8978894f": "Oceń ponownie"
+  "38760c2e8978894f": "Oceń ponownie",
+  "28872c706efb3717": "Automatycznie uruchamiaj poprawki Solo",
+  "32e4b3d0ebcc46f9": "Automatycznie uruchamia poprawkę jtao Solo, gdy triage potwierdzi lokalną przyczynę we frontendzie.",
+  "9e78a1886149f864": "Uruchom Solo",
+  "0cbc659bc1fba617": "Uruchomiono poprawkę Solo",
+  "6f696b31b2799eaa": "Nie udało się uruchomić poprawki Solo"
 }

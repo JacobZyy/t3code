@@ -23475,5 +23475,10 @@
   "74c1b9ef3efc786c": "Bug re-triaged",
   "8a86e5bf2bb9bc9c": "Could not re-triage bug",
   "03a1522a3a3a4916": ["All story repositories (", ["count"], ")"],
-  "38760c2e8978894f": "Re-triage"
+  "38760c2e8978894f": "Re-triage",
+  "28872c706efb3717": "Auto-dispatch Solo fixes",
+  "32e4b3d0ebcc46f9": "Automatically start a jtao Solo fix when triage verifies a local frontend cause.",
+  "9e78a1886149f864": "Dispatch Solo",
+  "0cbc659bc1fba617": "Solo fix dispatched",
+  "6f696b31b2799eaa": "Could not dispatch Solo fix"
 }
