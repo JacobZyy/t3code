@@ -173,25 +173,29 @@ export function useBugDialogData<T>(
   bugId: string,
   load: (id: string, signal: AbortSignal) => Promise<T>,
 ) {
-  const [result, setResult] = useState<
-    { data: T; error?: never } | { data?: never; error: string }
-  >();
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ revision: number; data?: T; error?: string }>();
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch on dialog mount and cancel the bridge request when the card closes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel stale bridge requests when the dialog refreshes or closes.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void load(bugId, signal).then(
       (data) => {
-        if (!signal.aborted) setResult({ data });
+        if (!signal.aborted) setResult({ revision, data });
       },
       (cause: unknown) => {
         if (!signal.aborted)
-          setResult({ error: cause instanceof Error ? cause.message : String(cause) });
+          setResult({ revision, error: cause instanceof Error ? cause.message : String(cause) });
       },
     );
     return () => controller.abort();
-  }, [bugId, load]);
+  }, [bugId, load, revision]);
 
-  return { loading: !result, data: result?.data, error: result?.error };
+  return {
+    loading: result?.revision !== revision,
+    data: result?.data,
+    error: result?.error,
+    refresh: () => setRevision((current) => current + 1),
+  };
 }

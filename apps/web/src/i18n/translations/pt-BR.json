@@ -23776,5 +23776,9 @@
   "1f9388000692622f": ["Thread atual: ", ["title"]],
   "b5080c8611f5ee03": "Todos os ativos",
   "5790de8641a6d29a": "Requer intervenção",
-  "9a1aaca9e7f952f2": "Em execução"
+  "9a1aaca9e7f952f2": "Em execução",
+  "74c1b9ef3efc786c": "Bug reavaliado",
+  "8a86e5bf2bb9bc9c": "Não foi possível reavaliar o bug",
+  "03a1522a3a3a4916": ["Todos os repositórios da história (", ["count"], ")"],
+  "38760c2e8978894f": "Reavaliar"
 }

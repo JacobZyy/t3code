@@ -23609,5 +23609,9 @@
   "1f9388000692622f": ["Aktuell tråd: ", ["title"]],
   "b5080c8611f5ee03": "Alla aktiva",
   "5790de8641a6d29a": "Kräver åtgärd",
-  "9a1aaca9e7f952f2": "Körs"
+  "9a1aaca9e7f952f2": "Körs",
+  "74c1b9ef3efc786c": "Felet har bedömts på nytt",
+  "8a86e5bf2bb9bc9c": "Det gick inte att bedöma felet på nytt",
+  "03a1522a3a3a4916": ["Alla kodförråd för användarberättelsen (", ["count"], ")"],
+  "38760c2e8978894f": "Bedöm på nytt"
 }

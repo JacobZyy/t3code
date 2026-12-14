@@ -23842,5 +23842,9 @@
   "1f9388000692622f": ["Aktueller Thread: ", ["title"]],
   "b5080c8611f5ee03": "Alle aktiven",
   "5790de8641a6d29a": "Eingriff erforderlich",
-  "9a1aaca9e7f952f2": "In Ausführung"
+  "9a1aaca9e7f952f2": "In Ausführung",
+  "74c1b9ef3efc786c": "Fehler neu eingestuft",
+  "8a86e5bf2bb9bc9c": "Fehler konnte nicht neu eingestuft werden",
+  "03a1522a3a3a4916": ["Alle Repositorys der Story (", ["count"], ")"],
+  "38760c2e8978894f": "Neu einstufen"
 }

@@ -35,6 +35,14 @@ export interface BugBoundRepo {
   readonly state?: string;
 }
 
+export interface BugMatchedRepo {
+  readonly name: string;
+  readonly workspaceRoot?: string;
+  readonly branch?: string;
+  readonly repoRole?: string;
+  readonly reason?: string;
+}
+
 export interface BugProjectConfig {
   readonly id: string;
   readonly name: string;
@@ -155,6 +163,7 @@ export interface BugCard {
   readonly externalSyncStatus: BugExternalSyncStatus;
   readonly externalSyncError: string;
   readonly workspaceRoot: string;
+  readonly matchedRepos?: readonly BugMatchedRepo[];
   readonly linkedThreads?: readonly BugThreadLink[];
   readonly linkedWorkItems: readonly BugWorkItemLink[];
   readonly createdAt: string;

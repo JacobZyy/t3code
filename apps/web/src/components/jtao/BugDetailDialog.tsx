@@ -1,5 +1,13 @@
+import { fileBasename } from "@t3tools/shared/path";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ArrowUpRightIcon, ImageIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ImageIcon,
+  MessageSquarePlusIcon,
+  RefreshCwIcon,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -8,6 +16,7 @@ import { OpenMediaLink } from "../media/OpenMediaLink";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogClose,
@@ -19,17 +28,20 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
-import { fetchBugDetail, fetchBugImage } from "./bugApi";
+import { toastManager } from "../ui/toast";
+import { fetchBugDetail, fetchBugImage, triageBug } from "./bugApi";
 import { useBugDialogData } from "./bugStore";
 import type {
   BugCardRecord,
   BugCommentItem,
   BugDisplayField,
+  BugMatchedRepo,
   BugMeegleUser,
   BugProjectConfig,
 } from "./bugTypes";
 import { BugIssueLink, BugLinks, isBugLink } from "./BugLinks";
-import { resolveBugProjectMapping } from "./t3Context";
+import { normalizeRepoPath, resolveBugProjectMapping } from "./t3Context";
+import { refreshBugBoard } from "./useT3JtaoBridge";
 
 const SYNC_STATUS = {
   not_synced: { label: msg("Not synced to Feishu"), variant: "secondary" },
@@ -45,6 +57,60 @@ const BOUNDARY = {
   unknown: msg("Ownership unknown"),
 };
 
+function resolveBugRelevantRepos(
+  card: BugCardRecord,
+  project: BugProjectConfig | undefined,
+): readonly BugMatchedRepo[] {
+  if (card.matchedRepos?.length) return card.matchedRepos;
+
+  const root = normalizeRepoPath(card.workspaceRoot);
+  const paths = new Set([
+    root,
+    ...card.linkedWorkItems.map((item) => normalizeRepoPath(item.workspacePath)),
+  ]);
+  const bound = project?.boundRepos ?? [];
+  const singleRoot = bound.length === 1 ? project?.workspaceRoot : undefined;
+  const relevant: BugMatchedRepo[] = [];
+  for (const path of paths) {
+    if (!path) continue;
+    const match = bound.find(
+      (repo) => normalizeRepoPath(repo.workspaceRoot || singleRoot || "") === path,
+    );
+    if (match) relevant.push(match);
+    if (relevant.length === 3) break;
+  }
+  if (relevant.length || !root) return relevant;
+  return [{ name: fileBasename(root), workspaceRoot: root }];
+}
+
+function BugRepoList({
+  repos,
+  targetBranch,
+}: {
+  readonly repos: readonly BugMatchedRepo[];
+  readonly targetBranch: string | undefined;
+}) {
+  return (
+    <ul className="space-y-1.5">
+      {repos.map((repo) => (
+        <li key={`${repo.name}:${repo.workspaceRoot ?? ""}:${repo.branch ?? ""}`}>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span>{repo.name}</span>
+            {repo.repoRole && (
+              <Badge variant="secondary" size="sm">
+                {repo.repoRole}
+              </Badge>
+            )}
+            {(repo.branch || targetBranch) && (
+              <code className="text-xs text-muted-foreground">{repo.branch || targetBranch}</code>
+            )}
+          </div>
+          {repo.reason && <p className="text-xs text-muted-foreground">{repo.reason}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 function userName(user?: BugMeegleUser) {
   return typeof user === "string" ? user : user?.name || user?.email || user?.userKey;
 }
@@ -246,12 +312,17 @@ export function BugDetailDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { loading, data, error } = useBugDialogData(selectedCard.id, fetchBugDetail);
+  const { loading, data, error, refresh } = useBugDialogData(selectedCard.id, fetchBugDetail);
+  const [triaging, setTriaging] = useState(false);
   // Link changes don't bump the bug timestamp. Prefer the streaming overview on ties.
   const card =
     data?.card && Date.parse(data.card.updatedAt) > Date.parse(selectedCard.updatedAt)
       ? { ...selectedCard, ...data.card }
-      : selectedCard;
+      : !selectedCard.matchedRepos?.length &&
+          data?.card?.matchedRepos?.length &&
+          data.card.updatedAt === selectedCard.updatedAt
+        ? { ...selectedCard, matchedRepos: data.card.matchedRepos }
+        : selectedCard;
   const detail = data?.detail;
   const detailError = data?.detailError || error;
   const sync = SYNC_STATUS[card.externalSyncStatus];
@@ -259,6 +330,8 @@ export function BugDetailDialog({
   const mappedCard =
     linkedStoryId && !card.meegleStoryId ? { ...card, meegleStoryId: linkedStoryId } : card;
   const project = resolveBugProjectMapping(mappedCard, projects);
+  const relevantRepos = resolveBugRelevantRepos(card, project);
+  const boundRepos = project?.boundRepos ?? [];
   const storyName = detail?.linkedStoryName || card.meegleStoryName || project?.meegleStoryName;
   const storyId = linkedStoryId || card.meegleStoryId || project?.meegleStoryId;
   const storyUrl = project?.meegleStoryUrl;
@@ -271,12 +344,31 @@ export function BugDetailDialog({
     if (isBugLink(url) && !images.has(url)) images.set(url, index);
   }
   const decisionQuestions = [...new Set(card.decisionQuestions)];
+  const canRetriage = canOperate && card.columnStatus !== "resolved";
   const hasTriage =
     card.triageSummary ||
     card.boundaryReason ||
     decisionQuestions.length > 0 ||
     card.resolutionReasonFinal ||
     card.externalSyncError;
+
+  async function retriage() {
+    if (!canRetriage || triaging) return;
+    setTriaging(true);
+    try {
+      await triageBug(card.id);
+      refresh();
+      await refreshBugBoard();
+      toastManager.add({ type: "success", title: gt`Bug re-triaged` });
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not re-triage bug`,
+        description: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+    setTriaging(false);
+  }
 
   return (
     <Dialog
@@ -358,24 +450,28 @@ export function BugDetailDialog({
                       {field.valueText}
                     </DetailField>
                   ))}
-                <DetailField label={gt`Mapped repositories`}>
-                  {project?.boundRepos?.length ? (
-                    <ul>
-                      {project.boundRepos.map((repo) => (
-                        <li key={`${repo.name}:${repo.branch ?? ""}`}>
-                          <span>{repo.name}</span>{" "}
-                          <code className="text-xs text-muted-foreground">
-                            {repo.branch || project.targetBranch}
-                          </code>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    [card.workspaceRoot || project?.workspaceRoot, project?.targetBranch]
-                      .filter(Boolean)
-                      .join(" · ")
-                  )}
-                </DetailField>
+                {(relevantRepos.length > 0 || boundRepos.length > 0) && (
+                  <DetailField label={gt`Mapped repositories`}>
+                    {relevantRepos.length > 0 && (
+                      <BugRepoList repos={relevantRepos} targetBranch={project?.targetBranch} />
+                    )}
+                    {boundRepos.length > relevantRepos.length && (
+                      <Collapsible>
+                        <CollapsibleTrigger
+                          render={<Button variant="ghost-muted" size="xs-multiline" />}
+                        >
+                          <ChevronDownIcon aria-hidden className="in-aria-expanded:rotate-180" />
+                          {gt`All story repositories (${{ count: boundRepos.length }})`}
+                        </CollapsibleTrigger>
+                        <CollapsiblePanel>
+                          <div className="ms-3 mt-1 border-s border-border ps-3">
+                            <BugRepoList repos={boundRepos} targetBranch={project?.targetBranch} />
+                          </div>
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    )}
+                  </DetailField>
+                )}
               </dl>
             </section>
             {(description || images.size > 0) && (
@@ -387,11 +483,25 @@ export function BugDetailDialog({
                 {images.size > 0 && <BugDetailImages bugId={card.id} images={images} />}
               </section>
             )}
-            {hasTriage && (
+            {(hasTriage || canRetriage) && (
               <section className="space-y-2">
-                <h3 className="font-medium">
-                  <T>Local triage</T>
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-medium">
+                    <T>Local triage</T>
+                  </h3>
+                  {canRetriage && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={triaging}
+                      aria-busy={triaging}
+                      onClick={() => void retriage()}
+                    >
+                      {triaging ? <Spinner aria-hidden /> : <RefreshCwIcon aria-hidden />}
+                      <T>Re-triage</T>
+                    </Button>
+                  )}
+                </div>
                 {card.triageSummary && <p className="whitespace-pre-wrap">{card.triageSummary}</p>}
                 {card.boundaryReason && card.boundaryReason !== card.triageSummary && (
                   <p className="whitespace-pre-wrap text-muted-foreground">{card.boundaryReason}</p>

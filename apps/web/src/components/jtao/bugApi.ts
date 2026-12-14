@@ -14,6 +14,7 @@ import type {
   BugSyncRequest,
   BugSyncResult,
   BugThreadLink,
+  BugTriageRequest,
   BugWorkItemLink,
 } from "./bugTypes";
 
@@ -90,6 +91,10 @@ export function updateBugConfig(patch: Partial<BugBridgeConfig>): Promise<BugBri
 
 export function syncBugs(request: BugSyncRequest = {}): Promise<BugSyncResult> {
   return postJson("/bugs/sync", request);
+}
+
+export function triageBug(bugId: string): Promise<unknown> {
+  return postJson("/bugs/triage", { bugId } satisfies BugTriageRequest);
 }
 
 export function bindBugProject(request: BugProjectBindRequest): Promise<BugProjectBindResult> {

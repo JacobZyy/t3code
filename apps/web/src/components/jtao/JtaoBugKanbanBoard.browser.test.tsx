@@ -499,7 +499,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
   const dialog = page.getByRole("dialog", { name: BUG.title });
   await expect.element(dialog.getByText("No comments")).toBeVisible();
   await expect
-    .element(dialog.getByRole("button", { name: /Link existing|Unlink/ }))
+    .element(dialog.getByRole("button", { name: /Link existing|Unlink|Re-triage/ }))
     .not.toBeInTheDocument();
   await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
   await dialog.getByRole("button", { name: "Link existing thread" }).click();
@@ -776,6 +776,111 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   await expect.element(dialog).not.toBeInTheDocument();
 });
 
+it("shows only the bug's matched repositories until the full story is expanded", async () => {
+  await page.viewport(1280, 900);
+  const matchedRepos = [
+    {
+      name: "checkout-api",
+      repoRole: "backend",
+      branch: "fix/variants",
+      reason: "Owns the address endpoint.",
+    },
+    { name: "shared-types" },
+  ];
+  const boundRepos = [
+    { name: "checkout-web", workspaceRoot: BUG.workspaceRoot },
+    ...matchedRepos.map(({ name }) => ({ name })),
+    ...Array.from({ length: 9 }, (_, index) => ({ name: `service-${index}` })),
+  ];
+  const snapshot = {
+    ...bugSnapshot([{ ...BUG, matchedRepos: [] }]),
+    projects: [{ ...STORY, boundRepos }],
+  };
+  using _fetch = stubBugRequests(() => snapshot, {
+    "/api/jtao-bridge/bugs/detail": () =>
+      Response.json({ ok: true, card: { ...BUG, matchedRepos }, detail: { workItemId: "42" } }),
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  await expect.element(dialog.getByText("Owns the address endpoint.")).toBeVisible();
+  await expect.element(dialog.getByText("checkout-api")).toBeVisible();
+  await expect.element(dialog.getByText("backend")).toBeVisible();
+  await expect.element(dialog.getByText("fix/variants")).toBeVisible();
+  await expect.element(dialog.getByText("shared-types")).toBeVisible();
+  expect(dialog.getByRole("listitem").all()).toHaveLength(2);
+  const all = dialog.getByRole("button", { name: "All story repositories (12)" });
+  await expect.element(all).toHaveAttribute("aria-expanded", "false");
+  await expect.element(dialog.getByText("checkout-web")).not.toBeInTheDocument();
+  await all.click();
+  await expect.element(dialog.getByText("checkout-web")).toBeVisible();
+  await expect.element(dialog.getByText("service-8")).toBeVisible();
+  await all.click();
+  await expect.element(dialog.getByText("service-8")).not.toBeInTheDocument();
+});
+
+it("re-triages the open bug and refreshes its workspace matches, column and live details", async () => {
+  await page.viewport(1280, 900);
+  let card: BugCard = {
+    ...BUG,
+    triageSummary: "",
+    workspaceRoot: "/worktrees/fix-checkout",
+    matchedRepos: [],
+    linkedWorkItems: [
+      ACTIVE_LINK,
+      { ...ACTIVE_LINK, workspacePath: "/repos/api/", title: "Check API" },
+    ],
+  };
+  const finish = Promise.withResolvers<Response>();
+  const triage = vi.fn((_request: Request) => finish.promise);
+  const detail = vi.fn(() =>
+    Response.json({ ok: true, card, detail: { workItemId: "42", statusName: card.columnStatus } }),
+  );
+  using _fetch = stubBugRequests(() => ({ ...bugSnapshot([card]), projects: [STORY] }), {
+    "/api/jtao-bridge/bugs/detail": detail,
+    "/api/jtao-bridge/bugs/triage": triage,
+  });
+  await using screen = await render(
+    <ToastProvider>
+      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate />
+    </ToastProvider>,
+  );
+  await screen.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  await expect.element(dialog.getByText("pending_verify")).toBeVisible();
+  await expect.element(dialog.getByText("checkout-web")).toBeVisible();
+  await expect.element(dialog.getByText("checkout-api")).toBeVisible();
+  await expect.element(dialog.getByText("web alias")).not.toBeInTheDocument();
+  const button = dialog.getByRole("button", { name: "Re-triage" });
+  await button.click();
+  await expect.element(button).toBeDisabled();
+  await expect.element(button).toHaveAttribute("aria-busy", "true");
+  expect(triage).toHaveBeenCalledTimes(1);
+  const request = triage.mock.calls[0]![0];
+  expect(request.method).toBe("POST");
+  expect(await request.json()).toEqual({ bugId: BUG.id });
+  card = {
+    ...card,
+    columnStatus: "needs_human",
+    matchedRepos: [{ name: "checkout-api" }],
+    updatedAt: "2026-12-10T12:01:00Z",
+  };
+  finish.resolve(Response.json(card));
+  await expect.element(page.getByText("Bug re-triaged")).toBeVisible();
+  await expect.element(dialog.getByText("Needs my input")).toBeVisible();
+  await expect.element(dialog.getByText("needs_human")).toBeVisible();
+  await expect.element(dialog.getByText("checkout-web")).not.toBeInTheDocument();
+  await expect.element(button).toBeEnabled();
+  expect(detail).toHaveBeenCalledTimes(2);
+
+  triage.mockResolvedValueOnce(Response.json({ error: "Analysis unavailable" }, { status: 502 }));
+  await button.click();
+  await expect.element(page.getByText("Could not re-triage bug")).toBeVisible();
+  await expect.element(page.getByText("Analysis unavailable")).toBeVisible();
+  await expect.element(button).toBeEnabled();
+  expect(detail).toHaveBeenCalledTimes(2);
+});
+
 it("loads missing Feishu fields once per project without reusing another bug's values", async () => {
   await page.viewport(1280, 900);
   const fields = Promise.withResolvers<Response>();
@@ -984,6 +1089,7 @@ it("falls back to local details and retries failed Feishu sync from the resolved
   await resolved.getByRole("button", { name: card.title }).click();
   const detail = page.getByRole("dialog", { name: card.title });
   await expect.element(detail.getByRole("alert").getByText("Meegle offline")).toBeVisible();
+  await expect.element(detail.getByText("commerce", { exact: true })).toBeVisible();
   await expect.element(detail.getByText(card.description)).toBeVisible();
   await expect.element(detail.getByText(card.externalSyncError)).toBeVisible();
   await expect
@@ -991,6 +1097,7 @@ it("falls back to local details and retries failed Feishu sync from the resolved
     .not.toBeInTheDocument();
   await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
   await expect.element(detail.getByRole("button", { name: "Retry Feishu sync" })).toBeVisible();
+  await expect.element(detail.getByRole("button", { name: "Re-triage" })).not.toBeInTheDocument();
   await detail.getByRole("button", { name: "Close" }).click();
   await expect.element(resolved.getByRole("button", { name: "Move bug" })).not.toBeInTheDocument();
   await retry.click();

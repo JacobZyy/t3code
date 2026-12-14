@@ -23471,5 +23471,9 @@
   "1f9388000692622f": ["Current thread: ", ["title"]],
   "b5080c8611f5ee03": "All active",
   "5790de8641a6d29a": "Needs intervention",
-  "9a1aaca9e7f952f2": "Running"
+  "9a1aaca9e7f952f2": "Running",
+  "74c1b9ef3efc786c": "Bug re-triaged",
+  "8a86e5bf2bb9bc9c": "Could not re-triage bug",
+  "03a1522a3a3a4916": ["All story repositories (", ["count"], ")"],
+  "38760c2e8978894f": "Re-triage"
 }

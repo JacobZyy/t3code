@@ -25403,5 +25403,9 @@
   "1f9388000692622f": ["Bieżący wątek: ", ["title"]],
   "b5080c8611f5ee03": "Wszystkie aktywne",
   "5790de8641a6d29a": "Wymaga interwencji",
-  "9a1aaca9e7f952f2": "W toku"
+  "9a1aaca9e7f952f2": "W toku",
+  "74c1b9ef3efc786c": "Ponownie oceniono błąd",
+  "8a86e5bf2bb9bc9c": "Nie udało się ponownie ocenić błędu",
+  "03a1522a3a3a4916": ["Wszystkie repozytoria historyjki (", ["count"], ")"],
+  "38760c2e8978894f": "Oceń ponownie"
 }
