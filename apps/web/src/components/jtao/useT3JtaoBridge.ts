@@ -214,21 +214,13 @@ export function useStartBugThread() {
     }
 
     const prompt = [
-      `Please help investigate this Feishu bug: ${card.title} (${card.id}).`,
-      card.meegleUrl,
-      card.description,
-      card.triageSummary && `Triage: ${card.triageSummary}`,
-      card.boundaryReason && `Ownership: ${card.boundaryReason}`,
-      card.decisionQuestions.join("\n"),
-      card.handoffDraft,
-      card.verifyGuide && `Retest: ${card.verifyGuide}`,
-      ...card.evidenceRefs,
-      ...card.linkedWorkItems.map((item) =>
-        `WorkItem: ${item.workItemId} ${item.title} ${item.branch} ${item.commitHash}`.trim(),
-      ),
+      `Investigate bug: ${card.meegleWorkItemId ? `#${card.meegleWorkItemId} ` : ""}${card.title}`,
+      card.meegleUrl && `Feishu issue: ${card.meegleUrl}`,
+      // oxlint-disable-next-line t3code/no-em-dash-copy -- Keep the specified separator between the card ID and the CLI command.
+      `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
     ]
       .filter(Boolean)
-      .join("\n\n");
+      .join("\n");
 
     await openThread(
       workItem ?? {

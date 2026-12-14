@@ -1,9 +1,13 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { readProjects } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -22,15 +26,8 @@ import type {
 import { parseJtaoRouteSearch } from "./routeState";
 
 vi.mock("../Sidebar", () => ({ default: () => null }));
-vi.mock("./useT3JtaoBridge", () => ({
-  useActiveSessionRepoContext: () => ({
-    project: null,
-    projectKey: null,
-    matchedWorkspacePaths: [],
-  }),
-  useStartBugThread: () => async () => {},
-  useStartWorkItemThread: () => async () => {},
-}));
+vi.mock("../../state/entities", { spy: true });
+vi.mock("../../state/environments", { spy: true });
 
 const BUG: BugCard = {
   id: "bug-checkout",
@@ -132,6 +129,51 @@ function stubBugRequests(
     }
   });
 }
+
+it.each([
+  {
+    meegleWorkItemId: "42",
+    meegleUrl: "https://project.feishu.cn/commerce/bug/detail/42",
+    heading: `Investigate bug: #42 ${BUG.title}`,
+  },
+  { meegleWorkItemId: "", meegleUrl: "", heading: `Investigate bug: ${BUG.title}` },
+])(
+  "opens a compact bug thread draft for $heading",
+  async ({ meegleWorkItemId, meegleUrl, heading }) => {
+    const card = { ...BUG, meegleWorkItemId, meegleUrl };
+    const environmentId = EnvironmentId.make("local");
+    const projectId = ProjectId.make("commerce");
+    using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+    using _projects = vi.mocked(readProjects).mockReturnValue([
+      {
+        id: projectId,
+        environmentId,
+        title: "Commerce",
+        workspaceRoot: card.workspaceRoot,
+        repositoryIdentity: null,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: card.createdAt,
+        updatedAt: card.updatedAt,
+      },
+    ]);
+    using _fetch = stubBugRequests(() => bugSnapshot([card]));
+    await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+
+    await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
+
+    const drafts = useComposerDraftStore.getState();
+    const { draftId } = drafts.getDraftSessionByProjectRef({ environmentId, projectId })!;
+    using _draft = { [Symbol.dispose]: () => drafts.clearDraftThread(draftId) };
+    const prompt = drafts.getComposerDraft(draftId)?.prompt;
+    expect(prompt).not.toContain(card.description);
+    expect(prompt?.split("\n")).toEqual([
+      heading,
+      ...(meegleUrl ? [`Feishu issue: ${meegleUrl}`] : []),
+      `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
+    ]);
+  },
+);
 
 it("resolves directly from auto-fixing on drop and resets the chat reply opt-in after cancellation", async () => {
   await page.viewport(1440, 800);
