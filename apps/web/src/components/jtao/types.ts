@@ -172,9 +172,70 @@ export interface WorkItemProgress {
   readonly edges?: readonly WorkItemEdge[];
 }
 
+export type DeployRestartMode = "none" | "jtao_self" | "t3_bridge" | "command" | "manual_app";
+
+export interface DeployTargetConfig {
+  readonly id: string;
+  readonly label: string;
+  readonly workspacePath: string;
+  readonly kind: "app" | "binary" | "service";
+  readonly detect: {
+    readonly strategy: "symlink_commit_dir" | "binary_mtime" | "command";
+    readonly path: string;
+    readonly command: string;
+    readonly processMatch: string;
+  };
+  readonly actions: {
+    readonly installCommand: string;
+    readonly restartMode: DeployRestartMode | "";
+    readonly restartCommand: string;
+    readonly timeoutSec: number;
+  };
+}
+
+export interface DeployJob {
+  readonly jobId: string;
+  readonly action: "install" | "restart";
+  readonly status: "running" | "succeeded" | "failed";
+  readonly startedAt: string;
+  readonly finishedAt?: string;
+  readonly error?: string;
+  readonly logTail: string;
+}
+
+export interface DeployTargetStatus extends Pick<
+  DeployTargetConfig,
+  "id" | "label" | "workspacePath" | "kind"
+> {
+  readonly syncState: "synced" | "outdated" | "restart_required" | "running" | "failed" | "unknown";
+  readonly headCommit: string;
+  readonly headShortHash: string;
+  readonly headSubject: string;
+  readonly headCommittedAt?: string;
+  readonly installedCommit: string;
+  readonly installedShortHash: string;
+  readonly installedAt?: string;
+  readonly pendingCommits: readonly {
+    readonly hash: string;
+    readonly shortHash: string;
+    readonly subject: string;
+    readonly committedAt: string;
+  }[];
+  readonly pendingCount: number;
+  readonly dirtyWorktree: boolean;
+  readonly runningVersionStale: boolean;
+  readonly runningDetail: string;
+  readonly canInstall: boolean;
+  readonly canRestart: boolean;
+  readonly restartMode: DeployRestartMode;
+  readonly activeJob?: DeployJob;
+  readonly error?: string;
+}
+
 export interface OverviewSnapshot {
   readonly generatedAt: string;
   readonly workspaces: readonly WorkspaceSummary[];
+  readonly deployTargets?: readonly DeployTargetStatus[];
   readonly counts: OverviewCounts;
   readonly items: readonly WorkItemProgress[];
 }

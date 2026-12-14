@@ -42,7 +42,10 @@ class JtaoBridgeUnavailableError extends Schema.TaggedError<
 
 export class JtaoBridgeRuntime extends Context.Service<
   JtaoBridgeRuntime,
-  { readonly ensureBackend: Effect.Effect<string, JtaoBridgeUnavailableError> }
+  {
+    readonly ensureBackend: Effect.Effect<string, JtaoBridgeUnavailableError>;
+    readonly restart: Effect.Effect<string, JtaoBridgeUnavailableError>;
+  }
 >()("t3/jtao/JtaoBridgeRuntime") {}
 
 const make = Effect.gen(function* () {
@@ -50,11 +53,10 @@ const make = Effect.gen(function* () {
   const externalUrl = env.JTAO_BRIDGE_URL?.trim();
   if (externalUrl) {
     const origin = isLoopbackBackendUrl(externalUrl);
-    return JtaoBridgeRuntime.of({
-      ensureBackend: origin
-        ? Effect.succeed(origin)
-        : Effect.fail(new JtaoBridgeUnavailableError({ reason: "invalid_external_url" })),
-    });
+    const ensureBackend = origin
+      ? Effect.succeed(origin)
+      : Effect.fail(new JtaoBridgeUnavailableError({ reason: "invalid_external_url" }));
+    return JtaoBridgeRuntime.of({ ensureBackend, restart: ensureBackend });
   }
 
   const path = yield* Path.Path;
@@ -133,13 +135,11 @@ const make = Effect.gen(function* () {
     | { child: ChildProcessSpawner.ChildProcessHandle; origin: string; scope: Scope.Closeable }
     | undefined;
 
-  const ensureBackend = Effect.fn("JtaoBridgeRuntime.ensureBackend")(function* () {
+  const restart = Effect.fn("JtaoBridgeRuntime.restart")(function* () {
     if (managed) {
-      if (yield* managed.child.isRunning.pipe(Effect.orElseSucceed(() => false))) {
-        return managed.origin;
-      }
-      yield* Scope.close(managed.scope, Exit.void);
+      const current = managed;
       managed = undefined;
+      yield* Scope.close(current.scope, Exit.void);
     }
 
     const binary = yield* Effect.promise(resolveBinary);
@@ -154,9 +154,19 @@ const make = Effect.gen(function* () {
       }),
       Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
     );
-  }, startupLock.withPermits(1));
+  });
 
-  return JtaoBridgeRuntime.of({ ensureBackend: ensureBackend() });
+  const ensureBackend = Effect.fn("JtaoBridgeRuntime.ensureBackend")(function* () {
+    if (managed && (yield* managed.child.isRunning.pipe(Effect.orElseSucceed(() => false)))) {
+      return managed.origin;
+    }
+    return yield* restart();
+  });
+
+  return JtaoBridgeRuntime.of({
+    ensureBackend: startupLock.withPermit(ensureBackend()),
+    restart: startupLock.withPermit(restart()),
+  });
 });
 
 export const layer = Layer.effect(JtaoBridgeRuntime, make);

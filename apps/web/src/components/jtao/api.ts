@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 import { readDesktopPrimaryBearerToken } from "../../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 import type {
+  DeployJob,
+  DeployTargetConfig,
   JtaoBackendStatus,
   OverviewSnapshot,
   PushWorktreeResult,
@@ -91,6 +93,10 @@ async function requestJson<T>(
   searchParams?: Record<string, string>,
 ): Promise<T> {
   const response = await fetchJtaoEndpoint(`${API_PREFIX}${path}`, init, searchParams);
+  return readJsonResponse<T>(response);
+}
+
+async function readJsonResponse<T>(response: Response): Promise<T> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const obj =
@@ -112,6 +118,14 @@ async function requestJson<T>(
   return payload as T;
 }
 
+function post<T = unknown>(path: string, body: object) {
+  return requestJson<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function fetchJtaoStatus(options?: {
   readonly start?: boolean;
 }): Promise<JtaoBackendStatus> {
@@ -124,6 +138,31 @@ export function fetchJtaoStatus(options?: {
 
 export function restartJtaoBackend(): Promise<JtaoBackendStatus> {
   return requestJson<JtaoBackendStatus>("/restart", { method: "POST" });
+}
+
+export async function restartJtaoBridge() {
+  const response = await fetchJtaoEndpoint("/api/jtao-bridge/restart", { method: "POST" });
+  return readJsonResponse<{ readonly ok: boolean; readonly backendUrl: string }>(response);
+}
+
+interface DeployConfig {
+  readonly deployTargets: readonly DeployTargetConfig[];
+}
+
+export function fetchDeployConfig(signal?: AbortSignal) {
+  return requestJson<DeployConfig>("/deploy/config", { signal: signal ?? null });
+}
+
+export function saveDeployConfig(deployTargets: readonly DeployTargetConfig[]) {
+  return post<DeployConfig>("/deploy/config", { deployTargets });
+}
+
+export function triggerDeployInstall(targetId: string) {
+  return post<DeployJob>("/deploy/install", { targetId });
+}
+
+export function triggerDeployRestart(targetId: string) {
+  return post<DeployJob>("/deploy/restart", { targetId });
 }
 
 export function fetchJtaoOverview(): Promise<OverviewSnapshot> {
@@ -163,13 +202,6 @@ export function performWorkItemAction(
   item: WorkItemProgress,
   action: WorkItemActionKind,
 ): Promise<unknown> {
-  const post = <T = unknown>(endpoint: string, body: Record<string, unknown>) =>
-    requestJson<T>(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
   switch (action) {
     case "pause":
       return post("/workitems/stop", {

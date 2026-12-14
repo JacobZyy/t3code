@@ -34,6 +34,8 @@ const ALLOWED_GET_PATHS = new Set([
   "/events",
   "/workitems/log",
   "/config/workspace-policy",
+  "/deploy/status",
+  "/deploy/config",
 ]);
 const ALLOWED_POST_PATHS = new Set([
   "/workitems/start",
@@ -44,6 +46,9 @@ const ALLOWED_POST_PATHS = new Set([
   "/workitems/archive",
   "/workspaces/scan",
   "/config/workspace-policy",
+  "/deploy/install",
+  "/deploy/restart",
+  "/deploy/config",
 ]);
 
 const DROPPED_RESPONSE_HEADERS = new Set([

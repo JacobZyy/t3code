@@ -47,6 +47,8 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
+import { JtaoDeploySyncBar } from "./JtaoDeploySyncBar";
+import { JtaoDeployTargetsDialog } from "./JtaoDeployTargetsDialog";
 import { JtaoKanbanBoard } from "./JtaoKanbanBoard";
 import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
 import { LiveElapsed } from "./LiveElapsed";
@@ -144,6 +146,7 @@ function actionPillToneClass(
 
 export interface JtaoOverviewBoardProps {
   readonly snapshot: OverviewSnapshot | null;
+  readonly canOperate: boolean;
   readonly visibleItems: readonly WorkItemProgress[];
   readonly activeFilter: JtaoFilterKey;
   readonly repoScope: ResolvedRepoScope;
@@ -169,6 +172,7 @@ export interface JtaoOverviewBoardProps {
 
 export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   snapshot,
+  canOperate,
   visibleItems: scopedMatches,
   activeFilter,
   repoScope,
@@ -201,6 +205,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const workspaces = snapshot?.workspaces ?? [];
+  const deployTargets = snapshot?.deployTargets ?? [];
   const allItems = snapshot?.items ?? [];
   const workspaceBusy = scanning || syncingFromT3;
   const showManualScan = () => setScanPath(scanPath ?? "~/Documents");
@@ -791,7 +796,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           <div className="rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs">
             <span className="text-2xs text-muted-foreground">
               <T>Current step</T>
-            </span>
+            </span>{" "}
             <span className="font-medium text-foreground/95">{focusNode.title}</span>
           </div>
         ) : (
@@ -1463,7 +1468,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+        <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] sm:gap-2">
           <div
             role="group"
             aria-label={gt`Work item views`}
@@ -1520,6 +1525,8 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <span className={cn("size-1.5 rounded-full", liveBadge.dot)} />
             <span>{liveBadge.text}</span>
           </span>
+
+          <JtaoDeployTargetsDialog targets={deployTargets} canOperate={canOperate} />
 
           <Button
             type="button"
@@ -1587,6 +1594,8 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </Button>
         </form>
       )}
+
+      <JtaoDeploySyncBar targets={deployTargets} canOperate={canOperate} />
 
       {workspaceErrors.length > 0 ? (
         <div className="mx-5 mt-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">

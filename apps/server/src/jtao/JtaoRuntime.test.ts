@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vite-plus/test";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { FetchHttpClient, HttpRouter } from "effect/http";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { resolveJtaoUpstreamPath } from "./JtaoHttp.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as JtaoHttp from "./JtaoHttp.ts";
 import {
   buildAugmentedPath,
   classifyJtaoStartFailure,
@@ -12,7 +23,9 @@ import {
 describe("JtaoRuntime helpers", () => {
   it("parses listening URL from jtao ui stdout", () => {
     expect(
-      parseListeningUrl("jtao ui listening on http://127.0.0.1:51423 (2 registered workspace(s))\n"),
+      parseListeningUrl(
+        "jtao ui listening on http://127.0.0.1:51423 (2 registered workspace(s))\n",
+      ),
     ).toBe("http://127.0.0.1:51423");
     expect(parseListeningUrl("jtao ui listening on http://localhost:17330/")).toBe(
       "http://localhost:17330",
@@ -33,7 +46,8 @@ describe("JtaoRuntime helpers", () => {
     const found = resolveJtaoBinary({
       env: { JTAO_BIN: "~/custom/jtao", PATH: "/usr/bin" },
       homeDir: "/Users/tester",
-      isExecutable: (p) => p === "/Users/tester/custom/jtao" || p === "/Users/tester/.local/bin/jtao",
+      isExecutable: (p) =>
+        p === "/Users/tester/custom/jtao" || p === "/Users/tester/.local/bin/jtao",
       existsDir: () => false,
     });
     expect(found).toBe("/Users/tester/custom/jtao");
@@ -80,9 +94,100 @@ describe("JtaoRuntime helpers", () => {
   });
 
   it("validates proxy upstream path resolution", () => {
-    expect(resolveJtaoUpstreamPath("/api/jtao/overview")).toBe("/overview");
-    expect(resolveJtaoUpstreamPath("/api/jtao/workitems/start")).toBe("/workitems/start");
-    expect(resolveJtaoUpstreamPath("/api/jtao/../secret")).toBeNull();
-    expect(resolveJtaoUpstreamPath("/api/other")).toBeNull();
+    expect(JtaoHttp.resolveJtaoUpstreamPath("/api/jtao/overview")).toBe("/overview");
+    expect(JtaoHttp.resolveJtaoUpstreamPath("/api/jtao/workitems/start")).toBe("/workitems/start");
+    expect(JtaoHttp.resolveJtaoUpstreamPath("/api/jtao/../secret")).toBeNull();
+    expect(JtaoHttp.resolveJtaoUpstreamPath("/api/other")).toBeNull();
+  });
+});
+
+const deployRouter = (fetch: typeof globalThis.fetch) =>
+  HttpRouter.toWebHandler(
+    JtaoHttp.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+          Layer.mock(ProjectStore.ProjectStoreV2)({}),
+          Layer.mock(SessionStore.SessionStore, {
+            cookieName: "test",
+            legacyCookieName: undefined,
+            awaitInvalidation: () => Effect.never,
+          }),
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+            authenticateHttpRequest: (request) => {
+              const credential = request.headers.authorization;
+              if (credential !== "Bearer read" && credential !== "Bearer operate") {
+                return Effect.fail(new EnvironmentAuth.ServerAuthMissingCredentialError());
+              }
+              return Effect.succeed({
+                sessionId: AuthSessionId.make("deploy-test"),
+                subject: "tester",
+                method: "bearer-access-token",
+                scopes: [
+                  credential === "Bearer read"
+                    ? AuthOrchestrationReadScope
+                    : AuthOrchestrationOperateScope,
+                ],
+              });
+            },
+          }),
+        ),
+      ),
+    ),
+    { disableLogger: true },
+  );
+
+describe("JtaoHttp deploy proxy", () => {
+  it.each([
+    ["GET", "/deploy/status"],
+    ["GET", "/deploy/config"],
+    ["POST", "/deploy/install"],
+    ["POST", "/deploy/restart"],
+    ["POST", "/deploy/config"],
+  ] as const)("authorizes and forwards %s %s", async (method, path) => {
+    const origin = "http://127.0.0.1:43121";
+    const upstream = vi.fn<typeof globalThis.fetch>(async (url, init) =>
+      Response.json({
+        url: String(url),
+        method: init?.method,
+        body: await new Response(init?.body).text(),
+      }),
+    );
+    const { handler, dispose } = deployRouter(upstream);
+    const url = `https://t3.test/api/jtao${path}?target=bridge`;
+    const [allowed, denied] = method === "GET" ? ["read", "operate"] : ["operate", "read"];
+    const body = method === "POST" ? '{"target":"bridge"}' : "";
+    vi.stubEnv("JTAO_UI_BACKEND", origin);
+    try {
+      expect((await handler(new Request(url, { method }))).status).toBe(401);
+      const forbidden = await handler(
+        new Request(url, { method, headers: { authorization: `Bearer ${denied}` } }),
+      );
+      expect(forbidden.status).toBe(403);
+      if (path !== "/deploy/config") {
+        const wrongMethod = await handler(
+          new Request(url, { method: method === "GET" ? "POST" : "GET" }),
+        );
+        expect(wrongMethod.status).toBe(405);
+      }
+      expect(upstream).not.toHaveBeenCalled();
+
+      const response = await handler(
+        new Request(url, {
+          method,
+          headers: { authorization: `Bearer ${allowed}`, "content-type": "application/json" },
+          ...(body ? { body } : {}),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        url: `${origin}/api${path}?target=bridge`,
+        method,
+        body,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await dispose();
+    }
   });
 });

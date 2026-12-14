@@ -40,13 +40,13 @@ function JtaoPage() {
       {mode === "bugs" ? (
         <JtaoBugKanbanBoard focusedBugId={bug} canOperate={canOperate} />
       ) : (
-        <JtaoEngineeringPage />
+        <JtaoEngineeringPage canOperate={canOperate} />
       )}
     </SidebarInset>
   );
 }
 
-function JtaoEngineeringPage() {
+function JtaoEngineeringPage({ canOperate }: { readonly canOperate: boolean }) {
   const gt = useGT();
   const navigate = useNavigate();
   const search = Route.useSearch();
@@ -169,6 +169,7 @@ function JtaoEngineeringPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <JtaoOverviewBoard
         snapshot={snapshot}
+        canOperate={canOperate}
         visibleItems={visibleItems}
         activeFilter={activeFilter}
         repoScope={repoScope}

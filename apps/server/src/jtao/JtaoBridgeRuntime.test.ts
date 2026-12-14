@@ -31,6 +31,24 @@ const layerPlatform = (env: NodeJS.ProcessEnv) =>
     Layer.succeed(HostProcess.Environment, env),
   );
 
+const bridgeChild = (port: number) =>
+  ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(1),
+    isRunning: Effect.succeed(true),
+    stdout: Stream.encodeText(
+      Stream.make("starting\njtao-bridge listening on http://127.0.0.1:", `${port}\n`),
+    ),
+    exitCode: Effect.never,
+    exitStatus: Effect.never,
+    kill: () => Effect.void,
+    unref: Effect.succeed(Effect.void),
+    stdin: Sink.drain,
+    stderr: Stream.empty,
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+  });
+
 describe("JtaoBridgeRuntime", () => {
   it.effect.each([
     { name: "the override", bin: "~/custom/bridge", selected: "/home/tester/custom/bridge" },
@@ -40,27 +58,7 @@ describe("JtaoBridgeRuntime", () => {
     Effect.gen(function* () {
       const release = vi.fn();
       const spawn = vi.fn((_command: ChildProcess.Command) =>
-        Effect.acquireRelease(
-          Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(1),
-              isRunning: Effect.succeed(true),
-              stdout: Stream.encodeText(
-                Stream.make("starting\njtao-bridge listening on http://127.0.0.1:", "43120\n"),
-              ),
-              exitCode: Effect.never,
-              exitStatus: Effect.never,
-              kill: () => Effect.void,
-              unref: Effect.succeed(Effect.void),
-              stdin: Sink.drain,
-              stderr: Stream.empty,
-              all: Stream.empty,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-            }),
-          ),
-          () => Effect.sync(release),
-        ),
+        Effect.acquireRelease(Effect.succeed(bridgeChild(43120)), () => Effect.sync(release)),
       );
       const installed = new Set(
         bin ? [selected, installedBinary, siblingBinary] : [selected, siblingBinary],
@@ -92,10 +90,9 @@ describe("JtaoBridgeRuntime", () => {
 
   it.effect("uses the configured loopback URL without resolving or spawning a binary", () =>
     Effect.gen(function* () {
-      const url = yield* JtaoBridgeRuntime.JtaoBridgeRuntime.use(
-        ({ ensureBackend }) => ensureBackend,
-      );
-      expect(url).toBe(origin);
+      const runtime = yield* JtaoBridgeRuntime.JtaoBridgeRuntime;
+      expect(yield* runtime.ensureBackend).toBe(origin);
+      expect(yield* runtime.restart).toBe(origin);
     }).pipe(
       Effect.provide(
         JtaoBridgeRuntime.layer.pipe(
@@ -109,10 +106,9 @@ describe("JtaoBridgeRuntime", () => {
 
   it.effect("rejects a configured URL outside loopback", () =>
     Effect.gen(function* () {
-      const error = yield* JtaoBridgeRuntime.JtaoBridgeRuntime.use(({ ensureBackend }) =>
-        Effect.flip(ensureBackend),
-      );
-      expect(error.reason).toBe("invalid_external_url");
+      const runtime = yield* JtaoBridgeRuntime.JtaoBridgeRuntime;
+      expect((yield* Effect.flip(runtime.ensureBackend)).reason).toBe("invalid_external_url");
+      expect((yield* Effect.flip(runtime.restart)).reason).toBe("invalid_external_url");
     }).pipe(
       Effect.provide(
         JtaoBridgeRuntime.layer.pipe(
@@ -126,10 +122,11 @@ describe("JtaoBridgeRuntime", () => {
 const bridgeRouter = (
   fetch: typeof globalThis.fetch,
   invalidated: Effect.Effect<void> = Effect.never,
+  platform = layerPlatform({ JTAO_BRIDGE_URL: origin }),
 ) =>
   HttpRouter.toWebHandler(
     JtaoBridgeHttp.layer.pipe(
-      Layer.provide(layerPlatform({ JTAO_BRIDGE_URL: origin })),
+      Layer.provide(platform),
       Layer.provideMerge(
         Layer.mergeAll(
           FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
@@ -163,6 +160,65 @@ const bridgeRouter = (
   );
 
 describe("JtaoBridgeHttp", () => {
+  it("restricts local restarts to operators and uses the replacement bridge's port", async () => {
+    const lifecycle: string[] = [];
+    let nextPort = 43120;
+    let installed = true;
+    const platform = Layer.mergeAll(
+      layerPlatform({ JTAO_BRIDGE_BIN: installedBinary }),
+      Layer.succeed(SpawnExecutableResolution, (candidate) => (installed ? candidate : undefined)),
+      Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({
+        spawn: () => {
+          const port = nextPort++;
+          lifecycle.push(`start ${port}`);
+          return Effect.acquireRelease(Effect.succeed(bridgeChild(port)), () =>
+            Effect.sync(() => lifecycle.push(`stop ${port}`)),
+          );
+        },
+      }),
+    );
+    const upstream = vi.fn<typeof globalThis.fetch>(async (url) => Response.json(String(url)));
+    const { handler, dispose } = bridgeRouter(upstream, Effect.never, platform);
+    const url = "https://t3.test/api/jtao-bridge/restart";
+    const restart = () =>
+      handler(new Request(url, { method: "POST", headers: { authorization: "Bearer operate" } }));
+    const read = { authorization: "Bearer read" };
+    const health = async () => {
+      const response = await handler(
+        new Request("https://t3.test/api/jtao-bridge/health", { headers: read }),
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    try {
+      expect((await handler(new Request(url))).status).toBe(405);
+      expect((await handler(new Request(url, { method: "POST" }))).status).toBe(401);
+      expect((await handler(new Request(url, { method: "POST", headers: read }))).status).toBe(403);
+      expect(lifecycle).toEqual([]);
+
+      expect((await restart()).status).toBe(200);
+      const response = await restart();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, backendUrl: "http://127.0.0.1:43121" });
+      expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121"]);
+      expect(upstream).not.toHaveBeenCalled();
+      expect(await health()).toBe("http://127.0.0.1:43121/api/health");
+
+      installed = false;
+      const unavailable = await restart();
+      expect(unavailable.status).toBe(503);
+      expect(await unavailable.json()).toMatchObject({ reason: "binary_missing" });
+      expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121", "stop 43121"]);
+      expect(upstream).toHaveBeenCalledTimes(1);
+
+      installed = true;
+      expect(await health()).toBe("http://127.0.0.1:43122/api/health");
+    } finally {
+      await dispose();
+    }
+    expect(lifecycle.slice(-2)).toEqual(["start 43122", "stop 43122"]);
+  });
+
   it("enforces scopes and forwards the path, query, and body with ambient credentials stripped", async () => {
     const upstream = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
       Response.json({ body: await new Response(init?.body).text() }, { status: 201 }),

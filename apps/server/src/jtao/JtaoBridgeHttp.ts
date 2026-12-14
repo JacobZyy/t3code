@@ -52,6 +52,13 @@ const handler = Effect.fn("JtaoBridgeHttp.handle")(
     if (Option.isNone(url)) return jsonResponse({ error: "Bad Request" }, 400);
 
     const path = url.value.pathname.slice(ROUTE_PREFIX.length);
+    if (path === "/restart") {
+      if (request.method !== "POST") return jsonResponse({ error: "Method Not Allowed" }, 405);
+      yield* authenticateRequest(AuthOrchestrationOperateScope);
+      const backendUrl = yield* runtime.restart;
+      return jsonResponse({ ok: true, backendUrl });
+    }
+
     const canRead = ALLOWED_GET_PATHS.has(path);
     const canOperate = ALLOWED_POST_PATHS.has(path);
     if (!canRead && !canOperate) return jsonResponse({ error: "Not Found" }, 404);
