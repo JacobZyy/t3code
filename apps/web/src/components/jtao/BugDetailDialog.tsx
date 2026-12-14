@@ -1,0 +1,353 @@
+import { msg, T, useGT, useMessages } from "gt-react";
+import { ArrowUpRightIcon, ImageIcon, MessageSquarePlusIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { useClientSettings } from "../../hooks/useSettings";
+import { formatFullTimestamp, parseTimestampDate } from "../../timestampFormat";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import { Spinner } from "../ui/spinner";
+import { fetchBugDetail } from "./bugApi";
+import { useBugDialogData } from "./bugStore";
+import type {
+  BugCardRecord,
+  BugCommentItem,
+  BugDisplayField,
+  BugMeegleUser,
+  BugProjectConfig,
+} from "./bugTypes";
+import { BugIssueLink, BugWorkItemLinks, isBugLink } from "./BugLinks";
+import { normalizeRepoPath } from "./t3Context";
+
+const SYNC_STATUS = {
+  not_synced: { label: msg("Not synced to Feishu"), variant: "secondary" },
+  syncing: { label: msg("Syncing to Feishu"), variant: "info" },
+  synced: { label: msg("Synced to Feishu"), variant: "success" },
+  sync_failed: { label: msg("Feishu sync failed"), variant: "error" },
+} as const;
+
+const BOUNDARY = {
+  frontend_local: msg("Frontend"),
+  out_of_scope_backend: msg("Backend, outside ownership"),
+  needs_human: msg("Needs review"),
+  unknown: msg("Ownership unknown"),
+};
+
+function mappedProject(
+  projects: readonly BugProjectConfig[],
+  card: BugCardRecord,
+  storyId?: string,
+) {
+  const workspace = normalizeRepoPath(card.workspaceRoot);
+  const matches = projects.filter((project) => {
+    if (!project.enabled) return false;
+    if (card.meegleProjectKey && card.meegleProjectKey !== project.meegleProjectKey) return false;
+    if (storyId && project.meegleStoryId && project.meegleStoryId !== storyId) return false;
+    if (workspace) {
+      return (
+        normalizeRepoPath(project.workspaceRoot) === workspace ||
+        project.boundRepos?.some(
+          (repo) => repo.workspaceRoot && normalizeRepoPath(repo.workspaceRoot) === workspace,
+        )
+      );
+    }
+    return Boolean(card.meegleProjectKey) || project.feishuChatIds.includes(card.sourceChatId);
+  });
+  const story = matches.filter((project) => storyId && project.meegleStoryId === storyId);
+  if (story.length === 1) return story[0];
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function userName(user?: BugMeegleUser) {
+  return typeof user === "string" ? user : user?.name || user?.email || user?.userKey;
+}
+
+function commentDate(value: string) {
+  if (/^\d{13}$/.test(value)) return new Date(Number(value));
+  if (/^\d{10}$/.test(value)) return new Date(Number(value) * 1000);
+  return parseTimestampDate(value);
+}
+
+function isHeaderField(field: BugDisplayField) {
+  const pattern = /^(?:_?field_)?(?:(?:bug|issue|缺陷|问题)[_ -]?)?(?:priority|type|优先级|类型)$/i;
+  return pattern.test(field.fieldKey) || pattern.test(field.fieldName);
+}
+
+function DetailField({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  if (!children) return null;
+  return (
+    <div className="min-w-0 space-y-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="whitespace-pre-wrap">{children}</dd>
+    </div>
+  );
+}
+
+function BugComments({ comments }: { readonly comments: readonly BugCommentItem[] }) {
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const ordered = comments
+    .map((comment) => ({ ...comment, date: commentDate(comment.createdAt ?? "") }))
+    .sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
+
+  return (
+    <section className="space-y-2">
+      <h3 className="font-medium">
+        <T>Comments</T>
+      </h3>
+      {ordered.length ? (
+        <ol className="divide-y divide-border">
+          {ordered.map((comment) => (
+            <li key={comment.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                <span className="font-medium">{comment.authorName}</span>
+                {comment.createdAt && (
+                  <time className="text-muted-foreground" dateTime={comment.date?.toISOString()}>
+                    {comment.date
+                      ? formatFullTimestamp(comment.date.toISOString(), timestampFormat)
+                      : comment.createdAt}
+                  </time>
+                )}
+              </div>
+              <p className="whitespace-pre-wrap">{comment.content}</p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-muted-foreground">
+          <T>No comments</T>
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function BugDetailDialog({
+  card: selectedCard,
+  projects,
+  sourceColumnLabel,
+  canResolve,
+  onClose,
+  onResolve,
+  onStartThread,
+}: {
+  readonly card: BugCardRecord;
+  readonly projects: readonly BugProjectConfig[];
+  readonly sourceColumnLabel: string;
+  readonly canResolve: boolean;
+  readonly onClose: () => void;
+  readonly onResolve: () => void;
+  readonly onStartThread: (card: BugCardRecord) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { loading, data, error } = useBugDialogData(selectedCard.id, fetchBugDetail);
+  const card =
+    data?.card && Date.parse(data.card.updatedAt) >= Date.parse(selectedCard.updatedAt)
+      ? { ...selectedCard, ...data.card }
+      : selectedCard;
+  const detail = data?.detail;
+  const detailError = data?.detailError || error;
+  const sync = SYNC_STATUS[card.externalSyncStatus];
+  const project = mappedProject(projects, card, detail?.linkedStoryId?.toString());
+  const storyName = detail?.linkedStoryName || project?.meegleStoryName;
+  const storyId = detail?.linkedStoryId || project?.meegleStoryId;
+  const storyUrl = project?.meegleStoryUrl;
+  const fields = detail?.displayFields ?? [];
+  const assignees = detail?.operators?.map(userName).filter(Boolean).join(", ");
+  const operators = detail?.currentOperators?.map(userName).filter(Boolean).join(", ");
+  const description = detail?.cleanDescription ?? card.description;
+  const images = Array.from(new Set(detail?.imageUrls?.filter(isBugLink)));
+  const hasTriage =
+    card.triageSummary ||
+    card.boundaryReason ||
+    card.resolutionReasonFinal ||
+    card.externalSyncError ||
+    card.linkedWorkItems.length > 0;
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup className="max-w-2xl" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{card.title}</DialogTitle>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <Badge variant="outline">{sourceColumnLabel}</Badge>
+            {fields.filter(isHeaderField).map((field) => (
+              <Badge key={field.fieldKey} variant="secondary" className="max-w-full">
+                <span className="text-muted-foreground">{field.fieldName}</span>
+                <span className="truncate">{field.valueText}</span>
+              </Badge>
+            ))}
+            <Badge variant={sync.variant}>{m(sync.label)}</Badge>
+            <Badge variant="secondary">{m(BOUNDARY[card.boundaryVerdict])}</Badge>
+            <BugIssueLink card={card} />
+          </div>
+        </DialogHeader>
+        <DialogPanel>
+          {loading && (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner aria-hidden />
+              <T>Loading Feishu details…</T>
+            </div>
+          )}
+          {(detailError || (!loading && !detail && card.meegleWorkItemId)) && (
+            <Alert variant="warning" size="compact">
+              <AlertTitle>
+                <T>Feishu details unavailable. Showing local bug data.</T>
+              </AlertTitle>
+              {detailError && <AlertDescription>{detailError}</AlertDescription>}
+            </Alert>
+          )}
+          <div className="space-y-4 text-sm wrap-anywhere">
+            <section className="space-y-2 rounded-lg border border-border bg-muted/35 p-3">
+              <h3 className="font-medium">
+                <T>Feishu Project</T>
+              </h3>
+              <dl className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
+                <DetailField label={gt`Reporter`}>
+                  {userName(detail?.reporter) || card.reporter}
+                </DetailField>
+                <DetailField label={gt`Status`}>
+                  {detail?.statusName || detail?.statusKey}
+                </DetailField>
+                <DetailField label={gt`Current operators`}>{operators}</DetailField>
+                <DetailField label={gt`Assignees`}>
+                  {assignees !== operators && assignees}
+                </DetailField>
+                {(storyName || storyId) && (
+                  <DetailField label={gt`Linked story`}>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {storyUrl && isBugLink(storyUrl) ? (
+                        <Button
+                          variant="outline"
+                          size="xs-multiline"
+                          render={<a href={storyUrl} target="_blank" rel="noreferrer" />}
+                        >
+                          {storyName || `#${storyId}`}
+                          <ArrowUpRightIcon aria-hidden />
+                        </Button>
+                      ) : (
+                        storyName || `#${storyId}`
+                      )}
+                      {storyName && storyId && <Badge variant="secondary">#{storyId}</Badge>}
+                    </div>
+                  </DetailField>
+                )}
+                {fields
+                  .filter((field) => !isHeaderField(field))
+                  .map((field) => (
+                    <DetailField key={field.fieldKey} label={field.fieldName || field.fieldKey}>
+                      {field.valueText}
+                    </DetailField>
+                  ))}
+                <DetailField label={gt`Mapped repositories`}>
+                  {project?.boundRepos?.length ? (
+                    <ul>
+                      {project.boundRepos.map((repo) => (
+                        <li key={`${repo.name}:${repo.branch ?? ""}`}>
+                          <span>{repo.name}</span>{" "}
+                          <code className="text-xs text-muted-foreground">
+                            {repo.branch || project.targetBranch}
+                          </code>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    [card.workspaceRoot || project?.workspaceRoot, project?.targetBranch]
+                      .filter(Boolean)
+                      .join(" · ")
+                  )}
+                </DetailField>
+              </dl>
+            </section>
+            {(description || images.length > 0) && (
+              <section className="space-y-2">
+                <h3 className="font-medium">
+                  <T>Description</T>
+                </h3>
+                {description && <p className="whitespace-pre-wrap">{description}</p>}
+                {images.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {images.map((url, index) => (
+                      <Button
+                        key={url}
+                        variant="outline"
+                        size="xs"
+                        render={<a href={url} target="_blank" rel="noreferrer" />}
+                      >
+                        <ImageIcon aria-hidden />
+                        {gt`Preview image ${{ number: index + 1 }}`}
+                        <ArrowUpRightIcon aria-hidden />
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+            {hasTriage && (
+              <section className="space-y-2">
+                <h3 className="font-medium">
+                  <T>Local triage</T>
+                </h3>
+                {card.triageSummary && <p className="whitespace-pre-wrap">{card.triageSummary}</p>}
+                {card.boundaryReason && card.boundaryReason !== card.triageSummary && (
+                  <p className="whitespace-pre-wrap text-muted-foreground">{card.boundaryReason}</p>
+                )}
+                {card.resolutionReasonFinal && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      <T>Resolution reason</T>
+                    </p>
+                    <p className="whitespace-pre-wrap">{card.resolutionReasonFinal}</p>
+                  </div>
+                )}
+                {card.externalSyncError && (
+                  <p className="text-destructive-foreground">{card.externalSyncError}</p>
+                )}
+                <BugWorkItemLinks card={card} />
+              </section>
+            )}
+            {detail && <BugComments comments={detail.comments ?? []} />}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            <T>Close</T>
+          </Button>
+          <Button variant="outline" onClick={() => onStartThread(card)}>
+            <MessageSquarePlusIcon aria-hidden />
+            <T>Intervene in a T3 thread</T>
+          </Button>
+          {canResolve && (
+            <Button onClick={onResolve}>
+              {card.externalSyncStatus === "sync_failed" ? (
+                <T>Retry Feishu sync</T>
+              ) : (
+                <T>Resolve</T>
+              )}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

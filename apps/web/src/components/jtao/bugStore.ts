@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { isJtaoApiError } from "./api";
 import { fetchBugOverview, streamBugOverview } from "./bugApi";
@@ -107,4 +107,31 @@ function getServerSnapshot(): BugStoreState {
 
 export function useBugOverview(): BugStoreState {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+export function useBugDialogData<T>(
+  bugId: string,
+  load: (id: string, signal: AbortSignal) => Promise<T>,
+) {
+  const [result, setResult] = useState<
+    { data: T; error?: never } | { data?: never; error: string }
+  >();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch on dialog mount and cancel the bridge request when the card closes.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void load(bugId, signal).then(
+      (data) => {
+        if (!signal.aborted) setResult({ data });
+      },
+      (cause: unknown) => {
+        if (!signal.aborted)
+          setResult({ error: cause instanceof Error ? cause.message : String(cause) });
+      },
+    );
+    return () => controller.abort();
+  }, [bugId, load]);
+
+  return { loading: !result, data: result?.data, error: result?.error };
 }

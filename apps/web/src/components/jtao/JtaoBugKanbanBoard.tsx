@@ -11,17 +11,14 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
-  ArrowUpRightIcon,
   CheckCircle2Icon,
   CircleHelpIcon,
   ClipboardCheckIcon,
   CloudDownloadIcon,
   GripVerticalIcon,
   InboxIcon,
-  Link2Icon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
   ShieldAlertIcon,
@@ -34,7 +31,7 @@ import { cn } from "../../lib/utils";
 import { parseTimestampDate } from "../../timestampFormat";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -42,8 +39,9 @@ import { syncBugs } from "./bugApi";
 import { refreshBugOverview, useBugOverview } from "./bugStore";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
+import { BugDetailDialog } from "./BugDetailDialog";
+import { BugIssueLink, BugWorkItemLinks } from "./BugLinks";
 import { BugResolveDialog } from "./BugResolveDialog";
-import { workItemKey } from "./format";
 import { useStartBugThread } from "./useT3JtaoBridge";
 
 const COLUMNS = [
@@ -69,14 +67,19 @@ const COLUMNS = [
   },
   {
     id: "resolved",
-    label: msg("Resolved (synced to Feishu)"),
+    label: msg("Resolved"),
     icon: CheckCircle2Icon,
     tone: "text-success-foreground",
   },
 ] as const;
 
+type BugDialog = { kind: "detail" | "resolve"; id: string };
+
 function isResolvable(card: BugCard) {
-  return card.columnStatus !== "resolved" && card.externalSyncStatus !== "syncing";
+  return (
+    card.externalSyncStatus === "sync_failed" ||
+    (card.columnStatus !== "resolved" && card.externalSyncStatus !== "syncing")
+  );
 }
 
 function revealLinkedBug(heading: HTMLHeadingElement | null) {
@@ -88,24 +91,24 @@ function BugBoardCard({
   card,
   focused,
   canResolve,
-  onResolve,
+  onOpenDialog,
   onStartThread,
 }: {
   readonly card: BugCard;
   readonly focused: boolean;
   readonly canResolve: boolean;
-  readonly onResolve: (card: BugCard) => void;
+  readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
   const gt = useGT();
   const headingId = useId();
-  const canResolveNow = canResolve && isResolvable(card);
+  const retry = card.externalSyncStatus === "sync_failed";
+  const canDrag = canResolve && card.columnStatus !== "resolved" && isResolvable(card);
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: card.id,
-    disabled: !canResolveNow,
+    disabled: !canDrag,
   });
   const summary = card.triageSummary || card.description;
-  const issueUrl = /^https?:\/\//i.test(card.meegleUrl) ? card.meegleUrl : undefined;
 
   return (
     <article
@@ -118,15 +121,23 @@ function BugBoardCard({
       )}
     >
       <div className="flex items-start justify-between gap-1">
-        <h3
-          id={headingId}
-          className="min-w-0 pt-0.5 text-sm leading-snug font-medium wrap-anywhere"
-          ref={focused ? revealLinkedBug : undefined}
-          tabIndex={focused ? -1 : undefined}
-        >
-          {card.title}
-        </h3>
-        {canResolveNow && (
+        <div className="relative min-w-0 space-y-1.5 wrap-anywhere">
+          <h3
+            id={headingId}
+            className="pt-0.5 text-sm leading-snug [--inline-button-text-align:start] [--inline-button-white-space:normal]"
+            ref={focused ? revealLinkedBug : undefined}
+            tabIndex={focused ? -1 : undefined}
+          >
+            <InlineButton
+              aria-haspopup="dialog"
+              onClick={() => onOpenDialog({ kind: "detail", id: card.id })}
+            >
+              <span className="after:absolute after:inset-0">{card.title}</span>
+            </InlineButton>
+          </h3>
+          {summary && <p className="line-clamp-3 text-xs text-muted-foreground">{summary}</p>}
+        </div>
+        {canDrag && (
           <div className="shrink-0 touch-none">
             <Button
               ref={setActivatorNodeRef}
@@ -141,24 +152,10 @@ function BugBoardCard({
           </div>
         )}
       </div>
-      {card.meegleWorkItemId && (
+      {(card.meegleWorkItemId || card.meegleUrl) && (
         <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          {issueUrl ? (
-            <Button
-              variant="ghost-muted"
-              size="micro"
-              render={<a href={issueUrl} target="_blank" rel="noreferrer" />}
-            >
-              #{card.meegleWorkItemId}
-              <ArrowUpRightIcon aria-hidden />
-            </Button>
-          ) : (
-            <span>#{card.meegleWorkItemId}</span>
-          )}
+          <BugIssueLink card={card} />
         </div>
-      )}
-      {summary && (
-        <p className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">{summary}</p>
       )}
       {card.columnStatus === "needs_human" && card.decisionQuestions.length > 0 && (
         <ul className="list-disc space-y-1 ps-4 text-xs wrap-anywhere text-muted-foreground">
@@ -179,7 +176,7 @@ function BugBoardCard({
           <T>Syncing to Feishu</T>
         </Badge>
       )}
-      {card.externalSyncStatus === "sync_failed" && (
+      {retry && (
         <div className="space-y-1">
           <Badge variant="error">
             <T>Feishu sync failed</T>
@@ -189,44 +186,23 @@ function BugBoardCard({
           </p>
         </div>
       )}
-      {card.linkedWorkItems.length > 0 && (
-        <div className="space-y-1.5 border-t border-border pt-2">
-          <p className="text-xs font-medium text-muted-foreground">
-            <T>Linked work items</T>
-          </p>
-          {card.linkedWorkItems.map((link) => (
-            <div key={workItemKey(link.workspacePath, link.workItemId)} className="grid">
-              <Button
-                variant="outline"
-                size="xs-multiline"
-                render={
-                  <Link
-                    to="/jtao"
-                    search={{ workspace: link.workspacePath, workItem: link.workItemId }}
-                  />
-                }
-              >
-                <Link2Icon aria-hidden />
-                <span className="min-w-0 wrap-anywhere">{link.title || link.workItemId}</span>
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-      {card.columnStatus !== "resolved" && (
+      <BugWorkItemLinks card={card} />
+      {(card.columnStatus !== "resolved" || (retry && canResolve)) && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
-            <MessageSquarePlusIcon aria-hidden />
-            <T>Intervene in a T3 thread</T>
-          </Button>
+          {card.columnStatus !== "resolved" && (
+            <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
+              <MessageSquarePlusIcon aria-hidden />
+              <T>Intervene in a T3 thread</T>
+            </Button>
+          )}
           {canResolve && (
             <Button
               variant="outline"
-              size="xs"
-              disabled={!canResolveNow}
-              onClick={() => onResolve(card)}
+              size="xs-multiline"
+              disabled={!isResolvable(card)}
+              onClick={() => onOpenDialog({ kind: "resolve", id: card.id })}
             >
-              <T>Resolve</T>
+              {retry ? <T>Retry Feishu sync</T> : <T>Resolve</T>}
             </Button>
           )}
         </div>
@@ -240,14 +216,14 @@ function BugBoardColumn({
   cards,
   focusedBugId,
   canResolve,
-  onResolve,
+  onOpenDialog,
   onStartThread,
 }: {
   readonly column: (typeof COLUMNS)[number];
   readonly cards: readonly BugCard[];
   readonly focusedBugId: string | undefined;
   readonly canResolve: boolean;
-  readonly onResolve: (card: BugCard) => void;
+  readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
   const m = useMessages();
@@ -282,7 +258,7 @@ function BugBoardColumn({
             card={card}
             focused={focusedBugId === card.id}
             canResolve={canResolve}
-            onResolve={onResolve}
+            onOpenDialog={onOpenDialog}
             onStartThread={onStartThread}
           />
         ))}
@@ -308,7 +284,7 @@ export function JtaoBugKanbanBoard({
   const { snapshot, error } = useBugOverview();
   const startBugThread = useStartBugThread();
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<BugDialog | null>(null);
   const [syncing, setSyncing] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -318,8 +294,8 @@ export function JtaoBugKanbanBoard({
   const { pollIntervalMinutes, nextPollAt } = snapshot?.health.meegle ?? {};
   const nextSync = nextPollAt && parseTimestampDate(nextPollAt)?.toTimeString().slice(0, 5);
   const draggedCard = cards?.find((card) => card.id === draggingId);
-  const resolvingCard = cards?.find((card) => card.id === resolvingId);
-  const sourceColumn = COLUMNS.find((column) => column.id === resolvingCard?.columnStatus);
+  const selectedCard = cards?.find((card) => card.id === dialog?.id);
+  const sourceColumn = COLUMNS.find((column) => column.id === selectedCard?.columnStatus);
   const buckets: Record<BugColumnStatus, BugCard[]> = {
     triaging: [],
     fixing: [],
@@ -375,10 +351,10 @@ export function JtaoBugKanbanBoard({
 
   function handleDrop({ active, over }: DragEndEvent) {
     setDraggingId(null);
-    if (!canOperate || resolvingCard || over?.id !== "resolved") return;
+    if (!canOperate || dialog || over?.id !== "resolved") return;
     const card = cards?.find((candidate) => candidate.id === active.id);
-    if (card && isResolvable(card)) {
-      setResolvingId(card.id);
+    if (card && card.columnStatus !== "resolved" && isResolvable(card)) {
+      setDialog({ kind: "resolve", id: card.id });
     }
   }
 
@@ -468,7 +444,7 @@ export function JtaoBugKanbanBoard({
                     cards={buckets[column.id]}
                     focusedBugId={focusedBugId}
                     canResolve={canOperate}
-                    onResolve={(card) => setResolvingId(card.id)}
+                    onOpenDialog={setDialog}
                     onStartThread={(card) => void startBugThread(card, snapshot.projects)}
                   />
                 ))}
@@ -493,15 +469,30 @@ export function JtaoBugKanbanBoard({
             </div>
           )
         )}
-        {resolvingCard && sourceColumn && (
-          <BugResolveDialog
-            key={resolvingCard.id}
-            card={resolvingCard}
+        {dialog?.kind === "detail" && selectedCard && sourceColumn && snapshot && (
+          <BugDetailDialog
+            key={selectedCard.id}
+            card={selectedCard}
+            projects={snapshot.projects}
             sourceColumnLabel={m(sourceColumn.label)}
-            canResolve={canOperate && isResolvable(resolvingCard)}
-            onClose={() => setResolvingId(null)}
+            canResolve={canOperate && isResolvable(selectedCard)}
+            onClose={() => setDialog(null)}
+            onResolve={() => setDialog({ kind: "resolve", id: selectedCard.id })}
+            onStartThread={(card) => {
+              setDialog(null);
+              void startBugThread(card, snapshot.projects);
+            }}
+          />
+        )}
+        {dialog?.kind === "resolve" && selectedCard && sourceColumn && (
+          <BugResolveDialog
+            key={selectedCard.id}
+            card={selectedCard}
+            sourceColumnLabel={m(sourceColumn.label)}
+            canResolve={canOperate && isResolvable(selectedCard)}
+            onClose={() => setDialog(null)}
             onResolved={() => {
-              setResolvingId(null);
+              setDialog(null);
               void refreshBoard();
             }}
           />

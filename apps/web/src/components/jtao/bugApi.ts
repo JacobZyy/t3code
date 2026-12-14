@@ -3,10 +3,12 @@ import type {
   BotRegistrationStatus,
   BugBridgeConfig,
   BugCard,
+  BugDetailResponse,
   BugOverviewSnapshot,
   BugProjectBindRequest,
   BugProjectBindResult,
   BugProjectUnbindRequest,
+  BugResolveFieldsResponse,
   BugResolveRequest,
   BugSyncRequest,
   BugSyncResult,
@@ -14,8 +16,12 @@ import type {
 
 const API_PREFIX = "/api/jtao-bridge";
 
-async function requestBugEndpoint(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetchJtaoEndpoint(`${API_PREFIX}${path}`, init);
+async function requestBugEndpoint(
+  path: string,
+  init?: RequestInit,
+  searchParams?: Record<string, string>,
+): Promise<Response> {
+  const response = await fetchJtaoEndpoint(`${API_PREFIX}${path}`, init, searchParams);
   if (response.ok) return response;
 
   const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
@@ -25,8 +31,12 @@ async function requestBugEndpoint(path: string, init?: RequestInit): Promise<Res
   });
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await requestBugEndpoint(path, init);
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  searchParams?: Record<string, string>,
+): Promise<T> {
+  const response = await requestBugEndpoint(path, init, searchParams);
   return response.json() as Promise<T>;
 }
 
@@ -41,6 +51,17 @@ function postJson<T>(path: string, body: object, signal?: AbortSignal): Promise<
 
 export function fetchBugOverview(): Promise<BugOverviewSnapshot> {
   return requestJson("/bugs/overview");
+}
+
+export function fetchBugDetail(bugId: string, signal?: AbortSignal): Promise<BugDetailResponse> {
+  return requestJson("/bugs/detail", { signal: signal ?? null }, { bugId });
+}
+
+export function fetchBugResolveFields(
+  bugId: string,
+  signal?: AbortSignal,
+): Promise<BugResolveFieldsResponse> {
+  return requestJson("/bugs/resolve-fields", { signal: signal ?? null }, { bugId });
 }
 
 export function fetchBugConfig(): Promise<BugBridgeConfig> {

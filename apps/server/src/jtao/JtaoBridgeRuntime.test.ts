@@ -216,6 +216,20 @@ describe("JtaoBridgeHttp", () => {
 
   it.each([
     {
+      path: "/bugs/detail?bugId=42",
+      method: "GET",
+      allowed: "read",
+      denied: "operate",
+      responseStatus: 200,
+    },
+    {
+      path: "/bugs/resolve-fields?bugId=42",
+      method: "GET",
+      allowed: "read",
+      denied: "operate",
+      responseStatus: 200,
+    },
+    {
       path: "/bot/register/status",
       method: "GET",
       allowed: "read",

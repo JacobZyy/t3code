@@ -143,6 +143,54 @@ export interface BugCard {
   readonly updatedAt: string;
 }
 
+export type BugCardRecord = BugCard;
+
+export interface BugDisplayField {
+  readonly fieldKey: string;
+  readonly fieldName: string;
+  readonly fieldType?: string;
+  readonly valueText: string;
+}
+
+export interface BugCommentItem {
+  readonly id: string;
+  readonly authorName: string;
+  readonly createdAt?: string;
+  readonly content: string;
+}
+
+export type BugMeegleUser =
+  | string
+  | {
+      readonly userKey?: string;
+      readonly name?: string;
+      readonly email?: string;
+      readonly avatarUrl?: string;
+    };
+
+export interface BugMeegleDetail {
+  readonly workItemId: string;
+  readonly projectKey?: string;
+  readonly statusKey?: string;
+  readonly statusName?: string;
+  readonly reporter?: BugMeegleUser;
+  readonly operators?: BugMeegleUser[];
+  readonly currentOperators?: BugMeegleUser[];
+  readonly linkedStoryId?: string | number;
+  readonly linkedStoryName?: string;
+  readonly cleanDescription?: string;
+  readonly imageUrls?: string[];
+  readonly displayFields?: BugDisplayField[];
+  readonly comments?: BugCommentItem[];
+}
+
+export interface BugDetailResponse {
+  readonly ok: boolean;
+  readonly card: BugCardRecord;
+  readonly detail?: BugMeegleDetail;
+  readonly detailError?: string;
+}
+
 export interface BugCounts {
   readonly total: number;
   readonly triaging: number;
@@ -214,9 +262,33 @@ export interface BugMoveRequest {
   readonly note?: string;
 }
 
+export interface BugFieldOption {
+  readonly id: string;
+  readonly label: string;
+  readonly children?: BugFieldOption[];
+}
+
+export interface BugResolveFieldSpec {
+  readonly fieldKey: string;
+  readonly fieldName: string;
+  readonly fieldType: string;
+  readonly required?: boolean;
+  readonly currentValue?: unknown;
+  readonly options?: BugFieldOption[];
+}
+
+export interface BugResolveFieldsResponse {
+  readonly ok: boolean;
+  readonly bugId: string;
+  readonly targetStateKey?: string;
+  readonly targetStateName?: string;
+  readonly fields: BugResolveFieldSpec[];
+}
+
 export interface BugResolveRequest {
   readonly bugId: string;
   readonly resolutionReason: string;
   readonly transitionId?: string;
+  readonly fields?: Array<{ readonly fieldKey: string; readonly fieldValue: string }>;
   readonly replyInChat: boolean;
 }

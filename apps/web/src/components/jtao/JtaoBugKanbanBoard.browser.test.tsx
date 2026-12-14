@@ -19,8 +19,10 @@ import type {
   BugBridgeConfig,
   BugBridgeHealth,
   BugCard,
+  BugDetailResponse,
   BugOverviewSnapshot,
   BugProjectConfig,
+  BugResolveFieldsResponse,
   BugSyncResult,
 } from "./bugTypes";
 import { parseJtaoRouteSearch } from "./routeState";
@@ -56,6 +58,21 @@ const BUG: BugCard = {
   linkedWorkItems: [],
   createdAt: "2026-12-10T12:00:00Z",
   updatedAt: "2026-12-10T12:00:00Z",
+};
+
+const PROJECT: BugProjectConfig = {
+  id: "checkout",
+  name: "Checkout mapping",
+  meegleProjectKey: "commerce",
+  workspaceRoot: "/repos/commerce",
+  repoRole: "frontend",
+  feishuChatIds: [],
+  ownedPaths: [],
+  apiClientPaths: [],
+  deliveryMode: "local_only",
+  meegleBugType: "",
+  meegleResolveFieldKey: "",
+  enabled: true,
 };
 
 const LARK_HEALTH: BugBridgeHealth["lark"] = {
@@ -124,6 +141,12 @@ function stubBugRequests(
         return bugEvents(request, snapshot());
       case "/api/jtao-bridge/bugs/overview":
         return Response.json(snapshot());
+      case "/api/jtao-bridge/bugs/resolve-fields":
+        return Response.json({
+          ok: true,
+          bugId: new URL(request.url).searchParams.get("bugId"),
+          fields: [],
+        });
       default:
         return nativeFetch(input, init);
     }
@@ -175,6 +198,252 @@ it.each([
   },
 );
 
+it("opens an outside-ownership bug with live Feishu fields, ordered comments, and local actions", async () => {
+  await page.viewport(1440, 960);
+  const card: BugCard = {
+    ...BUG,
+    columnStatus: "out_of_scope",
+    boundaryVerdict: "out_of_scope_backend",
+    meegleUrl: "https://project.feishu.cn/commerce/issue/detail/42",
+    linkedWorkItems: [
+      {
+        workspacePath: BUG.workspaceRoot,
+        workItemId: "fix-checkout",
+        title: "Restore selection",
+        state: "running",
+        branch: "fix/checkout",
+        commitHash: "",
+      },
+    ],
+  };
+  const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
+  const imageUrl = "https://example.com/checkout.png";
+  const snapshot = {
+    ...bugSnapshot([card]),
+    projects: [
+      {
+        ...PROJECT,
+        meegleStoryId: "123",
+        meegleStoryUrl: storyUrl,
+        boundRepos: [{ name: "checkout-web", branch: "feature/checkout" }],
+      },
+    ],
+  };
+  const read = Promise.withResolvers<Response>();
+  const detail = vi.fn((_request: Request) => read.promise);
+  using _fetch = stubBugRequests(() => snapshot, {
+    "/api/jtao-bridge/bugs/detail": detail,
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: card.title }).click();
+  const dialog = page.getByRole("dialog", { name: card.title });
+  await expect.element(dialog.getByRole("status")).toHaveTextContent("Loading Feishu details…");
+  const request = detail.mock.calls[0]![0];
+  expect(request.method).toBe("GET");
+  expect(new URL(request.url).searchParams.get("bugId")).toBe(card.id);
+  read.resolve(
+    Response.json({
+      ok: true,
+      card,
+      detail: {
+        workItemId: "42",
+        statusName: "Investigating",
+        reporter: { userKey: "qa", name: "Sam Lee" },
+        currentOperators: [{ userKey: "dev", name: "Taylor Jones" }],
+        operators: ["Rosa"],
+        linkedStoryId: "123",
+        linkedStoryName: "Improve checkout",
+        displayFields: [
+          { fieldKey: "priority", fieldName: "Priority", valueText: "P1" },
+          { fieldKey: "bug_type", fieldName: "Bug type", valueText: "Regression" },
+          { fieldKey: "platform", fieldName: "Affected platform", valueText: "Mobile web" },
+        ],
+        cleanDescription: "Changing an address clears the selected size.",
+        imageUrls: [imageUrl, "data:text/plain,ignore"],
+        comments: [
+          {
+            id: "2",
+            authorName: "Taylor",
+            createdAt: "2026-12-10T11:30:00Z",
+            content: "Fix ready for review.",
+          },
+          {
+            id: "1",
+            authorName: "Sam",
+            createdAt: String(Date.parse("2026-12-10T10:00:00Z")),
+            content: "Reproduced on staging.",
+          },
+        ],
+      },
+    } satisfies BugDetailResponse),
+  );
+  await expect
+    .element(dialog.getByText("Changing an address clears the selected size."))
+    .toBeVisible();
+  await expect.element(dialog.getByText(card.description)).not.toBeInTheDocument();
+  await expect.element(dialog.getByText("P1")).toBeVisible();
+  await expect.element(dialog.getByText("Regression")).toBeVisible();
+  await expect.element(dialog.getByText("Sam Lee")).toBeVisible();
+  await expect.element(dialog.getByText("Taylor Jones")).toBeVisible();
+  await expect.element(dialog.getByText("Rosa")).toBeVisible();
+  await expect.element(dialog.getByText("Affected platform")).toBeVisible();
+  await expect.element(dialog.getByText("Mobile web")).toBeVisible();
+  await expect.element(dialog.getByText("feature/checkout")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("link", { name: "#42" }))
+    .toHaveAttribute("href", card.meegleUrl);
+  await expect
+    .element(dialog.getByRole("link", { name: "Improve checkout" }))
+    .toHaveAttribute("href", storyUrl);
+  await expect
+    .element(dialog.getByRole("link", { name: /Preview image/ }))
+    .toHaveAttribute("href", imageUrl);
+  await expect
+    .element(dialog.getByRole("link", { name: "Restore selection" }))
+    .toHaveAttribute("href", "/jtao?workspace=%2Frepos%2Fcommerce&workItem=fix-checkout");
+  expect(dialog.element().textContent).toMatch(/Reproduced on staging.*Fix ready for review/);
+  await expect.element(dialog.getByText(card.triageSummary)).toBeVisible();
+  await expect
+    .element(dialog.getByRole("button", { name: "Intervene in a T3 thread" }))
+    .toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Resolve" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Resolve Feishu bug" })).toBeVisible();
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("waits for required Feishu fields and submits the selected leaf ID and edited text", async () => {
+  await page.viewport(1280, 900);
+  const fields = Promise.withResolvers<Response>();
+  const load = vi.fn((_request: Request) => fields.promise);
+  const resolve = vi.fn((request: Request) => request.json());
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/resolve-fields": load,
+    "/api/jtao-bridge/bugs/resolve": async (request) => {
+      await resolve(request);
+      return Response.json({ ...BUG, columnStatus: "resolved", externalSyncStatus: "synced" });
+    },
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Resolve" }).click();
+  const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
+  const submit = dialog.getByRole("button", { name: "Confirm resolution" });
+  await expect.element(dialog.getByText("Loading Feishu fields…")).toBeVisible();
+  await expect.element(submit).toBeDisabled();
+  const request = load.mock.calls[0]![0];
+  expect(request.method).toBe("GET");
+  expect(new URL(request.url).searchParams.get("bugId")).toBe(BUG.id);
+  fields.resolve(
+    Response.json({
+      ok: true,
+      bugId: BUG.id,
+      fields: [
+        {
+          fieldKey: "cause",
+          fieldName: "Root cause",
+          fieldType: "tree-select",
+          required: true,
+          options: [
+            {
+              id: "parent",
+              label: "Frontend",
+              children: [
+                { id: "leaf-1", label: "State management" },
+                { id: "leaf-2", label: "Layout" },
+              ],
+            },
+          ],
+        },
+        { fieldKey: "notes", fieldName: "Fix notes", fieldType: "multi-text", required: true },
+      ],
+    } satisfies BugResolveFieldsResponse),
+  );
+  const notes = dialog.getByRole("textbox", { name: "Fix notes" });
+  const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
+  await reason.fill("Kept the selected size.");
+  await expect.element(notes).toHaveValue("Kept the selected size.");
+  await notes.fill("Preserve the variant ID on address edits.");
+  await reason.fill("Retested on mobile.");
+  await expect.element(dialog.getByText("Select an option to continue.")).toBeVisible();
+  await expect.element(submit).toBeDisabled();
+  expect(resolve).not.toHaveBeenCalled();
+  await dialog.getByRole("combobox", { name: "Root cause" }).click();
+  await expect
+    .element(page.getByRole("option", { name: "Frontend", exact: true }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Frontend / State management" }).click();
+  await expect.element(submit).toBeEnabled();
+  await submit.click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(resolve.mock.calls[0]![0].method).toBe("POST");
+  await expect(resolve.mock.results[0]?.value).resolves.toEqual({
+    bugId: BUG.id,
+    resolutionReason: "Retested on mobile.",
+    replyInChat: false,
+    fields: [
+      { fieldKey: "cause", fieldValue: "leaf-1" },
+      { fieldKey: "notes", fieldValue: "Preserve the variant ID on address edits." },
+    ],
+  });
+});
+
+it("falls back to local details and retries failed Feishu sync from the resolved column", async () => {
+  await page.viewport(1440, 800);
+  let card: BugCard = {
+    ...BUG,
+    columnStatus: "resolved",
+    externalSyncStatus: "sync_failed",
+    externalSyncError: "Missing transition data",
+    resolutionReasonFinal: "Verified on the release branch.",
+  };
+  const load = vi.fn(() => Response.json({ error: "Fields unavailable" }, { status: 502 }));
+  const resolve = vi.fn((request: Request) => request.json());
+  using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/detail": () =>
+      Response.json({ ok: true, card, detailError: "Meegle offline" }),
+    "/api/jtao-bridge/bugs/resolve-fields": load,
+    "/api/jtao-bridge/bugs/resolve": async (request) => {
+      await resolve(request);
+      card = { ...card, externalSyncStatus: "synced", externalSyncError: "" };
+      return Response.json(card);
+    },
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  const resolved = screen.getByRole("region", { name: "Resolved" });
+  const retry = resolved.getByRole("button", { name: "Retry Feishu sync" });
+  await expect.element(retry).not.toBeInTheDocument();
+  await resolved.getByRole("button", { name: card.title }).click();
+  const detail = page.getByRole("dialog", { name: card.title });
+  await expect.element(detail.getByRole("alert").getByText("Meegle offline")).toBeVisible();
+  await expect.element(detail.getByText(card.description)).toBeVisible();
+  await expect
+    .element(detail.getByRole("button", { name: "Retry Feishu sync" }))
+    .not.toBeInTheDocument();
+  await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await expect.element(detail.getByRole("button", { name: "Retry Feishu sync" })).toBeVisible();
+  await detail.getByRole("button", { name: "Close" }).click();
+  await expect.element(resolved.getByRole("button", { name: "Move bug" })).not.toBeInTheDocument();
+  await retry.click();
+  const dialog = page.getByRole("dialog", { name: "Retry Feishu sync" });
+  await expect.element(dialog.getByText("Fields unavailable")).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(1);
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Resolution reason" }))
+    .toHaveValue(card.resolutionReasonFinal);
+  await dialog.getByRole("button", { name: "Retry Feishu sync" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(retry).not.toBeInTheDocument();
+  await expect.element(resolved.getByText(card.title)).toBeVisible();
+  await expect(resolve.mock.results[0]?.value).resolves.toEqual({
+    bugId: BUG.id,
+    resolutionReason: card.resolutionReasonFinal,
+    replyInChat: false,
+  });
+});
+
 it("resolves directly from auto-fixing on drop and resets the chat reply opt-in after cancellation", async () => {
   await page.viewport(1440, 800);
   let card: BugCard = { ...BUG, columnStatus: "fixing" };
@@ -192,7 +461,7 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
     container,
   });
   const fixing = screen.getByRole("region", { name: "Auto-fixing" });
-  const resolved = screen.getByRole("region", { name: "Resolved (synced to Feishu)" });
+  const resolved = screen.getByRole("region", { name: "Resolved" });
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
   const reply = dialog.getByRole("switch", { name: "Reply in the Feishu group" });
   const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
@@ -312,22 +581,8 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await page.viewport(960, 900);
   const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
   const chatId = "oc_checkout";
-  const original: BugProjectConfig = {
-    id: "checkout",
-    name: "Checkout mapping",
-    meegleProjectKey: "commerce",
-    workspaceRoot: "/repos/commerce",
-    repoRole: "frontend",
-    feishuChatIds: [],
-    ownedPaths: [],
-    apiClientPaths: [],
-    deliveryMode: "local_only",
-    meegleBugType: "",
-    meegleResolveFieldKey: "",
-    enabled: true,
-  };
   const bound: BugProjectConfig = {
-    ...original,
+    ...PROJECT,
     meegleStoryId: "123",
     meegleStoryName: "Improve checkout",
     meegleStoryUrl: storyUrl,
@@ -349,7 +604,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     channelMode: "lark_cli",
     botEnabled: true,
     autoDispatchFix: false,
-    projects: [original],
+    projects: [PROJECT],
   };
   const readConfig = vi.fn(() => Response.json(config));
   const saveConfig = vi.fn((request: Request) => request.json());

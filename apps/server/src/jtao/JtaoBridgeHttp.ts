@@ -21,6 +21,8 @@ const ROUTE_PREFIX = "/api/jtao-bridge";
 const ALLOWED_GET_PATHS = new Set([
   "/health",
   "/bugs/overview",
+  "/bugs/detail",
+  "/bugs/resolve-fields",
   "/bugs/events",
   "/bugs/config",
   "/bot/register/status",
