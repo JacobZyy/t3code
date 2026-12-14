@@ -23618,5 +23618,40 @@
   "32e4b3d0ebcc46f9": "Startar automatiskt en jtao Solo-fix när triageringen bekräftar en lokal frontend-orsak.",
   "9e78a1886149f864": "Starta Solo",
   "0cbc659bc1fba617": "Solo-fix startad",
-  "6f696b31b2799eaa": "Kunde inte starta Solo-fix"
+  "6f696b31b2799eaa": "Kunde inte starta Solo-fix",
+  "9e7efc7aa9e65225": "Assistent",
+  "8131a28535d875bb": [
+    [
+      "repos",
+      "plural",
+      {
+        "one": [["repos"], " kodarkiv"],
+        "other": [["repos"], " kodarkiv"]
+      }
+    ]
+  ],
+  "d72094d85bc8b295": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv session"],
+        "other": [["count"], " aktiva sessioner"]
+      }
+    ]
+  ],
+  "fc023205082116ef": "Gemensam inkorg",
+  "1d52d8825fc0b1a2": ["Följer upp ”", ["title"], "”"],
+  "73da626be2799cb0": "Starta en ny uppgift",
+  "318aad3129ad371f": "Skriv till assistenten",
+  "7cd0902eedc454fd": "Projektet är arkiverat",
+  "c1e6e79f0dd65d6c": "Vad vill du arbeta med?",
+  "012529ded06d0449": "Varje meddelande startar en egen lokal tråd. Medan uppgiften körs kan du skicka en ny uppgift eller fortsätta i samma tråd.",
+  "abf09e3c4fc82464": "Följ upp",
+  "fe18c7c1f6f1574e": ["Lokala sessioner i ”", ["project"], "”"],
+  "672758dcf5fb4a88": "Gemensam inkorg",
+  "3fb832aa8cfefc0b": "Aktiva projekt",
+  "9e0e71048f2e77ca": "Arkiverade",
+  "31a015355ca74dc7": "Tråden är inte tillgänglig",
+  "37e78c8f5fa86b87": "Lokal session"
 }

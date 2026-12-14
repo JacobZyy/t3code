@@ -23777,5 +23777,40 @@
   "32e4b3d0ebcc46f9": "Inicia automáticamente una corrección de jtao Solo cuando la evaluación confirma una causa local en el frontend.",
   "9e78a1886149f864": "Lanzar Solo",
   "0cbc659bc1fba617": "Corrección Solo iniciada",
-  "6f696b31b2799eaa": "No se pudo iniciar la corrección Solo"
+  "6f696b31b2799eaa": "No se pudo iniciar la corrección Solo",
+  "9e7efc7aa9e65225": "Asistente",
+  "8131a28535d875bb": [
+    [
+      "repos",
+      "plural",
+      {
+        "one": [["repos"], " repositorio"],
+        "other": [["repos"], " repositorios"]
+      }
+    ]
+  ],
+  "d72094d85bc8b295": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sesión activa"],
+        "other": [["count"], " sesiones activas"]
+      }
+    ]
+  ],
+  "fc023205082116ef": "Bandeja de entrada global",
+  "1d52d8825fc0b1a2": ["Continuar en «", ["title"], "»"],
+  "73da626be2799cb0": "Iniciar una nueva tarea",
+  "318aad3129ad371f": "Enviar un mensaje al asistente",
+  "7cd0902eedc454fd": "Proyecto archivado",
+  "c1e6e79f0dd65d6c": "¿En qué quieres trabajar?",
+  "012529ded06d0449": "Cada mensaje inicia un hilo local independiente. Mientras se ejecuta la tarea, puedes enviar otra o continuar en el mismo hilo.",
+  "abf09e3c4fc82464": "Continuar",
+  "fe18c7c1f6f1574e": ["Sesiones locales en «", ["project"], "»"],
+  "672758dcf5fb4a88": "Bandeja de entrada global",
+  "3fb832aa8cfefc0b": "Proyectos activos",
+  "9e0e71048f2e77ca": "Archivados",
+  "31a015355ca74dc7": "Hilo no disponible",
+  "37e78c8f5fa86b87": "Sesión local"
 }

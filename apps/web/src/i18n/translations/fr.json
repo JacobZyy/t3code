@@ -23888,5 +23888,40 @@
   "32e4b3d0ebcc46f9": "Démarre automatiquement un correctif jtao Solo lorsque le triage confirme une cause locale côté frontend.",
   "9e78a1886149f864": "Lancer Solo",
   "0cbc659bc1fba617": "Correctif Solo lancé",
-  "6f696b31b2799eaa": "Impossible de lancer le correctif Solo"
+  "6f696b31b2799eaa": "Impossible de lancer le correctif Solo",
+  "9e7efc7aa9e65225": "Assistant",
+  "8131a28535d875bb": [
+    [
+      "repos",
+      "plural",
+      {
+        "one": [["repos"], " dépôt"],
+        "other": [["repos"], " dépôts"]
+      }
+    ]
+  ],
+  "d72094d85bc8b295": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " session active"],
+        "other": [["count"], " sessions actives"]
+      }
+    ]
+  ],
+  "fc023205082116ef": "Boîte de réception globale",
+  "1d52d8825fc0b1a2": ["Suite de « ", ["title"], " »"],
+  "73da626be2799cb0": "Démarrer une nouvelle tâche",
+  "318aad3129ad371f": "Écrire à l’assistant",
+  "7cd0902eedc454fd": "Projet archivé",
+  "c1e6e79f0dd65d6c": "Sur quoi souhaitez-vous travailler ?",
+  "012529ded06d0449": "Chaque message ouvre un fil local distinct. Pendant l’exécution de la tâche, vous pouvez en envoyer une autre ou poursuivre dans le même fil.",
+  "abf09e3c4fc82464": "Poursuivre",
+  "fe18c7c1f6f1574e": ["Sessions locales de « ", ["project"], " »"],
+  "672758dcf5fb4a88": "Boîte de réception globale",
+  "3fb832aa8cfefc0b": "Projets actifs",
+  "9e0e71048f2e77ca": "Archivés",
+  "31a015355ca74dc7": "Fil indisponible",
+  "37e78c8f5fa86b87": "Session locale"
 }

@@ -1,9 +1,14 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BugIcon, GitForkIcon, HomeIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, BugIcon, GitForkIcon, HomeIcon, type LucideIcon } from "lucide-react";
 import { memo, useEffect, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import {
+  isAssistantPath,
+  readLastAssistantHref,
+  rememberAssistantHref,
+} from "../assistant/routeState";
 import { useBugOverview } from "../jtao/bugStore";
 import { EMPTY_OVERVIEW_COUNTS, resolveRailIndicatorTone } from "../jtao/format";
 import { useJtaoOverview } from "../jtao/jtaoStore";
@@ -26,15 +31,17 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
 
-export type AppSidebarMode = "home" | "jtao" | "bugs";
+export type AppSidebarMode = "home" | "assistant" | "jtao" | "bugs";
 
 const rememberSidebarHref = {
   home: rememberHomeHref,
+  assistant: rememberAssistantHref,
   jtao: rememberJtaoHref,
   bugs: rememberBugsHref,
 };
 
 function resolveSidebarMode(pathname: string, searchStr: string): AppSidebarMode {
+  if (isAssistantPath(pathname)) return "assistant";
   if (isBugsLocation(pathname, searchStr)) return "bugs";
   return isJtaoPath(pathname) ? "jtao" : "home";
 }
@@ -223,6 +230,16 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
           active={props.mode === "home"}
           icon={HomeIcon}
           onClick={handleSelectHome}
+        />
+
+        <RailButton
+          item="assistant"
+          label={gt`Assistant`}
+          active={props.mode === "assistant"}
+          icon={BotIcon}
+          onClick={() => {
+            if (props.mode !== "assistant") void navigate({ href: readLastAssistantHref() });
+          }}
         />
 
         <RailButton

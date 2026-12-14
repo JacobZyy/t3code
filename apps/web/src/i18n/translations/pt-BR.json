@@ -23785,5 +23785,40 @@
   "32e4b3d0ebcc46f9": "Inicia automaticamente uma correção do jtao Solo quando a triagem confirma uma causa local no frontend.",
   "9e78a1886149f864": "Disparar Solo",
   "0cbc659bc1fba617": "Correção Solo disparada",
-  "6f696b31b2799eaa": "Não foi possível disparar a correção Solo"
+  "6f696b31b2799eaa": "Não foi possível disparar a correção Solo",
+  "9e7efc7aa9e65225": "Assistente",
+  "8131a28535d875bb": [
+    [
+      "repos",
+      "plural",
+      {
+        "one": [["repos"], " repositório"],
+        "other": [["repos"], " repositórios"]
+      }
+    ]
+  ],
+  "d72094d85bc8b295": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sessão ativa"],
+        "other": [["count"], " sessões ativas"]
+      }
+    ]
+  ],
+  "fc023205082116ef": "Caixa de entrada global",
+  "1d52d8825fc0b1a2": ["Continuando em “", ["title"], "”"],
+  "73da626be2799cb0": "Iniciar uma nova tarefa",
+  "318aad3129ad371f": "Enviar mensagem ao assistente",
+  "7cd0902eedc454fd": "Projeto arquivado",
+  "c1e6e79f0dd65d6c": "Em que você quer trabalhar?",
+  "012529ded06d0449": "Cada mensagem inicia uma thread local separada. Enquanto a tarefa é executada, você pode enviar outra ou continuar na mesma thread.",
+  "abf09e3c4fc82464": "Continuar",
+  "fe18c7c1f6f1574e": ["Sessões locais em “", ["project"], "”"],
+  "672758dcf5fb4a88": "Caixa de entrada global",
+  "3fb832aa8cfefc0b": "Projetos ativos",
+  "9e0e71048f2e77ca": "Arquivados",
+  "31a015355ca74dc7": "Thread indisponível",
+  "37e78c8f5fa86b87": "Sessão local"
 }

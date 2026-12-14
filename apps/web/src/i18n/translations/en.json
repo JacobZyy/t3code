@@ -23480,5 +23480,40 @@
   "32e4b3d0ebcc46f9": "Automatically start a jtao Solo fix when triage verifies a local frontend cause.",
   "9e78a1886149f864": "Dispatch Solo",
   "0cbc659bc1fba617": "Solo fix dispatched",
-  "6f696b31b2799eaa": "Could not dispatch Solo fix"
+  "6f696b31b2799eaa": "Could not dispatch Solo fix",
+  "9e7efc7aa9e65225": "Assistant",
+  "8131a28535d875bb": [
+    [
+      "repos",
+      "plural",
+      {
+        "one": [["repos"], " repo"],
+        "other": [["repos"], " repos"]
+      }
+    ]
+  ],
+  "d72094d85bc8b295": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active session"],
+        "other": [["count"], " active sessions"]
+      }
+    ]
+  ],
+  "fc023205082116ef": "Global Inbox",
+  "1d52d8825fc0b1a2": ["Following up on ", ["title"]],
+  "73da626be2799cb0": "Start a new task",
+  "318aad3129ad371f": "Message Assistant",
+  "7cd0902eedc454fd": "Project archived",
+  "c1e6e79f0dd65d6c": "What would you like to work on?",
+  "012529ded06d0449": "Each message starts a separate local thread. Send another task while it runs, or follow up in the same thread.",
+  "abf09e3c4fc82464": "Follow up",
+  "fe18c7c1f6f1574e": ["Local sessions in ", ["project"]],
+  "672758dcf5fb4a88": "Global Inbox",
+  "3fb832aa8cfefc0b": "Active Projects",
+  "9e0e71048f2e77ca": "Archived",
+  "31a015355ca74dc7": "Thread unavailable",
+  "37e78c8f5fa86b87": "Local session"
 }

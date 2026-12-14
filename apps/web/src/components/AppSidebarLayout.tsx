@@ -43,6 +43,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { AssistantSidebar } from "./assistant/AssistantSidebar";
 import { BugStorySidebar } from "./jtao/BugStorySidebar";
 import { JtaoSidebar } from "./jtao/JtaoSidebar";
 import { AppNavigationRail, useAppSidebarMode } from "./sidebar/AppNavigationRail";
@@ -73,6 +74,12 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const sidebarStorageKeys = {
+  home: "chat_thread_sidebar_open",
+  assistant: "assistant_sidebar_open",
+  bugs: "jtao_bug_sidebar_open",
+  jtao: "jtao_sidebar_open",
+};
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -439,7 +446,12 @@ export function AppSidebarLayout({
   const showThreads = sidebarMode === "home";
   const showStories = sidebarMode === "bugs";
   const isMobile = useMediaQuery("max-md");
-  const sidebarTitle = showThreads ? gt`Threads` : showStories ? gt`Stories` : gt`jtao work items`;
+  const sidebarTitle = {
+    home: gt`Threads`,
+    assistant: gt`Assistant`,
+    bugs: gt`Stories`,
+    jtao: gt`jtao work items`,
+  }[sidebarMode];
   const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarTitle);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -497,13 +509,7 @@ export function AppSidebarLayout({
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        storageKey={
-          showThreads
-            ? "chat_thread_sidebar_open"
-            : showStories
-              ? "jtao_bug_sidebar_open"
-              : "jtao_sidebar_open"
-        }
+        storageKey={sidebarStorageKeys[sidebarMode]}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
@@ -547,6 +553,7 @@ export function AppSidebarLayout({
               )}
               <div className="flex min-h-0 flex-1 overflow-hidden">
                 <AppNavigationRail mode={sidebarMode} />
+                {sidebarMode === "assistant" && <AssistantSidebar />}
                 {sidebarMode === "jtao" && <JtaoSidebar />}
                 {showStories && <BugStorySidebar />}
                 {showThreads && <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />}
