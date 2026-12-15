@@ -47,8 +47,8 @@ const REPO_ROLES = {
 };
 
 const DELIVERY_MODES = {
-  branch_release: msg("Branch release"),
   merge_and_push: msg("Merge and push"),
+  branch_release: msg("Branch release"),
   local_only: msg("Local only"),
 };
 
@@ -119,7 +119,7 @@ function newMapping(): BugProjectConfig {
     repoRole: "frontend",
     ownedPaths: [],
     apiClientPaths: [],
-    deliveryMode: "branch_release",
+    deliveryMode: "merge_and_push",
     meegleBugType: "",
     meegleResolveFieldKey: "",
     enabled: true,
@@ -454,13 +454,13 @@ function ProjectMapping({
                     <SelectValue>{m(DELIVERY_MODES[project.deliveryMode])}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
+                    <SelectItem value="merge_and_push">
+                      {m(DELIVERY_MODES.merge_and_push)}
+                    </SelectItem>
                     <SelectItem value="branch_release">
                       {m(DELIVERY_MODES.branch_release)}
                     </SelectItem>
                     <SelectItem value="local_only">{m(DELIVERY_MODES.local_only)}</SelectItem>
-                    <SelectItem value="merge_and_push">
-                      {m(DELIVERY_MODES.merge_and_push)}
-                    </SelectItem>
                   </SelectPopup>
                 </Select>
               </div>

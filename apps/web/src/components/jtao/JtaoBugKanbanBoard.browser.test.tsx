@@ -1,25 +1,34 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { useLocation } from "@tanstack/react-router";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  AuthOrchestrationOperateScope,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useLocation,
+} from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
+import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { Route as JtaoRoute } from "../../routes/_chat.jtao";
-import {
-  readProjects,
-  useProjects,
-  useQuietThreadShell,
-  useVisibleThreadShells,
-  waitForProject,
-} from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
-import { projectEnvironment } from "../../state/projects";
-import { useEnvironmentScope } from "../../state/session";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { environmentProjects, projectEnvironment } from "../../state/projects";
+import { environmentSession } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
+import { makeThreadFixture } from "../../test-fixtures";
 import { AppSidebarLayout } from "../AppSidebarLayout";
-import { getLastHomeThreadTarget, startMainAppLocationTracking } from "../sidebar/mainAppLocation";
+import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { ToastProvider } from "../ui/toast";
@@ -36,16 +45,9 @@ import type {
   BugSyncResult,
   BugThreadLink,
 } from "./bugTypes";
-import { useJtaoOverview } from "./jtaoStore";
-import { parseJtaoRouteSearch } from "./routeState";
+import { refreshJtaoOverview } from "./jtaoStore";
+import { parseJtaoRouteSearch, rememberBugsHref, rememberJtaoHref } from "./routeState";
 import type { WorkItemProgress } from "./types";
-
-vi.mock("../Sidebar", () => ({ default: () => null }));
-vi.mock("../sidebar/mainAppLocation", { spy: true });
-vi.mock("../../state/entities", { spy: true });
-vi.mock("../../state/environments", { spy: true });
-vi.mock("../../state/session", { spy: true });
-vi.mock("./jtaoStore", { spy: true });
 
 const BUG: BugCard = {
   id: "bug-checkout",
@@ -123,6 +125,60 @@ const ACTIVE_LINK = {
   commitHash: "",
 };
 
+function seedAtom<A>(atom: Atom.Atom<A>, value: NoInfer<A>) {
+  const unmount = appAtomRegistry.mount(atom);
+  const node = appAtomRegistry.ensureNode(atom);
+  const previous = node.value();
+  node.setInitialValue(value);
+  return {
+    set: (next: A) => node.setInitialValue(next),
+    [Symbol.dispose]() {
+      node.setInitialValue(previous);
+      unmount();
+    },
+  };
+}
+
+function seedThreads(...threads: EnvironmentThreadShell[]) {
+  using stack = new DisposableStack();
+  stack.use(seedAtom(environmentThreadShells.visibleThreadShellsAtom, threads));
+  for (const thread of threads) {
+    const ref = { environmentId: thread.environmentId, threadId: thread.id };
+    stack.use(seedAtom(environmentThreadShells.quietThreadShellAtom(ref), thread));
+  }
+  return stack.move();
+}
+
+async function visitHomeThread(thread: EnvironmentThreadShell) {
+  // The default render router has no thread route, so it never supplies the params the tracker reads.
+  const root = createRootRoute();
+  const route = createRoute({ getParentRoute: () => root, path: "$environmentId/$threadId" });
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: [`/${thread.environmentId}/${thread.id}`] }),
+  });
+  async function recordLocation() {
+    await router.load();
+    const stopTracking = startMainAppLocationTracking(router);
+    stopTracking();
+  }
+  await recordLocation();
+  return {
+    [Symbol.asyncDispose]() {
+      router.history.replace("/");
+      return recordLocation();
+    },
+  };
+}
+
+function LocalBugBoard({ canOperate = true }: { canOperate?: boolean }) {
+  return (
+    <AppAtomRegistryProvider>
+      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={canOperate} />
+    </AppAtomRegistryProvider>
+  );
+}
+
 function readBugDraft(projectId: ProjectId) {
   const drafts = useComposerDraftStore.getState();
   const draft = drafts.getDraftSessionByProjectRef({
@@ -199,6 +255,12 @@ function stubBugRequests(
     const handle = handlers[path];
     if (handle) return handle(request);
     switch (path) {
+      case "/api/jtao/status":
+        return Response.json({ available: true, running: false });
+      case "/api/jtao/events":
+        return new Response(new ReadableStream(), {
+          headers: { "Content-Type": "text/event-stream" },
+        });
       case "/api/jtao-bridge/bugs/events":
         return bugEvents(request, snapshot());
       case "/api/jtao-bridge/bugs/overview":
@@ -229,8 +291,8 @@ it.each([
   async ({ meegleWorkItemId, meegleUrl, heading }) => {
     let card: BugCard = { ...BUG, meegleWorkItemId, meegleUrl };
     const { environmentId, id: projectId } = LOCAL_PROJECT;
-    using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
-    using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT]);
+    using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+    using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
     const link = vi.fn(async (request: Request) => {
       const payload: Omit<BugThreadLink, "createdAt" | "updatedAt"> = await request.clone().json();
       card = {
@@ -242,7 +304,7 @@ it.each([
     using _fetch = stubBugRequests(() => ({ ...bugSnapshot([card]), projects: [STORY] }), {
       "/api/jtao-bridge/bugs/threads/link": link,
     });
-    await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+    await using screen = await render(<LocalBugBoard />);
 
     await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
 
@@ -288,29 +350,22 @@ it("creates a local story project with each bound checkout once and opens its dr
     workspaceRoot: storyWorkspaceRoot,
     title: STORY.meegleStoryName,
   };
-  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
-  using projects = vi
-    .mocked(readProjects)
-    .mockReturnValue([
-      LOCAL_PROJECT,
-      { ...project, id: ProjectId.make("old"), archivedAt: BUG.updatedAt },
-      { ...project, environmentId: EnvironmentId.make("remote") },
-    ]);
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using projects = seedAtom(environmentProjects.projectsAtom, [
+    LOCAL_PROJECT,
+    { ...project, id: ProjectId.make("old"), archivedAt: BUG.updatedAt },
+    { ...project, environmentId: EnvironmentId.make("remote") },
+  ]);
   using create = vi
     .spyOn(projectEnvironment.create, "run")
     .mockImplementation((_, { input }) =>
       Effect.succeed({ ...project, id: input.projectId, deletedAt: null }),
     );
-  using wait = vi.mocked(waitForProject).mockImplementation(async ({ projectId }) => {
-    const created = { ...project, id: projectId };
-    projects.mockReturnValue([LOCAL_PROJECT, created]);
-    return created;
-  });
   using _fetch = stubBugRequests(() => ({
     ...bugSnapshot([{ ...BUG, projectId: story.id }]),
     projects: [{ ...PROJECT, id: "other", meegleStoryId: "124" }, story],
   }));
-  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await using screen = await render(<LocalBugBoard />);
   await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
 
   expect(create).toHaveBeenCalledTimes(1);
@@ -330,7 +385,12 @@ it("creates a local story project with each bound checkout once and opens its dr
       ],
     },
   });
-  expect(wait).toHaveBeenCalledWith({ environmentId, projectId }, 3_000);
+  const ref = { environmentId, projectId };
+  expect(useComposerDraftStore.getState().getDraftSessionByProjectRef(ref)).toBeNull();
+  const created = { ...project, id: projectId };
+  projects.set([LOCAL_PROJECT, created]);
+  using _created = seedAtom(environmentProjects.projectAtom(ref), created);
+  await vi.waitFor(() => expect(screen.router!.state.location.pathname).toMatch(/^\/draft\//));
   using draft = readBugDraft(projectId);
   expect(draft.envMode).toBe("local");
   expect(draft.prompt?.split("\n").at(-1)).toBe(
@@ -351,13 +411,13 @@ it("reuses the story project and adds only missing repos without replacing manua
       { path: "/repos/manual", name: "Manual" },
     ],
   };
-  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
-  using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT, project]);
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT, project]);
   using update = vi
     .spyOn(projectEnvironment.update, "run")
     .mockReturnValue(Effect.succeed({ ...project, deletedAt: null }));
   using _fetch = stubBugRequests(() => ({ ...bugSnapshot([BUG]), projects: [story] }));
-  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await using screen = await render(<LocalBugBoard />);
   await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
 
   expect(update).toHaveBeenCalledTimes(1);
@@ -372,36 +432,41 @@ it("reuses the story project and adds only missing repos without replacing manua
   expect(draft.envMode).toBe("local");
 });
 
+function linkedWorkItem(link: typeof ACTIVE_LINK) {
+  return {
+    id: link.workItemId,
+    title: link.title,
+    state: link.state,
+    projectPath: link.workspacePath,
+    workspacePath: link.workspacePath,
+    primaryBranch: link.branch,
+  };
+}
+
 it("keeps the active worktree draft and branch open even when linking fails", async () => {
   const { environmentId, id: projectId } = LOCAL_PROJECT;
   const worktreePath = "/worktrees/fix-checkout";
-  using _overview = vi.mocked(useJtaoOverview, { deep: true, partial: true }).mockReturnValue({
-    snapshot: {
-      items: [
-        {
-          id: ACTIVE_LINK.workItemId,
-          state: "running",
-          projectPath: BUG.workspaceRoot,
-          workspacePath: ACTIVE_LINK.workspacePath,
-          worktreePath,
-          primaryBranch: ACTIVE_LINK.branch,
-        },
-      ],
-    },
-  });
-  using _primary = vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
-  using _projects = vi.mocked(readProjects).mockReturnValue([LOCAL_PROJECT]);
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
   const link = Promise.withResolvers<Response>();
   using _fetch = stubBugRequests(
     () => ({
       ...bugSnapshot([{ ...BUG, linkedWorkItems: [ACTIVE_LINK] }]),
       projects: [{ ...STORY, storyWorkspaceRoot: "/stories/checkout" }],
     }),
-    { "/api/jtao-bridge/bugs/threads/link": () => link.promise },
+    {
+      "/api/jtao/overview": () =>
+        Response.json({
+          workspaces: [],
+          items: [{ ...linkedWorkItem(ACTIVE_LINK), worktreePath }],
+        }),
+      "/api/jtao-bridge/bugs/threads/link": () => link.promise,
+    },
   );
+  await refreshJtaoOverview();
   await using screen = await render(
     <ToastProvider>
-      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate />
+      <LocalBugBoard />
     </ToastProvider>,
   );
   await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
@@ -420,15 +485,13 @@ it("links, opens and unlinks threads and work items by environment and workspace
   const { environmentId, id: projectId } = LOCAL_PROJECT;
   const threadId = ThreadId.make("checkout");
   const remote = EnvironmentId.make("remote");
-  const current = {
+  const current = makeThreadFixture({
     environmentId,
     projectId,
     id: threadId,
     title: "Fix address changes",
-    archivedAt: null,
     updatedAt: BUG.updatedAt,
-    lineage: {},
-  };
+  });
   const live = { ...current, environmentId: remote, title: "Checkout investigation" };
   const recent = { ...current, id: ThreadId.make("recent"), title: "Review regression" };
   const thread = {
@@ -443,33 +506,12 @@ it("links, opens and unlinks threads and work items by environment and workspace
   const addedThread = { ...thread, environmentId, title: current.title };
   const item = { ...ACTIVE_LINK, workspacePath: "/repos/api", title: "Check API response" };
   let card: BugCard = { ...BUG, linkedThreads: [thread], linkedWorkItems: [ACTIVE_LINK] };
-  using _target = vi.mocked(getLastHomeThreadTarget).mockReturnValue({
-    kind: "server",
-    threadRef: { environmentId, threadId },
-  });
-  using _shells = vi
-    .mocked(useVisibleThreadShells, { deep: true, partial: true })
-    .mockReturnValue([
-      recent,
-      current,
-      live,
-      { ...recent, title: "Archived", archivedAt: BUG.updatedAt },
-    ]);
-  using _shell = vi
-    .mocked(useQuietThreadShell, { deep: true, partial: true })
-    .mockImplementation((ref) =>
-      ref?.threadId === threadId ? (ref.environmentId === remote ? live : current) : null,
-    );
-  using _overview = vi.mocked(useJtaoOverview, { deep: true, partial: true }).mockReturnValue({
-    snapshot: {
-      items: [ACTIVE_LINK, item].map((link) => ({
-        id: link.workItemId,
-        title: link.title,
-        workspacePath: link.workspacePath,
-        state: "running",
-        primaryBranch: link.branch,
-      })),
-    },
+  await using _target = await visitHomeThread(current);
+  using _shells = seedThreads(recent, current, live, {
+    ...recent,
+    id: ThreadId.make("archived"),
+    title: "Archived",
+    archivedAt: BUG.updatedAt,
   });
   const posts: unknown[] = [];
   async function save(request: Request, links: Partial<BugCard>) {
@@ -478,6 +520,8 @@ it("links, opens and unlinks threads and work items by environment and workspace
     return Response.json(card);
   }
   using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao/overview": () =>
+      Response.json({ workspaces: [], items: [ACTIVE_LINK, item].map(linkedWorkItem) }),
     "/api/jtao-bridge/bugs/detail": () =>
       Response.json({ ok: true, card, detail: { workItemId: "42" } }),
     "/api/jtao-bridge/bugs/threads/link": (request) =>
@@ -488,10 +532,10 @@ it("links, opens and unlinks threads and work items by environment and workspace
     "/api/jtao-bridge/bugs/workitems/unlink": (request) =>
       save(request, { linkedWorkItems: [ACTIVE_LINK] }),
   });
-  await using screen = await render(
-    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
-    { router: "/jtao?mode=bugs" },
-  );
+  await refreshJtaoOverview();
+  await using screen = await render(<LocalBugBoard canOperate={false} />, {
+    router: "/jtao?mode=bugs",
+  });
   const article = screen.getByRole("article", { name: BUG.title });
   await expect.element(article.getByText(live.title)).toBeVisible();
   await expect.element(article.getByRole("button", { name: /Unlink/ })).not.toBeInTheDocument();
@@ -501,7 +545,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
   await expect
     .element(dialog.getByRole("button", { name: /Link existing|Unlink|Re-triage/ }))
     .not.toBeInTheDocument();
-  await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.rerender(<LocalBugBoard />);
   await dialog.getByRole("button", { name: "Link existing thread" }).click();
   const menu = page.getByRole("menu");
   await expect.element(menu.getByText(recent.title)).toBeVisible();
@@ -564,13 +608,15 @@ it("keeps missing and archived threads removable without leaving the bug board",
     updatedAt: BUG.updatedAt,
   };
   const archived = { ...link, threadId: ThreadId.make("archived"), title: "Archived discussion" };
-  using _shell = vi
-    .mocked(useQuietThreadShell, { deep: true, partial: true })
-    .mockImplementation((ref) =>
-      ref?.threadId === archived.threadId
-        ? { title: archived.title, archivedAt: BUG.updatedAt }
-        : null,
-    );
+  using _shell = seedThreads(
+    makeThreadFixture({
+      environmentId: archived.environmentId,
+      id: archived.threadId,
+      projectId: archived.projectId,
+      title: archived.title,
+      archivedAt: BUG.updatedAt,
+    }),
+  );
   let card: BugCard = { ...BUG, linkedThreads: [link, archived] };
   using _fetch = stubBugRequests(() => bugSnapshot([card]), {
     "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card }),
@@ -585,7 +631,7 @@ it("keeps missing and archived threads removable without leaving the bug board",
   });
   await using screen = await render(
     <ToastProvider>
-      <JtaoBugKanbanBoard focusedBugId={undefined} canOperate />
+      <LocalBugBoard />
     </ToastProvider>,
     { router: "/jtao?mode=bugs" },
   );
@@ -1366,6 +1412,11 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   expect(saveConfig).not.toHaveBeenCalled();
 
   await targetBranch.fill("release/checkout");
+  await drawer.getByRole("button", { name: "Add mapping" }).click();
+  await expect
+    .element(drawer.getByRole("combobox", { name: "Delivery mode" }).nth(1))
+    .toHaveTextContent("Merge and push");
+  await name.nth(1).fill("Payments");
   await save.click();
   await expect.element(drawer).not.toBeInTheDocument();
   await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
@@ -1374,7 +1425,10 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     onlyAssignedToMe: false,
     groupChatMuted: false,
     autoDispatchFix: true,
-    projects: [{ ...bound, name: "Checkout QA", targetBranch: "release/checkout" }],
+    projects: [
+      { ...bound, name: "Checkout QA", targetBranch: "release/checkout" },
+      expect.objectContaining({ name: "Payments", deliveryMode: "merge_and_push" }),
+    ],
   });
 
   await screen.getByRole("button", { name: "Bug settings" }).click();
@@ -1404,6 +1458,8 @@ function BugNavigationView() {
 
 it("keeps bug navigation and selection separate from work items", async () => {
   await page.viewport(1600, 900);
+  rememberBugsHref("/jtao?mode=bugs");
+  rememberJtaoHref("/jtao");
   const needsInput = {
     ...BUG,
     id: "bug-profile",
@@ -1488,12 +1544,13 @@ it("intersects the active status with the session, story or single repository ac
       { name: "API", path: "/repos/api" },
     ],
   };
-  using _projects = vi.mocked(useProjects).mockReturnValue([story, LOCAL_PROJECT]);
-  using _session = vi.mocked(useQuietThreadShell, { partial: true }).mockReturnValue({
+  using _projects = seedAtom(environmentProjects.projectsAtom, [story, LOCAL_PROJECT]);
+  const current = makeThreadFixture({
     environmentId: LOCAL_PROJECT.environmentId,
     projectId: LOCAL_PROJECT.id,
-    worktreePath: null,
   });
+  using _session = seedThreads(current);
+  await using _target = await visitHomeThread(current);
   function workItem(id: string, repo: string, state: WorkItemProgress["state"]): WorkItemProgress {
     return {
       id,
@@ -1529,7 +1586,7 @@ it("intersects the active status with the session, story or single repository ac
       pushed: false,
     })),
   };
-  const items = [
+  let items = [
     web,
     api,
     unrelated,
@@ -1541,19 +1598,18 @@ it("intersects the active status with the session, story or single repository ac
     label,
     workItemCount: items.filter((item) => item.projectLabel === label).length,
   }));
-  const overview = {
-    connection: "live",
-    busyKeys: new Set<string>(),
-    snapshot: { workspaces, items },
-  } as const;
-  using store = vi.mocked(useJtaoOverview, { partial: true, deep: true }).mockReturnValue(overview);
-  using _fetch = stubBugRequests(() => bugSnapshot([]));
+  using _fetch = stubBugRequests(() => bugSnapshot([]), {
+    "/api/jtao/overview": () => Response.json({ workspaces, items }),
+  });
+  await refreshJtaoOverview();
   const Board = JtaoRoute.options.component!;
   await Board.preload?.();
   await using screen = await render(
-    <AppSidebarLayout>
-      <Board />
-    </AppSidebarLayout>,
+    <AppAtomRegistryProvider>
+      <AppSidebarLayout>
+        <Board />
+      </AppSidebarLayout>
+    </AppAtomRegistryProvider>,
     { router: "/jtao" },
   );
   const sidebar = screen.getByTestId("jtao-sidebar");
@@ -1607,13 +1663,8 @@ it("intersects the active status with the session, story or single repository ac
   await expect.element(board.getByRole("searchbox")).toHaveValue("");
   await expect.element(board.getByText(blocked.title)).toBeVisible();
 
-  const updated = items.map((item) => (item === web ? workItem(web.id, "commerce", "done") : item));
-  store.mockReturnValue({ ...overview, snapshot: { workspaces, items: updated } });
-  await screen.rerender(
-    <AppSidebarLayout>
-      <Board />
-    </AppSidebarLayout>,
-  );
+  items = items.map((item) => (item === web ? workItem(web.id, "commerce", "done") : item));
+  await act(refreshJtaoOverview);
   await expect.element(row(/^Running/).getByText("2")).toBeVisible();
   await expect.element(row(/^Awaiting push/).getByText("1")).toBeVisible();
   await row(/^Awaiting push/).click();
@@ -1625,7 +1676,20 @@ it("intersects the active status with the session, story or single repository ac
 
 it("isolates story boards in a shared repo and keeps archived bugs accessible", async () => {
   await page.viewport(1440, 900);
-  using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  using _primary = seedAtom(primaryEnvironmentIdAtom, LOCAL_PROJECT.environmentId);
+  using _session = seedAtom(
+    environmentSession.sessionStateAtom(LOCAL_PROJECT.environmentId),
+    AsyncResult.success({
+      authenticated: true,
+      scopes: [AuthOrchestrationOperateScope],
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "t3_session",
+      },
+    }),
+  );
   const checkout = {
     ...PROJECT,
     meegleStoryId: "123",
@@ -1684,7 +1748,12 @@ it("isolates story boards in a shared repo and keeps archived bugs accessible", 
         projects: [checkout, orders],
       } satisfies BugBridgeConfig),
   });
-  await using screen = await render(<BugNavigationView />, { router: "/jtao?mode=bugs" });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <BugNavigationView />
+    </AppAtomRegistryProvider>,
+    { router: "/jtao?mode=bugs" },
+  );
   const router = screen.router!;
   const sidebar = screen.getByTestId("jtao-bug-story-sidebar");
   const select = (name: string) => sidebar.getByRole("button", { name: new RegExp(`^${name}`) });
