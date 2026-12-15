@@ -1302,10 +1302,15 @@ it("updates the next sync time after manual sync and reports counts and partial 
 
 it("binds a story and group, refreshes the mapping, and saves edits with the binding intact", async () => {
   await page.viewport(960, 900);
+  const { environmentId } = LOCAL_PROJECT;
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
   const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
   const chatId = "oc_checkout";
   const bound: BugProjectConfig = {
     ...PROJECT,
+    workspaceRoot: "/repos/shared",
+    storyWorkspaceRoot: "/stories/checkout",
     meegleStoryId: "123",
     meegleStoryName: "Improve checkout",
     meegleStoryUrl: storyUrl,
@@ -1351,8 +1356,19 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     "/api/jtao-bridge/bugs/projects/bind": bind,
     "/api/jtao-bridge/bugs/overview": readOverview,
   });
-  await using screen = await render(
-    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  await using screen = await render(<LocalBugBoard canOperate={false} />);
+  const finishCreate = Promise.withResolvers<void>();
+  using create = vi.spyOn(projectEnvironment.create, "run").mockImplementation((_, { input }) =>
+    Effect.promise(async () => {
+      await finishCreate.promise;
+      return {
+        ...LOCAL_PROJECT,
+        id: input.projectId,
+        title: input.title,
+        workspaceRoot: input.workspaceRoot,
+        deletedAt: null,
+      };
+    }),
   );
   await screen.getByRole("button", { name: "Bug settings" }).click();
   const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
@@ -1371,7 +1387,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(mute).toBeDisabled();
   await expect.element(autoDispatch).toBeDisabled();
   await expect.element(form).not.toBeInTheDocument();
-  await screen.rerender(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.rerender(<LocalBugBoard />);
 
   const save = drawer.getByRole("button", { name: "Save settings" });
   await expect.element(save).toBeDisabled();
@@ -1390,6 +1406,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect
     .element(form.getByRole("alert").getByText("Unable to load the Feishu story"))
     .toBeVisible();
+  expect(create).not.toHaveBeenCalled();
   await expect.element(story).toHaveValue(storyUrl);
   await form.getByRole("textbox", { name: "Feishu group chat ID (optional)" }).fill(chatId);
   await bindButton.click();
@@ -1397,6 +1414,24 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect
     .element(drawer.getByRole("link", { name: "Improve checkout" }))
     .toHaveAttribute("href", storyUrl);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]![1]).toEqual({
+    environmentId,
+    input: {
+      projectId: expect.any(String),
+      title: "Improve checkout",
+      workspaceRoot: "/stories/checkout",
+      trackedFolders: [
+        { path: "/repos/commerce", name: "checkout-web" },
+        { path: "/repos/shared", name: "shared" },
+      ],
+      createWorkspaceRootIfMissing: true,
+      defaultModelSelection: null,
+    },
+  });
+  expect(readConfig).toHaveBeenCalledTimes(1);
+  expect(readOverview).not.toHaveBeenCalled();
+  await act(() => finishCreate.resolve());
   await expect.element(drawer.getByText("#123")).toBeVisible();
   await expect.element(drawer.getByText("checkout-web")).toBeVisible();
   await expect.element(drawer.getByText("Local match", { exact: true })).toBeVisible();

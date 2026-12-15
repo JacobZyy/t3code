@@ -72,7 +72,10 @@ export function resolveBugProjectMapping(card: BugCard, projects: readonly BugPr
 }
 
 export function resolveBugStoryProjectPlan(card: BugCard, projects: readonly BugProjectConfig[]) {
-  const mapping = resolveBugProjectMapping(card, projects);
+  return buildBugStoryProjectPlan(resolveBugProjectMapping(card, projects));
+}
+
+export function buildBugStoryProjectPlan(mapping: BugProjectConfig | undefined) {
   const workspaceRoot = mapping?.storyWorkspaceRoot?.trim();
   if (!mapping || !workspaceRoot) return null;
 

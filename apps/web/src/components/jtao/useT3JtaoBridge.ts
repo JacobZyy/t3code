@@ -4,7 +4,7 @@ import {
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -30,6 +30,7 @@ import type { BugCard, BugProjectConfig } from "./bugTypes";
 import { useJtaoOverview } from "./jtaoStore";
 import type { JtaoRouteSearch } from "./routeState";
 import {
+  buildBugStoryProjectPlan,
   buildWorkItemSessionPrompt,
   findMatchingT3Project,
   jtaoProjectScopes,
@@ -110,17 +111,31 @@ type JtaoThreadTarget = Pick<
   WorkItemProgress,
   "projectPath" | "workspacePath" | "projectLabel" | "worktreePath" | "primaryBranch" | "commit"
 >;
-type BugStoryProjectPlan = NonNullable<ReturnType<typeof resolveBugStoryProjectPlan>>;
+type BugStoryProjectPlan = NonNullable<ReturnType<typeof buildBugStoryProjectPlan>>;
 
-function useOpenJtaoThread(projectScope: "all" | "primary") {
-  const handleNewThread = useNewThreadHandler();
+function buildBugStoryProjectUpdate(project: EnvironmentProject, plan: BugStoryProjectPlan) {
+  const tracked = new Set(project.trackedFolders?.map((folder) => normalizeRepoPath(folder.path)));
+  const missingFolders = plan.trackedFolders.filter(
+    (folder) => !tracked.has(normalizeRepoPath(folder.path)),
+  );
+  const titleChanged = project.title !== plan.title;
+  if (!titleChanged && missingFolders.length === 0) return null;
+
+  return {
+    projectId: project.id,
+    ...(titleChanged ? { title: plan.title } : {}),
+    ...(missingFolders.length > 0 ? { trackFolders: missingFolders } : {}),
+  };
+}
+
+function useEnsureJtaoProject(projectScope: "all" | "primary") {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
   const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
 
-  return async (target: JtaoThreadTarget | BugStoryProjectPlan, prompt: string) => {
+  return async (target: JtaoThreadTarget | BugStoryProjectPlan) => {
     const projects = readProjects();
     const currentProjects =
       projectScope === "primary"
@@ -135,30 +150,14 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
             project.archivedAt == null && normalizeRepoPath(project.workspaceRoot) === storyRoot,
         )
       : findMatchingT3Project(target, currentProjects);
-    let projectRef: ScopedProjectRef | null = matchedProject
-      ? scopeProjectRef(matchedProject.environmentId, matchedProject.id)
-      : null;
 
     if (isStory && matchedProject) {
-      const tracked = new Set(
-        matchedProject.trackedFolders?.map((folder) => normalizeRepoPath(folder.path)),
-      );
-      const missingFolders = target.trackedFolders.filter(
-        (folder) => !tracked.has(normalizeRepoPath(folder.path)),
-      );
-      const titleChanged = matchedProject.title !== target.title;
-      if (titleChanged || missingFolders.length > 0) {
-        const result = await updateProject({
-          environmentId: matchedProject.environmentId,
-          input: {
-            projectId: matchedProject.id,
-            ...(titleChanged ? { title: target.title } : {}),
-            ...(missingFolders.length > 0 ? { trackFolders: missingFolders } : {}),
-          },
-        });
+      const input = buildBugStoryProjectUpdate(matchedProject, target);
+      if (input) {
+        const result = await updateProject({ environmentId: matchedProject.environmentId, input });
         if (result._tag === "Failure") {
           reportProjectFailure(
-            missingFolders.length > 0
+            input.trackFolders
               ? m(msg("Failed to add folder"))
               : m(msg("Failed to rename project")),
             result,
@@ -168,7 +167,7 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
       }
     }
 
-    if (!projectRef && primaryEnvironmentId && repoPath) {
+    if (!matchedProject && primaryEnvironmentId && repoPath) {
       const projectId = newProjectId();
       const createResult = await createProject({
         environmentId: primaryEnvironmentId,
@@ -188,11 +187,39 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
         reportProjectFailure(m(msg("Failed to add project")), createResult);
         return null;
       }
-      const candidateRef = scopeProjectRef(primaryEnvironmentId, projectId);
-      await waitForProject(candidateRef, 3_000).catch(() => null);
-      projectRef = candidateRef;
+      return {
+        projectRef: scopeProjectRef(primaryEnvironmentId, projectId),
+        projectRoot: repoPath,
+        created: true,
+      };
     }
 
+    return {
+      projectRef: matchedProject
+        ? scopeProjectRef(matchedProject.environmentId, matchedProject.id)
+        : null,
+      projectRoot: matchedProject?.workspaceRoot ?? repoPath,
+      created: false,
+    };
+  };
+}
+
+export function useEnsureBugStoryProject() {
+  const ensureProject = useEnsureJtaoProject("primary");
+  return async (mapping: BugProjectConfig) => {
+    const plan = buildBugStoryProjectPlan(mapping);
+    if (plan) await ensureProject(plan);
+  };
+}
+
+function useOpenJtaoThread(projectScope: "all" | "primary") {
+  const handleNewThread = useNewThreadHandler();
+  const ensureProject = useEnsureJtaoProject(projectScope);
+
+  return async (target: JtaoThreadTarget | BugStoryProjectPlan, prompt: string) => {
+    const project = await ensureProject(target);
+    if (!project) return null;
+    const { projectRef, projectRoot, created } = project;
     if (!projectRef) {
       toastManager.add({
         type: "error",
@@ -202,10 +229,10 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
       return null;
     }
 
-    const projectRoot = matchedProject?.workspaceRoot ?? repoPath;
+    if (created) await waitForProject(projectRef, 3_000).catch(() => null);
     const opened = await handleNewThread(
       projectRef,
-      !isStory &&
+      "worktreePath" in target &&
         target.worktreePath &&
         normalizeRepoPath(target.worktreePath) !== normalizeRepoPath(projectRoot)
         ? {
