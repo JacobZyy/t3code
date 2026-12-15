@@ -1601,6 +1601,11 @@ const SubagentNotificationSource = Schema.Struct({
   childThreadId: Schema.optional(ThreadId),
 });
 const CommandNotificationSource = Schema.Struct({ kind: Schema.Literal("command") });
+const BackgroundTaskNotificationSource = Schema.Struct({
+  kind: Schema.Literal("background_task"),
+  workItemId: Schema.optional(TrimmedNonEmptyString),
+  workspacePath: Schema.optional(TrimmedNonEmptyString),
+});
 const OrchestrationV2NotificationOutcome = Schema.Literals([
   "completed",
   "failed",
@@ -1659,7 +1664,7 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       /** The other pull requests one wake covers; outdated ones leave it before it starts. */
       otherPullRequests: Schema.optional(Schema.Array(MonitorPullRequestStamp)),
     }),
-    Schema.Struct({ kind: Schema.Literal("background_task") }),
+    BackgroundTaskNotificationSource,
     Schema.Struct({ kind: Schema.Literal("system") }),
   ],
   (kind) => Schema.Struct({ kind }),

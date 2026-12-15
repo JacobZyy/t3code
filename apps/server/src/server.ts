@@ -131,6 +131,9 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as JtaoBridgeHttp from "./jtao/JtaoBridgeHttp.ts";
 import * as JtaoHttp from "./jtao/JtaoHttp.ts";
+import * as JtaoMilestoneReactor from "./jtao/JtaoMilestoneReactor.ts";
+import * as JtaoOverviewService from "./jtao/JtaoOverviewService.ts";
+import * as JtaoRuntime from "./jtao/JtaoRuntime.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
@@ -257,6 +260,7 @@ import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsag
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
+import { AssistantJtaoOverviewReader } from "./orchestration-v2/assistantCoordinator.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -688,7 +692,13 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
+const layerJtaoOverview = Layer.effect(
+  AssistantJtaoOverviewReader,
+  Effect.map(JtaoOverviewService.JtaoOverviewService, (service) => service.latest),
+).pipe(Layer.provideMerge(JtaoOverviewService.layer), Layer.provideMerge(JtaoRuntime.layer));
+
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provideMerge(layerJtaoOverview),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
@@ -822,6 +832,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* service.start();
     }),
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const orchestrator = yield* OrchestratorV2;
+      const service = yield* JtaoMilestoneReactor.JtaoMilestoneReactor;
+      yield* service.start(orchestrator.dispatch);
+    }),
+  ).pipe(Layer.provide(JtaoMilestoneReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
@@ -999,7 +1016,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
-    JtaoHttp.layer,
+    JtaoHttp.routeLayer,
     JtaoBridgeHttp.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,

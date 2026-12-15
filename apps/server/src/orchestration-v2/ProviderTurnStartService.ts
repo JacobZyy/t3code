@@ -18,6 +18,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type Project,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   parseGoalCommand,
@@ -55,7 +56,11 @@ import {
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
-import { applyAssistantCoordinatorPrompt } from "./assistantCoordinator.ts";
+import {
+  applyAssistantCoordinatorPrompt,
+  AssistantJtaoOverviewReader,
+  isAssistantCoordinatorTurn,
+} from "./assistantCoordinator.ts";
 import * as EventSink from "./EventSink.ts";
 import {
   backgroundCompactionApplyReason,
@@ -471,6 +476,7 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const getLatestSnapshot = (yield* AssistantJtaoOverviewReader) ?? Effect.succeed(null);
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -926,6 +932,27 @@ export const layer: Layer.Layer<
       );
     });
 
+    const readActiveTasks = Effect.fn("ProviderTurnStartService.readActiveTasks")(function* (
+      thread: OrchestrationV2ThreadProjection["thread"],
+      leaseProject: Project | undefined,
+    ) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(thread.id, ["subagents"], {
+          subagentStatuses: ["pending", "running", "waiting"],
+        })
+        .pipe(Effect.orElseSucceed(() => ({ subagents: [] })));
+      const snapshot = yield* getLatestSnapshot;
+      // Worktree leases skip the project lookup. Only fetch its shell if we have items to match.
+      const project =
+        thread.worktreePath !== null && snapshot?.items.length
+          ? yield* projects.getShell(thread.projectId).pipe(
+              Effect.map(Option.getOrUndefined),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : leaseProject;
+      return { subagents, project, snapshot };
+    });
+
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (
       input: {
         readonly threadId: ThreadId;
@@ -933,6 +960,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
+      leaseProject: Project | undefined,
     ) {
       const { runId, threadId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
@@ -1755,12 +1783,13 @@ export const layer: Layer.Layer<
         manualResume,
         supportsReceipts: session.supportsRestartSteerReceipts?.() === true,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
-      const coordinatedPrompt = applyAssistantCoordinatorPrompt({
-        providerMessage,
-        promptText,
-        slashCommand,
-        goalCommand,
-      });
+      const coordinatorTurn = { providerMessage, promptText, slashCommand, goalCommand };
+      const coordinatedPrompt = applyAssistantCoordinatorPrompt(
+        coordinatorTurn,
+        isAssistantCoordinatorTurn(coordinatorTurn)
+          ? yield* readActiveTasks(projection.thread, leaseProject)
+          : undefined,
+      );
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
@@ -3335,22 +3364,19 @@ export const layer: Layer.Layer<
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
-          const cwd =
-            thread.worktreePath ??
-            (yield* projects
-              .getById(thread.projectId, { includeDeleted: true })
-              .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
+          const project =
+            thread.worktreePath === null
+              ? Option.getOrUndefined(
+                  yield* projects.getById(thread.projectId, { includeDeleted: true }),
+                )
+              : undefined;
+          const cwd = thread.worktreePath ?? project?.workspaceRoot;
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startSettled = start(input, captureStartingRun).pipe(
-            Effect.filterOrElse(
-              (started) => started !== CUT_TURN_SETTLED,
-              () => start(input, captureStartingRun),
-            ),
-            Effect.filterOrElse(
-              (started) => started !== CUT_TURN_SETTLED,
-              () => start(input, captureStartingRun),
-            ),
+          const startAttempt = () => start(input, captureStartingRun, project);
+          const startSettled = startAttempt().pipe(
+            Effect.filterOrElse((started) => started !== CUT_TURN_SETTLED, startAttempt),
+            Effect.filterOrElse((started) => started !== CUT_TURN_SETTLED, startAttempt),
             Effect.map((started) => (started === CUT_TURN_SETTLED ? undefined : started)),
           );
           const providerTurn = yield* cwd === undefined

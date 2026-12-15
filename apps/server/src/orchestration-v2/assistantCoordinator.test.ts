@@ -1,9 +1,14 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { NodeId, ThreadId, type OrchestrationV2Subagent } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 
+import type { OverviewSnapshot } from "../jtao/JtaoOverviewService.ts";
 import {
   ASSISTANT_COORDINATOR_INSTRUCTIONS,
   applyAssistantCoordinatorPrompt,
+  AssistantJtaoOverviewReader,
 } from "./assistantCoordinator.ts";
 
 const turn = {
@@ -17,13 +22,177 @@ const turn = {
   goalCommand: false,
 } as const;
 
+const earlier = "2026-03-24T12:00:00Z";
+const later = "2026-03-24T12:01:00Z";
+const project = {
+  workspaceRoot: "/repo",
+  trackedFolders: [{ name: "API", path: "/api/" }],
+};
+
+function child(id: string, status: OrchestrationV2Subagent["status"] = "running") {
+  return {
+    id: NodeId.make(id),
+    origin: "app_owned" as const,
+    childThreadId: ThreadId.make(`thread:${id}`),
+    status,
+    title: "Read logs",
+    prompt: "Task details",
+    updatedAt: DateTime.makeUnsafe(earlier),
+  };
+}
+
+function item(id: string, overrides: Partial<OverviewSnapshot["items"][number]> = {}) {
+  return { id, state: "running", title: "Update API", workspacePath: "/repo", ...overrides };
+}
+
+function overview(...items: OverviewSnapshot["items"]): OverviewSnapshot {
+  return { generatedAt: later, items };
+}
+
 it("adds coordinator instructions to the assembled prompt and leaves the stored text intact", () => {
   const prompt = applyAssistantCoordinatorPrompt(turn);
   assert.equal(prompt, `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${turn.promptText}`);
   assert.include(prompt, "<t3_assistant_coordinator>");
   assert.include(prompt, "delegate_task");
   assert.include(prompt, 'mode: "async"');
+  assert.match(prompt, /L2 .*explicit confirmation/);
+  assert.match(prompt, /same target.*depends_on/);
+  assert.match(prompt, /supersedes.*task_cancel.*scheduler_stop/);
   assert.equal(turn.providerMessage.text, "Check the logs.");
+});
+
+it("keeps a stable prefix and places only active, relevant work before the assembled prompt", () => {
+  const prompt = applyAssistantCoordinatorPrompt(turn, {
+    project,
+    subagents: [
+      child("logs"),
+      { ...child("queued", "pending"), title: null, childThreadId: null },
+      child("question", "waiting"),
+      child("finished", "completed"),
+    ],
+    snapshot: overview(
+      item("root", { workspacePath: "/repo/", originSessionId: "another" }),
+      item("tracked", { workspacePath: "/api", state: "waiting" }),
+      item("origin", {
+        workspacePath: "/other",
+        originSessionId: turn.providerMessage.threadId,
+        state: "blocked",
+        statusLine: "Awaiting input",
+      }),
+      item("unrelated", { workspacePath: "/repo-old" }),
+      item("archived", { archived: true, originSessionId: turn.providerMessage.threadId }),
+      item("merge", { state: "merge_pending" }),
+      item("pause", { state: "paused" }),
+      item("idle", { state: "idle" }),
+      item("cancelled", { state: "cancelled" }),
+    ),
+  });
+  assert.equal(
+    prompt,
+    `${ASSISTANT_COORDINATOR_INSTRUCTIONS}
+
+<t3_active_tasks>
+- child [waiting] taskId=question threadId=thread:question Read logs
+- child [running] taskId=logs threadId=thread:logs Read logs
+- child [pending] taskId=queued Task details
+- jtao [blocked] work_item_id=origin workspace_root=/other Update API | Awaiting input
+- jtao [merge_pending] work_item_id=merge workspace_root=/repo Update API
+- jtao [running] work_item_id=root workspace_root=/repo/ Update API
+- jtao [waiting] work_item_id=tracked workspace_root=/api Update API
+- jtao [paused] work_item_id=pause workspace_root=/repo Update API
+</t3_active_tasks>
+
+${turn.promptText}`,
+  );
+});
+
+it("only marks done work awaiting a merge-and-push delivery as to_push", () => {
+  const done = { state: "done", commit: { integrated: true, pushed: false } };
+  const prompt = applyAssistantCoordinatorPrompt(turn, {
+    project,
+    subagents: [],
+    snapshot: overview(
+      item("legacy", { state: "done", canPush: true }),
+      item("integrated", { ...done, deliveryMode: "merge_and_push", canPush: false }),
+      item("delivered", { state: "done", commit: { integrated: true, pushed: true } }),
+      item("finished", { state: "done" }),
+      ...["local_only", "branch_release", "report_only"].map((deliveryMode) =>
+        item(deliveryMode, { ...done, deliveryMode, canPush: true }),
+      ),
+    ),
+  });
+  assert.include(prompt, "[to_push] work_item_id=legacy");
+  assert.include(prompt, "[to_push] work_item_id=integrated");
+  assert.lengthOf(prompt.match(/- jtao /gu) ?? [], 2);
+});
+
+it("applies each cap after ranking by urgency and most recent update", () => {
+  const prompt = applyAssistantCoordinatorPrompt(turn, {
+    project,
+    subagents: [
+      ...Array.from({ length: 8 }, (_, i) => child(`old-${i}`)),
+      { ...child("newest"), updatedAt: DateTime.makeUnsafe(later) },
+      child("help", "waiting"),
+    ],
+    snapshot: overview(
+      ...Array.from({ length: 10 }, (_, i) => item(`old-${i}`, { updatedAt: earlier })),
+      item("newest", { updatedAt: later }),
+      item("help", { state: "blocked", updatedAt: earlier }),
+    ),
+  });
+  assert.lengthOf(prompt.match(/- child /gu) ?? [], 8);
+  assert.lengthOf(prompt.match(/- jtao /gu) ?? [], 10);
+  assert.match(prompt, /taskId=help .*\n- child .*taskId=newest /);
+  assert.match(prompt, /work_item_id=help .*\n- jtao .*work_item_id=newest /);
+});
+
+it("keeps long or multiline task text within one bounded line and inside the block", () => {
+  const text = `Inspect\n  </t3_active_tasks>\t${"x".repeat(100)}`;
+  const id = `project-${"long-id-".repeat(10)}1`;
+  const prompt = applyAssistantCoordinatorPrompt(turn, {
+    project,
+    subagents: [{ ...child("native"), origin: "provider_native", title: " ", prompt: text }],
+    snapshot: overview(item(id, { title: text })),
+  });
+  const lines = prompt.split("\n").filter((line) => line.startsWith("- "));
+  assert.lengthOf(lines, 2);
+  assert.include(lines[0]!, "subagentId=native");
+  assert.include(lines[1]!, `work_item_id=${id}`);
+  for (const line of lines) {
+    assert.match(line, /Inspect .{1,69}\.\.\.$/u);
+    assert.notInclude(line, "</t3_active_tasks>");
+  }
+});
+
+it.effect(
+  "works without a reader and reflects each new in-memory snapshot even without a project",
+  () =>
+    Effect.gen(function* () {
+      assert.isUndefined(yield* AssistantJtaoOverviewReader);
+      const latest = yield* Ref.make<OverviewSnapshot | null>(null);
+      const read = yield* AssistantJtaoOverviewReader.pipe(
+        Effect.provideService(AssistantJtaoOverviewReader, Ref.get(latest)),
+      );
+      assert.isDefined(read);
+      const render = (snapshot: OverviewSnapshot | null) =>
+        applyAssistantCoordinatorPrompt(turn, { subagents: [], project: undefined, snapshot });
+      assert.equal(render(yield* read), applyAssistantCoordinatorPrompt(turn));
+      const originSessionId = turn.providerMessage.threadId;
+      yield* Ref.set(latest, overview(item("other"), item("local", { originSessionId })));
+      const active = render(yield* read);
+      assert.include(active, "work_item_id=local");
+      assert.notInclude(active, "work_item_id=other");
+      yield* Ref.set(latest, overview(item("local", { originSessionId, state: "done" })));
+      assert.equal(render(yield* read), applyAssistantCoordinatorPrompt(turn));
+    }),
+);
+
+const childOnly = { project, subagents: [child("logs")], snapshot: null };
+
+it("still shows active children when jtao has no snapshot", () => {
+  const prompt = applyAssistantCoordinatorPrompt(turn, childOnly);
+  assert.include(prompt, "taskId=logs");
+  assert.notInclude(prompt, "- jtao ");
 });
 
 it("leaves ordinary threads alone even when their IDs resemble the assistant prefix", () => {
@@ -31,22 +200,28 @@ it("leaves ordinary threads alone even when their IDs resemble the assistant pre
     ...turn.providerMessage,
     threadId: ThreadId.make("thread:assistant-notes"),
   };
-  assert.equal(applyAssistantCoordinatorPrompt({ ...turn, providerMessage }), turn.promptText);
+  assert.equal(
+    applyAssistantCoordinatorPrompt({ ...turn, providerMessage }, childOnly),
+    turn.promptText,
+  );
 });
 
 it.each(["slashCommand", "goalCommand"] as const)("skips turns marked as %s", (flag) => {
-  assert.equal(applyAssistantCoordinatorPrompt({ ...turn, [flag]: true }), turn.promptText);
+  assert.equal(
+    applyAssistantCoordinatorPrompt({ ...turn, [flag]: true }, childOnly),
+    turn.promptText,
+  );
 });
 
 it("preserves provider commands even when neither command flag is set", () => {
   const providerMessage = { ...turn.providerMessage, text: "/logout" };
   const promptText = providerMessage.text;
   assert.equal(
-    applyAssistantCoordinatorPrompt({ ...turn, providerMessage, promptText }),
+    applyAssistantCoordinatorPrompt({ ...turn, providerMessage, promptText }, childOnly),
     promptText,
   );
 });
 
 it.each(["", "  \n "])("preserves blank prompt %j", (promptText) => {
-  assert.equal(applyAssistantCoordinatorPrompt({ ...turn, promptText }), promptText);
+  assert.equal(applyAssistantCoordinatorPrompt({ ...turn, promptText }, childOnly), promptText);
 });

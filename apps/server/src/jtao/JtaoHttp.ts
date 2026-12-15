@@ -299,7 +299,7 @@ const makeHandler = Effect.fn("jtao.httpHandler")(function* (
   });
 });
 
-const routeLayer = Layer.unwrap(
+export const routeLayer = Layer.unwrap(
   Effect.map(JtaoRuntime.JtaoRuntime, (runtime) =>
     HttpRouter.add("*", `${JTAO_ROUTE_PREFIX}/*`, makeHandler(runtime)),
   ),
