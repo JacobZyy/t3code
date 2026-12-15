@@ -34,6 +34,54 @@ export interface SidebarThreadHeaderProps {
   onClearSearch: () => void;
 }
 
+export function SidebarSearchField({
+  children,
+  searchInputRef,
+  searchQuery,
+  onSearchQueryChange,
+  onClearSearch,
+  clearLabel,
+  ...input
+}: Pick<
+  SidebarThreadHeaderProps,
+  "searchInputRef" | "searchQuery" | "onSearchQueryChange" | "onClearSearch"
+> &
+  ComponentProps<typeof SidebarInput> & { clearLabel: string }) {
+  const gt = useGT();
+  return (
+    <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+      <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+      <SidebarInput
+        ref={searchInputRef}
+        nativeInput
+        type="search"
+        dir={textDirection(searchQuery) ?? "auto"}
+        value={searchQuery}
+        onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+        placeholder={gt({ context: "search field placeholder" })`Search`}
+        className="min-w-0 flex-1"
+        {...input}
+      />
+      {children}
+      {searchQuery.trim() && (
+        <Button
+          type="button"
+          size="icon-micro"
+          variant="ghost-muted"
+          className="shrink-0"
+          aria-label={clearLabel}
+          onClick={() => {
+            onClearSearch();
+            searchInputRef.current?.focus();
+          }}
+        >
+          <XIcon className="size-3" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
@@ -62,29 +110,22 @@ export function SidebarThreadHeader({
 
   return (
     <div className="isolate flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-        <SidebarInput
-          ref={searchInputRef}
-          nativeInput
-          type="search"
-          dir={textDirection(searchQuery) ?? "auto"}
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
-          onKeyDown={onSearchKeyDown}
-          placeholder={gt({ context: "search field placeholder" })`Search`}
-          aria-label={gt`Search threads`}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={resultsVisible}
-          aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
-          aria-activedescendant={
-            activeResultExists
-              ? `sidebar-thread-search-result-${activeSearchResultIndex}`
-              : undefined
-          }
-          className="min-w-0 flex-1"
-        />
+      <SidebarSearchField
+        searchInputRef={searchInputRef}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+        onKeyDown={onSearchKeyDown}
+        onClearSearch={onClearSearch}
+        clearLabel={gt`Clear thread search`}
+        aria-label={gt`Search threads`}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={resultsVisible}
+        aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+        aria-activedescendant={
+          activeResultExists ? `sidebar-thread-search-result-${activeSearchResultIndex}` : undefined
+        }
+      >
         {history.queries.length > 0 ? (
           <Menu>
             <MenuTrigger
@@ -112,22 +153,7 @@ export function SidebarThreadHeader({
             </MenuPopup>
           </Menu>
         ) : null}
-        {isSearching ? (
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost-muted"
-            className="shrink-0"
-            aria-label={gt`Clear thread search`}
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
-            }}
-          >
-            <XIcon className="size-3" />
-          </Button>
-        ) : null}
-      </div>
+      </SidebarSearchField>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton

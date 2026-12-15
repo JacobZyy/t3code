@@ -444,6 +444,7 @@ export function AppSidebarLayout({
   const gt = useGT();
   const sidebarMode = useAppSidebarMode();
   const showThreads = sidebarMode === "home";
+  const resizable = showThreads || sidebarMode === "assistant";
   const showStories = sidebarMode === "bugs";
   const isMobile = useMediaQuery("max-md");
   const sidebarTitle = {
@@ -493,7 +494,7 @@ export function AppSidebarLayout({
     reserveTrafficLights ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": showThreads
+    "--sidebar-width": resizable
       ? `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`
       : "18rem",
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
@@ -524,8 +525,8 @@ export function AppSidebarLayout({
               {...sidebarArea}
               role="navigation"
               resizable={
-                showThreads && {
-                  collapseOnResize: true,
+                resizable && {
+                  collapseOnResize: showThreads,
                   maxWidth: sidebarMaximumWidth,
                   minWidth: sidebarMinimumWidth,
                   shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
@@ -558,7 +559,7 @@ export function AppSidebarLayout({
                 {showStories && <BugStorySidebar />}
                 {showThreads && <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />}
               </div>
-              {showThreads && <SidebarRail onDoubleClick={resetSidebarWidth} />}
+              {resizable && <SidebarRail onDoubleClick={resetSidebarWidth} />}
             </Sidebar>
           </>
         ) : null}

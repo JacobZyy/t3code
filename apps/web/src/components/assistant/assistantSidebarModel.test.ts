@@ -1,0 +1,273 @@
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+  ThreadRunSummary,
+} from "@t3tools/client-runtime/state/models";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { makeThreadFixture } from "~/test-fixtures";
+import { EMPTY_OVERVIEW_COUNTS } from "../jtao/format";
+import type { OverviewSnapshot, WorkItemProgress } from "../jtao/types";
+import {
+  buildAssistantSidebarModel,
+  resolveAssistantCoordinatorThread,
+} from "./assistantSidebarModel";
+
+const earlier = "2026-01-01T10:00:00.000Z";
+const later = "2026-01-01T11:00:00.000Z";
+const coordinator = makeThreadFixture({
+  id: ThreadId.make("thread:assistant:current"),
+  updatedAt: earlier,
+});
+const project: EnvironmentProject = {
+  environmentId: coordinator.environmentId,
+  id: coordinator.projectId,
+  title: "Dashboard",
+  workspaceRoot: "/repo/Frontend",
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt: earlier,
+  updatedAt: earlier,
+};
+const completed: ThreadRunSummary = {
+  runId: RunId.make("run"),
+  status: "completed",
+  requestedAt: earlier,
+  startedAt: earlier,
+  completedAt: later,
+  assistantMessageId: null,
+};
+
+function child(title: string, overrides: Partial<EnvironmentThreadShell> = {}) {
+  return makeThreadFixture({
+    id: ThreadId.make(title),
+    title,
+    lineage: {
+      rootThreadId: coordinator.id,
+      parentThreadId: coordinator.id,
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+}
+
+function item(id: string, overrides: Partial<WorkItemProgress> = {}): WorkItemProgress {
+  return {
+    id,
+    title: id,
+    originSessionId: coordinator.id,
+    workspacePath: "/repo",
+    projectPath: "/repo/api",
+    projectLabel: "API",
+    isGitRepo: true,
+    canPush: false,
+    workItemStatus: "executing",
+    state: "idle",
+    liveProcess: false,
+    doneNodes: 0,
+    totalNodes: 1,
+    totalElapsedMs: 0,
+    statusLine: "",
+    updatedAt: earlier,
+    nodes: [],
+    ...overrides,
+  };
+}
+
+function snapshot(...items: WorkItemProgress[]): OverviewSnapshot {
+  return { items, workspaces: [], counts: EMPTY_OVERVIEW_COUNTS, generatedAt: later };
+}
+
+describe("Assistant sidebar", () => {
+  it("resumes the newest live coordinator in each scoped project and keeps projects without one", () => {
+    const older = makeThreadFixture({ id: ThreadId.make("thread:assistant:older") });
+    const archived = makeThreadFixture({
+      id: ThreadId.make("thread:assistant:archived"),
+      updatedAt: later,
+      archivedAt: later,
+    });
+    const deleted = makeThreadFixture({
+      id: ThreadId.make("thread:assistant:deleted"),
+      updatedAt: later,
+      deletedAt: later,
+    });
+    const local = makeThreadFixture({ updatedAt: later });
+    const remote = { ...project, environmentId: EnvironmentId.make("remote") };
+    const remoteChat = { ...local, environmentId: remote.environmentId };
+    const empty = { ...project, id: ProjectId.make("empty") };
+    const shells = [coordinator, older, local, archived, deleted];
+    expect(resolveAssistantCoordinatorThread([older, coordinator])).toBe(coordinator);
+    expect(resolveAssistantCoordinatorThread([archived, deleted, local])).toBeNull();
+
+    const rows = buildAssistantSidebarModel({
+      projects: [project, remote, empty],
+      shells: [
+        ...shells,
+        remoteChat,
+        child("other environment", { environmentId: remote.environmentId }),
+      ],
+      snapshot: snapshot(
+        item("old", { originSessionId: older.id }),
+        item("missing", { originSessionId: " " }),
+      ),
+    });
+    expect(rows.map((row) => row.projectKey)).toEqual(
+      [project, remote, empty].map(({ environmentId, id }) =>
+        scopedProjectKey(scopeProjectRef(environmentId, id)),
+      ),
+    );
+    expect(rows.map((row) => row.coordinator)).toEqual([coordinator, null, null]);
+    expect(rows.map((row) => row.standaloneThreads)).toEqual([[local], [remoteChat], []]);
+    expect(rows.flatMap((row) => row.childThreads)).toEqual([]);
+    expect(rows.flatMap((row) => row.linkedWorkItems)).toEqual([]);
+  });
+
+  it("keeps direct subagents, side chats and forks once and leaves other listed threads separate", () => {
+    const agent = child("agent");
+    const fork = child("fork", {
+      lineage: { ...agent.lineage, relationshipToParent: "fork" },
+    });
+    const side = child("side", { lineage: { ...fork.lineage, sideChat: true } });
+    const nested = child("nested", {
+      lineage: { ...agent.lineage, parentThreadId: agent.id },
+      hasPendingApprovals: true,
+    });
+    const otherFork = child("other fork", {
+      lineage: { ...fork.lineage, parentThreadId: fork.id },
+      hasPendingUserInput: true,
+    });
+    const rows = buildAssistantSidebarModel({
+      projects: [project],
+      shells: [
+        agent,
+        side,
+        fork,
+        coordinator,
+        nested,
+        otherFork,
+        child("archived", { archivedAt: later, remoteWorking: true }),
+        child("deleted", { deletedAt: later, hasPendingApprovals: true }),
+        makeThreadFixture({ archivedAt: earlier }),
+      ],
+      snapshot: null,
+    });
+    expect(rows[0]?.childThreads).toEqual([agent, side, fork]);
+    expect(rows[0]?.standaloneThreads).toEqual([otherFork]);
+    expect(rows[0]?.dot).toBeNull();
+  });
+
+  it("orders children by folder urgency and then newest update, and combines alerts across sources", () => {
+    const unread = child("unread", { latestRun: completed, runtime: null, lastVisitedAt: earlier });
+    const idle = child("idle", { updatedAt: later });
+    const working = child("working", { remoteWorking: true, updatedAt: earlier });
+    const recent = child("recent", { remoteWorking: true, updatedAt: later });
+    const failed = child("failed", {
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        providerInstanceId: coordinator.providerInstanceId,
+        providerName: null,
+        lastError: "Run failed",
+        updatedAt: earlier,
+      },
+    });
+    const approval = child("approval", { hasPendingApprovals: true });
+    const row = (children: EnvironmentThreadShell[], ...items: WorkItemProgress[]) =>
+      buildAssistantSidebarModel({
+        projects: [project],
+        shells: [coordinator, ...children],
+        snapshot: snapshot(...items),
+      })[0]!;
+    const running = item("live", { state: "running" });
+    const all = row([idle, unread, working, failed, approval, recent], running);
+    expect(all.childThreads).toEqual([approval, failed, recent, working, unread, idle]);
+    expect(all.dot).toBe("attention");
+    expect(row([failed], item("blocked", { state: "blocked" })).dot).toBe("attention");
+    expect(row([failed], running).dot).toBe("failed");
+    expect(row([working], item("failure", { runStatus: "failed" })).dot).toBe("failed");
+    expect(row([unread], running).dot).toBe("working");
+    expect(row([unread], item("finished", { state: "done" })).dot).toBe("unread");
+  });
+
+  it("uses scoped local visits only when the server supplies no watermark", () => {
+    const thread = { ...coordinator, latestRun: completed };
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const dot = (shell: EnvironmentThreadShell, local: string) =>
+      buildAssistantSidebarModel({
+        projects: [project],
+        shells: [shell],
+        snapshot: null,
+        threadLastVisitedAtById: { [key]: local },
+      })[0]?.dot;
+    expect(dot(thread, earlier)).toBe("unread");
+    expect(dot({ ...thread, lastVisitedAt: later }, earlier)).toBeNull();
+    expect(dot({ ...thread, lastVisitedAt: earlier }, later)).toBe("unread");
+    expect(dot({ ...thread, lastVisitedAt: null }, earlier)).toBeNull();
+  });
+
+  it("links by exact trimmed origin and puts live and attention items ahead of newer settled work", () => {
+    const pending = item("pending", { state: "merge_pending" });
+    const live = item("live", {
+      state: "running",
+      updatedAt: later,
+      originSessionId: ` ${coordinator.id} `,
+    });
+    const waiting = item("waiting", { state: "waiting" });
+    const done = item("done", { state: "done", updatedAt: later });
+    const [row] = buildAssistantSidebarModel({
+      projects: [project],
+      shells: [coordinator],
+      snapshot: snapshot(
+        done,
+        pending,
+        waiting,
+        live,
+        item("unrelated", { originSessionId: `${coordinator.id}-other`, state: "blocked" }),
+        item("archived", { archived: true, state: "running" }),
+      ),
+    });
+    expect(row?.linkedWorkItems).toEqual([live, pending, waiting, done]);
+    expect(row?.dot).toBe("attention");
+  });
+
+  it("filters each level case-insensitively and only reveals archives on a direct item match", () => {
+    const agent = child("Analyze build");
+    const local = makeThreadFixture({ title: "Review notes" });
+    const linked = item("WI-42", { title: "Publish docs", state: "running" });
+    const archived = item("WI-15", { title: "Legacy migration", state: "blocked", archived: true });
+    const search = (query: string) =>
+      buildAssistantSidebarModel({
+        projects: [
+          project,
+          { ...project, id: ProjectId.make("other"), title: "Other", workspaceRoot: "/other" },
+        ],
+        shells: [coordinator, agent, local],
+        snapshot: snapshot(linked, archived),
+        query,
+      });
+    const full = search("  ");
+    expect(full).toHaveLength(2);
+    expect(full[0]?.linkedWorkItems).toEqual([linked]);
+    expect(search("dAsH")).toEqual([full[0]]);
+    expect(search(" /REPO/front ")).toEqual([full[0]]);
+    expect(search("BUILD")).toMatchObject([
+      { childThreads: [agent], standaloneThreads: [], linkedWorkItems: [], dot: "working" },
+    ]);
+    expect(search("NoTes")).toMatchObject([
+      { childThreads: [], standaloneThreads: [local], linkedWorkItems: [] },
+    ]);
+    expect(search("DOCS")).toMatchObject([
+      { childThreads: [], standaloneThreads: [], linkedWorkItems: [linked] },
+    ]);
+    expect(search("wi-15")).toMatchObject([{ linkedWorkItems: [archived], dot: "working" }]);
+    expect(search("legacy")).toEqual(search("wi-15"));
+    expect(search("unmatched")).toEqual([]);
+  });
+});

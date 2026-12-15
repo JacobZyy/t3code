@@ -9,11 +9,7 @@ import {
   threadFollowsConnection,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/models";
-import {
-  AuthOrchestrationOperateScope,
-  isAssistantCoordinatorThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
@@ -34,10 +30,12 @@ import { useThreadPopout } from "~/threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative } from "~/threadRoutes";
 import ChatView from "../ChatView";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
+import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Empty, EmptyTitle } from "../ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AssistantThreadDrawer } from "./AssistantThreadDrawer";
+import { resolveAssistantCoordinatorThread } from "./assistantSidebarModel";
 
 function useCoordinator(project: EnvironmentProject | undefined) {
   const environmentId = project?.environmentId ?? null;
@@ -47,19 +45,7 @@ function useCoordinator(project: EnvironmentProject | undefined) {
   // A hidden coordinator still owns this project. Never replace it with a new draft.
   const serverId = useAtomValue(
     environmentThreadShells.threadShellsForProjectRefsAtom(projectRef ? [projectRef] : []),
-    (shells) => {
-      let latest = null;
-      for (const shell of shells) {
-        if (
-          isAssistantCoordinatorThreadId(shell.id) &&
-          shell.archivedAt === null &&
-          shell.deletedAt === null &&
-          (!latest || shell.updatedAt > latest.updatedAt)
-        )
-          latest = shell;
-      }
-      return latest?.id ?? null;
-    },
+    (shells) => resolveAssistantCoordinatorThread(shells)?.id ?? null,
   );
   const hiddenKeys = useHiddenThreadKeys();
   const key = projectRef && `assistant:${scopedProjectKey(projectRef)}`;
@@ -91,6 +77,8 @@ function useCoordinator(project: EnvironmentProject | undefined) {
   const threadId = serverId ?? draft?.threadId;
   const threadRef = environmentId && threadId ? scopeThreadRef(environmentId, threadId) : null;
   const hidden = threadRef !== null && hiddenKeys.has(threadKey(threadRef));
+  // Keep the active family available even when sidebar search hides its project.
+  useOpenThreadFamily(serverId && !hidden ? threadRef : null, true);
   return {
     threadRef: hidden ? null : threadRef,
     draftId: draft?.threadId === threadId ? draftId : null,
