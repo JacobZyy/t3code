@@ -9,19 +9,29 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import type { ProjectFolderDot } from "@t3tools/client-runtime/state/thread-list";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import { isAssistantCoordinatorThreadId, isListedThreadLineage } from "@t3tools/contracts";
 import { groupBy } from "effect/Array";
 
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { matchesJtaoFilter } from "../jtao/format";
+import { isDoneToPush, matchesJtaoFilter } from "../jtao/format";
 import type { OverviewSnapshot, WorkItemProgress } from "../jtao/types";
+
+export type AssistantCompletedItem =
+  | { readonly kind: "thread"; readonly thread: EnvironmentThreadShell }
+  | { readonly kind: "workItem"; readonly item: WorkItemProgress };
+
+function completedTime(entry: AssistantCompletedItem) {
+  return Date.parse(entry.kind === "thread" ? entry.thread.updatedAt : entry.item.updatedAt);
+}
 
 export interface AssistantSidebarProject {
   readonly project: EnvironmentProject;
   readonly projectKey: string;
   readonly coordinator: EnvironmentThreadShell | null;
-  readonly childThreads: readonly EnvironmentThreadShell[];
-  readonly linkedWorkItems: readonly WorkItemProgress[];
+  readonly activeChildThreads: readonly EnvironmentThreadShell[];
+  readonly activeWorkItems: readonly WorkItemProgress[];
+  readonly completedItems: readonly AssistantCompletedItem[];
   readonly standaloneThreads: readonly EnvironmentThreadShell[];
   readonly dot: ProjectFolderDot | null;
 }
@@ -75,7 +85,7 @@ function urgency(dot: ProjectFolderDot | null) {
   return dot === null ? 0 : DOT_PRIORITY[dot];
 }
 
-function threadDot(
+function threadRow(
   thread: EnvironmentThreadShell,
   visits: Readonly<Record<string, string>> | undefined,
 ) {
@@ -83,8 +93,7 @@ function threadDot(
     thread.lastVisitedAt,
     visits?.[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
   );
-  const row = lastVisitedAt === thread.lastVisitedAt ? thread : { ...thread, lastVisitedAt };
-  return resolveSidebarFolderDot([row]);
+  return lastVisitedAt === thread.lastVisitedAt ? thread : { ...thread, lastVisitedAt };
 }
 
 function workItemDot(item: WorkItemProgress): ProjectFolderDot | null {
@@ -150,16 +159,28 @@ export function buildAssistantSidebarModel(input: {
     const children: Ranked<EnvironmentThreadShell>[] = [];
     const items: Ranked<WorkItemProgress>[] = [];
     const standaloneThreads: EnvironmentThreadShell[] = [];
-    let dot = coordinator ? threadDot(coordinator, input.threadLastVisitedAtById) : null;
+    const completedItems: AssistantCompletedItem[] = [];
+    let dot = coordinator
+      ? resolveSidebarFolderDot([threadRow(coordinator, input.threadLastVisitedAtById)])
+      : null;
 
     // Search narrows the rows while the dot still describes the whole coordinator family.
     for (const shell of shells) {
       if (!isActive(shell)) continue;
       if (coordinator && shell.lineage.parentThreadId === coordinator.id) {
-        const childDot = threadDot(shell, input.threadLastVisitedAtById);
+        const row = threadRow(shell, input.threadLastVisitedAtById);
+        const childDot = resolveSidebarFolderDot([row]);
         const priority = urgency(childDot);
         if (priority > urgency(dot)) dot = childDot;
-        if (showAll || matches(shell.title)) children.push({ row: shell, priority });
+        if (!showAll && !matches(shell.title)) continue;
+        if (
+          resolveThreadListRowStatus(row) === "ready" &&
+          !(shell.interactionMode === "plan" && shell.hasActionableProposedPlan)
+        ) {
+          completedItems.push({ kind: "thread", thread: shell });
+        } else {
+          children.push({ row: shell, priority });
+        }
       } else if (
         isListedThreadLineage(shell.lineage) &&
         !isAssistantCoordinatorThreadId(shell.id) &&
@@ -174,17 +195,29 @@ export function buildAssistantSidebarModel(input: {
       const itemDot = workItemDot(item);
       if (urgency(itemDot) > urgency(dot)) dot = itemDot;
       if (showAll || matches(item.title) || matches(item.id)) {
-        items.push({ row: item, priority: Number(itemDot !== null) });
+        if (item.state === "cancelled" || (item.state === "done" && !isDoneToPush(item))) {
+          completedItems.push({ kind: "workItem", item });
+        } else {
+          items.push({ row: item, priority: Number(itemDot !== null) });
+        }
       }
     }
 
-    if (!showAll && !children.length && !items.length && !standaloneThreads.length) continue;
+    if (
+      !showAll &&
+      !children.length &&
+      !items.length &&
+      !completedItems.length &&
+      !standaloneThreads.length
+    )
+      continue;
     rows.push({
       project,
       projectKey,
       coordinator,
-      childThreads: sortedRows(children),
-      linkedWorkItems: sortedRows(items),
+      activeChildThreads: sortedRows(children),
+      activeWorkItems: sortedRows(items),
+      completedItems: completedItems.sort((a, b) => completedTime(b) - completedTime(a)),
       standaloneThreads,
       dot,
     });

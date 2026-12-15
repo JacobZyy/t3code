@@ -130,8 +130,9 @@ describe("Assistant sidebar", () => {
     expect(rows.map((row) => row.projectKey)).toEqual([key(project)]);
     expect(rows[0]?.coordinator).toBe(coordinator);
     expect(rows[0]?.standaloneThreads).toEqual([local]);
-    expect(rows.flatMap((row) => row.childThreads)).toEqual([]);
-    expect(rows.flatMap((row) => row.linkedWorkItems)).toEqual([]);
+    expect(rows.flatMap((row) => row.activeChildThreads)).toEqual([]);
+    expect(rows.flatMap((row) => row.activeWorkItems)).toEqual([]);
+    expect(rows.flatMap((row) => row.completedItems)).toEqual([]);
     const withDraft = {
       ...input,
       selectedProjectKey: key(empty),
@@ -182,7 +183,9 @@ describe("Assistant sidebar", () => {
       ],
       snapshot: null,
     });
-    expect(rows[0]?.childThreads).toEqual([agent, side, fork]);
+    expect(rows[0]?.completedItems).toEqual(
+      [agent, side, fork].map((thread) => ({ kind: "thread", thread })),
+    );
     expect(rows[0]?.standaloneThreads).toEqual([otherFork]);
     expect(rows[0]?.dot).toBeNull();
   });
@@ -211,13 +214,40 @@ describe("Assistant sidebar", () => {
       })[0]!;
     const running = item("live", { state: "running" });
     const all = row([idle, unread, working, failed, approval, recent], running);
-    expect(all.childThreads).toEqual([approval, failed, recent, working, unread, idle]);
+    expect(all.activeChildThreads).toEqual([approval, failed, recent, working]);
+    expect(all.completedItems).toEqual([
+      { kind: "thread", thread: idle },
+      { kind: "thread", thread: unread },
+    ]);
     expect(all.dot).toBe("attention");
     expect(row([failed], item("blocked", { state: "blocked" })).dot).toBe("attention");
     expect(row([failed], running).dot).toBe("failed");
     expect(row([working], item("failure", { runStatus: "failed" })).dot).toBe("failed");
     expect(row([unread], running).dot).toBe("working");
     expect(row([unread], item("finished", { state: "done" })).dot).toBe("unread");
+  });
+
+  it("folds unread completions while keeping waiting, reconnecting and plan-ready agents active", () => {
+    const runtime = {
+      status: "running",
+      activeRunId: RunId.make("active"),
+      providerInstanceId: coordinator.providerInstanceId,
+      providerName: null,
+      lastError: null,
+      updatedAt: earlier,
+    } as const;
+    const waiting = child("waiting", { runtime, blockedOnThreadWait: true });
+    const reconnecting = child("reconnecting", { runtime, connectionPhase: "reconnecting" });
+    const plan = child("plan", { interactionMode: "plan", hasActionableProposedPlan: true });
+    const unread = child("unread", { latestRun: completed, runtime: null, lastVisitedAt: earlier });
+    const [row] = buildAssistantSidebarModel({
+      projects: [project],
+      shells: [coordinator, unread, waiting, reconnecting, plan],
+      snapshot: null,
+    });
+    expect(row?.activeChildThreads).toHaveLength(3);
+    expect(row?.activeChildThreads).toEqual(expect.arrayContaining([waiting, reconnecting, plan]));
+    expect(row?.completedItems).toEqual([{ kind: "thread", thread: unread }]);
   });
 
   it("uses scoped local visits only when the server supplies no watermark", () => {
@@ -245,10 +275,14 @@ describe("Assistant sidebar", () => {
     });
     const waiting = item("waiting", { state: "waiting" });
     const done = item("done", { state: "done", updatedAt: later });
+    const push = item("push", { state: "done", canPush: true, updatedAt: later });
+    const cancelled = item("cancelled", { state: "cancelled" });
     const [row] = buildAssistantSidebarModel({
       projects: [project],
       shells: [coordinator],
       snapshot: snapshot(
+        cancelled,
+        push,
         done,
         pending,
         waiting,
@@ -257,8 +291,46 @@ describe("Assistant sidebar", () => {
         item("archived", { archived: true, state: "running" }),
       ),
     });
-    expect(row?.linkedWorkItems).toEqual([live, pending, waiting, done]);
+    expect(row?.activeWorkItems).toEqual([live, pending, waiting, push]);
+    expect(row?.activeChildThreads).toEqual([]);
+    expect(row?.completedItems).toEqual([
+      { kind: "workItem", item: done },
+      { kind: "workItem", item: cancelled },
+    ]);
     expect(row?.dot).toBe("attention");
+  });
+
+  it("keeps to_push active and interleaves settled jtao items and threads by descending updatedAt", () => {
+    const commit = { hash: "abc", shortHash: "abc", integrated: true, pushed: false };
+    const toPush = item("to_push", { state: "done", commit });
+    const pushed = item("pushed", {
+      state: "done",
+      commit: { ...commit, pushed: true },
+      updatedAt: later,
+    });
+    const local = item("local", {
+      state: "done",
+      deliveryMode: "local_only",
+      commit,
+      updatedAt: "2026-01-01T10:30:00.000Z",
+    });
+    const cancelled = item("cancelled", { state: "cancelled" });
+    const older = child("older", { updatedAt: "2026-01-01T10:15:00.000Z" });
+    const newer = child("newer", { updatedAt: "2026-01-01T10:45:00.000Z" });
+    const [row] = buildAssistantSidebarModel({
+      projects: [project],
+      shells: [coordinator, older, newer],
+      snapshot: snapshot(cancelled, toPush, local, pushed),
+    });
+    expect(row?.activeWorkItems).toEqual([toPush]);
+    expect(row?.activeChildThreads).toEqual([]);
+    expect(row?.completedItems).toEqual([
+      { kind: "workItem", item: pushed },
+      { kind: "thread", thread: newer },
+      { kind: "workItem", item: local },
+      { kind: "thread", thread: older },
+      { kind: "workItem", item: cancelled },
+    ]);
   });
 
   it("searches projects and sessions case-insensitively without surfacing archived work", () => {
@@ -278,19 +350,25 @@ describe("Assistant sidebar", () => {
       });
     const full = search("  ");
     expect(full).toHaveLength(1);
-    expect(full[0]?.linkedWorkItems).toEqual([linked]);
+    expect(full[0]?.activeWorkItems).toEqual([linked]);
     expect(search("OTHER")).toMatchObject([{ project: { title: "Other" }, coordinator: null }]);
     expect(search("rollout")).toEqual(full);
     expect(search("dAsH")).toEqual([full[0]]);
     expect(search(" /REPO/front ")).toEqual([full[0]]);
     expect(search("BUILD")).toMatchObject([
-      { childThreads: [agent], standaloneThreads: [], linkedWorkItems: [], dot: "working" },
+      {
+        completedItems: [{ kind: "thread", thread: agent }],
+        activeChildThreads: [],
+        standaloneThreads: [],
+        activeWorkItems: [],
+        dot: "working",
+      },
     ]);
     expect(search("NoTes")).toMatchObject([
-      { childThreads: [], standaloneThreads: [local], linkedWorkItems: [] },
+      { activeChildThreads: [], standaloneThreads: [local], activeWorkItems: [] },
     ]);
     expect(search("DOCS")).toMatchObject([
-      { childThreads: [], standaloneThreads: [], linkedWorkItems: [linked] },
+      { activeChildThreads: [], standaloneThreads: [], activeWorkItems: [linked] },
     ]);
     expect(search("wi-15")).toEqual([]);
     expect(search("legacy")).toEqual([]);

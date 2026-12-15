@@ -5,6 +5,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   buildProjectGroups,
   memberIconFallbacks,
@@ -17,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, GitForkIcon } from "lucide-react";
 import { type ComponentProps, type MouseEvent, useRef, useState } from "react";
@@ -29,6 +31,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { attachSidebarTree } from "~/lib/sidebarTree";
@@ -70,6 +73,7 @@ import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } fro
 import { buildAssistantSidebarModel, type AssistantSidebarProject } from "./assistantSidebarModel";
 import { parseAssistantRouteSearch, type AssistantRouteSearch } from "./routeState";
 
+const expandedCompletedProjectsSchema = Schema.Array(Schema.String);
 const EMPTY_PROVIDERS: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const noop = () => {};
 
@@ -188,6 +192,50 @@ function CoordinatorDraftCard({
   return <SidebarThreadRow {...props} preview variant="card" thread={thread} />;
 }
 
+function WorkItemRow({
+  item,
+  parentKey,
+  selected,
+  lastInGroup,
+  onOpen,
+}: {
+  item: WorkItemProgress;
+  parentKey: string | undefined;
+  selected: boolean;
+  lastInGroup: boolean;
+  onOpen: () => void;
+}) {
+  const resolve = useMessages();
+  return (
+    <li className="relative list-none ps-5">
+      <SidebarOutlineConnector activeGroup={selected} lastInGroup={lastInGroup} />
+      <button
+        type="button"
+        data-sidebar-row={workItemKey(item.workspacePath, item.id)}
+        data-sidebar-parent={parentKey}
+        onClick={onOpen}
+        className="group/sidebar-row relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md px-2.5 py-1.5 ps-3 text-left text-sidebar-muted-foreground/75 outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <span className="flex h-6 min-w-0 items-center gap-2.5">
+          <GitForkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+          <span
+            className="min-w-12 basis-0 grow-[100] truncate text-start text-sm font-normal text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+            dir={textDirection(item.title)}
+          >
+            {item.title}
+          </span>
+        </span>
+        <span className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
+          <span className="truncate">{effectiveStateLabel(item, resolve)}</span>
+          <span className="ms-auto shrink-0 tabular-nums">
+            <RelativeTimeLabel timestamp={item.updatedAt} />
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function ProjectRows({
   row,
   presentation,
@@ -195,6 +243,8 @@ function ProjectRows({
   search,
   searching,
   collapsed,
+  completedExpanded,
+  toggleCompleted,
   toggle,
   select,
   openItem,
@@ -205,13 +255,15 @@ function ProjectRows({
   search: AssistantRouteSearch;
   searching: boolean;
   collapsed: boolean;
+  completedExpanded: boolean;
+  toggleCompleted: (key: string) => void;
   toggle: (key: string) => void;
   select: (next: AssistantRouteSearch) => void;
   openItem: (item: WorkItemProgress, projectKey: string) => void;
 }) {
   const gt = useGT();
-  const resolve = useMessages();
-  const { project, projectKey, coordinator, childThreads, linkedWorkItems } = row;
+  const { project, projectKey, coordinator, activeChildThreads, activeWorkItems, completedItems } =
+    row;
   const selected = (search.project ?? search.inboxProject) === projectKey;
   const { environmentId } = project;
   const coordinatorRef =
@@ -249,8 +301,47 @@ function ProjectRows({
   };
   const drawerId = selected && search.env === environmentId ? search.thread : undefined;
 
+  const completedKey = "completed:" + projectKey;
+  const visibleCompleted = completedExpanded
+    ? completedItems
+    : drawerId
+      ? completedItems.filter((entry) => entry.kind === "thread" && entry.thread.id === drawerId)
+      : [];
+  const renderThread = (
+    thread: EnvironmentThreadShell,
+    navigationParent: string | undefined,
+    lastInGroup: boolean,
+  ) => (
+    <SidebarThreadRow
+      {...drawerProps}
+      key={thread.id}
+      thread={thread}
+      variant="outline"
+      navigationParent={navigationParent}
+      lastInGroup={lastInGroup}
+      activeGroup={selected}
+      isActive={thread.id === drawerId}
+      isRouteThread={thread.id === drawerId}
+    />
+  );
+  const renderWorkItem = (
+    item: WorkItemProgress,
+    parentKey: string | undefined,
+    lastInGroup: boolean,
+  ) => (
+    <WorkItemRow
+      key={workItemKey(item.workspacePath, item.id)}
+      item={item}
+      parentKey={parentKey}
+      selected={selected}
+      lastInGroup={lastInGroup}
+      onOpen={() => openItem(item, projectKey)}
+    />
+  );
+
   // Releasing a collapsed family can remove every child from the shell. Keep its way back in.
-  const hasChildren = childThreads.length > 0 || linkedWorkItems.length > 0;
+  const hasChildren =
+    activeChildThreads.length > 0 || activeWorkItems.length > 0 || completedItems.length > 0;
   const disclosure =
     coordinator && (hasChildren || collapsed) ? (
       <Button
@@ -297,53 +388,53 @@ function ProjectRows({
         </li>
       ) : null}
       {!collapsed &&
-        childThreads.map((thread, index) => (
-          <SidebarThreadRow
-            {...drawerProps}
-            key={thread.id}
-            thread={thread}
-            variant="outline"
-            navigationParent={parentKey}
-            lastInGroup={index === childThreads.length - 1 && linkedWorkItems.length === 0}
-            activeGroup={selected}
-            isActive={thread.id === drawerId}
-            isRouteThread={thread.id === drawerId}
-          />
-        ))}
+        activeChildThreads.map((thread, index) =>
+          renderThread(
+            thread,
+            parentKey,
+            index === activeChildThreads.length - 1 &&
+              !activeWorkItems.length &&
+              !completedItems.length,
+          ),
+        )}
       {!collapsed &&
-        linkedWorkItems.map((item, index) => {
-          const key = workItemKey(item.workspacePath, item.id);
-          return (
-            <li key={key} className="relative list-none ps-5">
-              <SidebarOutlineConnector
-                activeGroup={selected}
-                lastInGroup={index === linkedWorkItems.length - 1}
-              />
-              <button
-                type="button"
-                data-sidebar-row={key}
-                data-sidebar-parent={parentKey}
-                onClick={() => openItem(item, projectKey)}
-                className="group/sidebar-row relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md px-2.5 py-1.5 ps-3 text-left text-sidebar-muted-foreground/75 outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                <span className="flex h-6 min-w-0 items-center gap-2.5">
-                  <GitForkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-                  <span
-                    className="min-w-12 basis-0 grow-[100] truncate text-start text-sm font-normal text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                    dir={textDirection(item.title)}
-                  >
-                    {item.title}
-                  </span>
-                </span>
-                <span className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
-                  <span className="truncate">{effectiveStateLabel(item, resolve)}</span>
-                  <span className="ms-auto shrink-0 tabular-nums">
-                    <RelativeTimeLabel timestamp={item.updatedAt} />
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
+        activeWorkItems.map((item, index) =>
+          renderWorkItem(
+            item,
+            parentKey,
+            index === activeWorkItems.length - 1 && !completedItems.length,
+          ),
+        )}
+      {!collapsed && completedItems.length > 0 && (
+        <li className="relative list-none ps-5">
+          <SidebarOutlineConnector activeGroup={selected} lastInGroup={!visibleCompleted.length} />
+          <button
+            type="button"
+            data-sidebar-row={completedKey}
+            data-sidebar-parent={parentKey}
+            data-testid="assistant-completed-toggle"
+            aria-expanded={completedExpanded}
+            onClick={() => toggleCompleted(projectKey)}
+            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 transition-transform",
+                !completedExpanded && "-rotate-90",
+              )}
+            />
+            <span className="truncate">{gt`Completed`}</span>
+            <span className="shrink-0 text-xs tabular-nums">{completedItems.length}</span>
+          </button>
+        </li>
+      )}
+      {!collapsed &&
+        visibleCompleted.map((entry, index) => {
+          const last = index === visibleCompleted.length - 1;
+          return entry.kind === "thread"
+            ? renderThread(entry.thread, completedKey, last)
+            : renderWorkItem(entry.item, completedKey, last);
         })}
       {searching &&
         row.standaloneThreads.map((thread) => (
@@ -358,6 +449,13 @@ function ProjectRows({
         ))}
     </>
   );
+}
+
+function toggleKey(current: ReadonlySet<string>, key: string) {
+  const next = new Set(current);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
 }
 
 export function AssistantSidebar() {
@@ -416,19 +514,30 @@ export function AssistantSidebar() {
   const [collapsedKeys, setCollapsedKeys] = useState(() => new Set<string>());
   const [collapsedMatches, setCollapsedMatches] = useState(() => new Set<string>());
   const searching = query.trim().length > 0;
-  const rows = buildAssistantSidebarModel({
-    projects,
-    shells,
-    snapshot,
-    selectedProjectKey,
-    draftProjectKeys: new Set(draftIds.keys()),
-    threadLastVisitedAtById: visits,
-    query,
+  const [expandedCompleted, setExpandedCompleted] = useLocalStorage(
+    "t3code:assistant:expanded-completed-projects",
+    [],
+    expandedCompletedProjectsSchema,
+  );
+  const [collapsedCompletedMatches, setCollapsedCompletedMatches] = useState(
+    () => new Set<string>(),
+  );
+  const toggleCompleted = useStableCallback((key: string) => {
+    if (searching) {
+      setCollapsedCompletedMatches((current) => toggleKey(current, key));
+      return;
+    }
+    setExpandedCompleted((current) =>
+      current.includes(key)
+        ? current.filter((value) => value !== key)
+        : [...current, key].slice(-100),
+    );
   });
 
   function filter(value: string) {
     setQuery(value);
     setCollapsedMatches(new Set());
+    setCollapsedCompletedMatches(new Set());
   }
 
   function clearSearch() {
@@ -438,12 +547,7 @@ export function AssistantSidebar() {
 
   const toggle = useStableCallback((key: string) => {
     const update = searching ? setCollapsedMatches : setCollapsedKeys;
-    update((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    update((current) => toggleKey(current, key));
   });
 
   const select = useStableCallback((next: AssistantRouteSearch) => {
@@ -459,6 +563,16 @@ export function AssistantSidebar() {
       to: "/jtao",
       search: { workspace: item.workspacePath, workItem: item.id, project: `t3:${projectKey}` },
     });
+  });
+
+  const rows = buildAssistantSidebarModel({
+    projects,
+    shells,
+    snapshot,
+    selectedProjectKey,
+    draftProjectKeys: new Set(draftIds.keys()),
+    threadLastVisitedAtById: visits,
+    query,
   });
 
   return (
@@ -522,6 +636,12 @@ export function AssistantSidebar() {
                 search={search}
                 searching={searching}
                 collapsed={(searching ? collapsedMatches : collapsedKeys).has(row.projectKey)}
+                completedExpanded={
+                  searching
+                    ? !collapsedCompletedMatches.has(row.projectKey)
+                    : expandedCompleted.includes(row.projectKey)
+                }
+                toggleCompleted={toggleCompleted}
                 toggle={toggle}
                 select={select}
                 openItem={openItem}

@@ -54,6 +54,7 @@ const frontend = { id: ProjectId.make("second"), title: "Frontend" };
 const frontendKey = scopedProjectKey({ environmentId: ENVIRONMENT_ID, projectId: frontend.id });
 
 async function assistantRouter(initialEntry = "/assistant") {
+  localStorage.removeItem("t3code:assistant:expanded-completed-projects");
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -107,6 +108,13 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
   const agentRow = sidebar.getByRole("button", { name: /Thread audit/ });
   const sideRow = sidebar.getByRole("button", { name: /Thread design/ });
+  const completed = sidebar.getByRole("button", { name: "Completed 2", exact: true });
+  await expect.element(completed).toHaveAttribute("aria-expanded", "false");
+  await expect.element(agentRow).not.toBeInTheDocument();
+  await expect.element(sideRow).not.toBeInTheDocument();
+  completed.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(completed).toHaveAttribute("aria-expanded", "true");
   await expect.element(agentRow).toBeVisible();
   await expect.element(sideRow).toBeVisible();
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
@@ -143,20 +151,32 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   expect(drawer.element().querySelector("[data-assistant-message-bubble]")).toBeNull();
   await expect.element(agentRow).toHaveAttribute("aria-current", "page");
   await expect.element(parent).toHaveAttribute("aria-current", "page");
+  await completed.click();
+  await expect.element(completed).toHaveAttribute("aria-expanded", "false");
+  await expect.element(agentRow).toHaveAttribute("aria-current", "page");
+  expect(agentRow.element().getAttribute("data-sidebar-parent")).toBe(
+    completed.element().getAttribute("data-sidebar-row"),
+  );
+  await expect.element(sideRow).not.toBeInTheDocument();
   await toggle.click();
   await expect.element(agentRow).not.toBeInTheDocument();
   await expect.element(drawer.getByText("audit: question 0")).toBeVisible();
   await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: agent.id });
   await toggle.click();
+  await completed.click();
   await sideRow.click();
   await expect.element(drawer.getByText("design: question 0")).toBeVisible();
   await expect.element(sideRow).toHaveAttribute("aria-current", "page");
   await expect.element(agentRow).not.toHaveAttribute("aria-current");
+  await completed.click();
+  await expect.element(sideRow).toBeVisible();
+  await expect.element(agentRow).not.toBeInTheDocument();
   await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: side.id });
   await parent.click();
   await expect.element(drawer).not.toBeInTheDocument();
+  await expect.element(sideRow).not.toBeInTheDocument();
   await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project });
 });
@@ -219,12 +239,30 @@ it("filters project children, reveals matching other sessions and opens linked w
   const workItem = button(/Publish documentation/);
   await expect.element(workItem.getByText("Running")).toBeVisible();
   const review = button(/Thread review/);
+  const completed = sidebar.getByTestId("assistant-completed-toggle");
+  await completed.click();
   await expect.element(review).toBeVisible();
+  completed.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(review).toHaveFocus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(completed).toHaveFocus();
   expect(review.element().getAttribute("data-sidebar-parent")).toBe(
-    workItem.element().getAttribute("data-sidebar-parent"),
+    completed.element().getAttribute("data-sidebar-row"),
   );
-  expect(review.element().previousElementSibling?.childElementCount).toBe(2);
-  expect(workItem.element().previousElementSibling?.childElementCount).toBe(1);
+  expect(review.element().previousElementSibling?.childElementCount).toBe(1);
+  expect(workItem.element().previousElementSibling?.childElementCount).toBe(2);
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(completed).toHaveAttribute("aria-expanded", "false");
+  await expect.element(review).not.toBeInTheDocument();
+  await filter.fill("review");
+  await expect.element(completed).toHaveAttribute("aria-expanded", "true");
+  await expect.element(review).toBeVisible();
+  await expect.element(workItem).not.toBeInTheDocument();
+  await button("Clear thread search").click();
+  await expect.element(completed).toHaveAttribute("aria-expanded", "false");
+  await expect.element(review).not.toBeInTheDocument();
+  await expect.element(workItem).toBeVisible();
   await toggle.click();
   await expect.element(workItem).not.toBeInTheDocument();
   await expect.element(review).not.toBeInTheDocument();
@@ -411,6 +449,7 @@ it("switches assistant drafts from both project pickers, promotes once and resum
     options,
   );
   await expectCoordinatorPrompt(id);
+  await sidebar.getByTestId("assistant-completed-toggle").click();
   await expect.element(sidebar.getByRole("button", { name: /Thread investigation/ })).toBeVisible();
   const coordinatorCard = sidebar.getByRole("button", { name: /My coordinator/ });
   await expect.element(coordinatorCard).toHaveAttribute("aria-current", "page");
