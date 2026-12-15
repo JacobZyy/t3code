@@ -23724,35 +23724,8 @@
   "0cbc659bc1fba617": "Solo fix dispatched",
   "6f696b31b2799eaa": "Could not dispatch Solo fix",
   "9e7efc7aa9e65225": "Assistant",
-  "8131a28535d875bb": [
-    [
-      "repos",
-      "plural",
-      {
-        "one": [["repos"], " repo"],
-        "other": [["repos"], " repos"]
-      }
-    ]
-  ],
-  "d72094d85bc8b295": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " active session"],
-        "other": [["count"], " active sessions"]
-      }
-    ]
-  ],
-  "fc023205082116ef": "Global Inbox",
   "7cd0902eedc454fd": "Project archived",
-  "c1e6e79f0dd65d6c": "What would you like to work on?",
   "87e1ab8e2c1e20a6": ["Sessions and work items in ", ["project"]],
-  "e788eac05a27591a": ["Other sessions (", ["count"], ")"],
-  "77717069288e04dd": "Search projects, sessions, and work items",
-  "672758dcf5fb4a88": "Global Inbox",
-  "3fb832aa8cfefc0b": "Active Projects",
-  "9e0e71048f2e77ca": "Archived",
   "31a015355ca74dc7": "Thread unavailable",
   "37e78c8f5fa86b87": "Local session",
   "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]],

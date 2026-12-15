@@ -49,19 +49,30 @@ vi.mock(
 const projectRef = { environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID };
 const project = scopedProjectKey(projectRef);
 const frontend = { id: ProjectId.make("second"), title: "Frontend" };
+const frontendKey = scopedProjectKey({ environmentId: ENVIRONMENT_ID, projectId: frontend.id });
 
-async function assistantRouter() {
+async function assistantRouter(initialEntry = "/assistant") {
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/assistant"] }));
+  const router = getRouter(createMemoryHistory({ initialEntries: [initialEntry] }));
   await router.load();
   return router;
 }
 
-it("loads omitted children on expansion and keeps the selected coordinator behind its drawer", async () => {
+function expectThreadCard(row: Element, projectName: string, title: string) {
+  expect(row.getAttribute("data-testid")).toBe("sidebar-row-card");
+  const lines = row.firstElementChild!.children;
+  expect(lines).toHaveLength(3);
+  expect(lines[0]!.textContent).toContain(projectName);
+  expect(lines[1]!.textContent).toBe(title);
+  expect(lines[2]!.textContent).toContain("Render scenarios");
+  expect(lines[2]!.querySelectorAll("svg")).toHaveLength(2);
+}
+
+it("hydrates even an unselected coordinator's outline by default and keeps the parent behind its drawer", async () => {
   const coordinator = threadWithHistory("thread:assistant:family", 1);
   const agent = threadWithHistory("audit", 1);
   const side = threadWithHistory("design", 1);
@@ -73,41 +84,65 @@ it("loads omitted children on expansion and keeps the selected coordinator behin
     ],
     { extraProjects: [frontend], acceptCommands: true },
   );
-  const router = await assistantRouter();
+  const router = await assistantRouter(`/assistant?project=${encodeURIComponent(frontendKey)}`);
   await using screen = await render(<AppRoot router={router} />, {
     // AppRoot owns the router and translation provider.
     router: false,
     locale: false,
   });
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  const parent = sidebar.getByRole("button", { name: /Thread thread:assistant:family/ });
   const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
   const agentRow = sidebar.getByRole("button", { name: /Thread audit/ });
   const sideRow = sidebar.getByRole("button", { name: /Thread design/ });
   const chat = screen.getByText(`${coordinator.id}: question 0`);
-  await expect.element(toggle).toBeEnabled();
-  await toggle.click();
-  await expect.element(agentRow.getByText("Subagent")).toBeVisible();
-  await expect.element(sideRow.getByText("Side chat")).toBeVisible();
-  await expect.element(screen.getByRole("heading", { name: "Global Inbox" })).toBeVisible();
+  await expect.element(agentRow).toBeVisible();
+  await expect.element(sideRow).toBeVisible();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  expectThreadCard(parent.element(), "render", coordinator.title);
+  expect(sidebar.getByTestId("sidebar-row-outline").elements()).toHaveLength(2);
+  await expect.element(sidebar.getByRole("link", { name: "T3 Code home" })).toBeVisible();
+  await expect.element(sidebar.getByRole("button", { name: "Resize Sidebar" })).toBeVisible();
+  expect(
+    sidebar.element().closest("[data-slot=sidebar]")?.getAttribute("data-collapsible-mode"),
+  ).toBe("offcanvas");
+  const settings = sidebar.getByRole("button", { name: "Settings" });
+  await expect.element(settings).toBeVisible();
+  expect(settings.element().closest("[data-slot=sidebar-footer]")).not.toBeNull();
+  await expect
+    .element(sidebar.getByText(/^(Settled|Archived|Active Projects|Global Inbox)/))
+    .not.toBeInTheDocument();
+  expect(
+    sidebar.element().querySelector("[data-slot=sidebar-content] [data-slot=badge]"),
+  ).toBeNull();
   await toggle.click();
   await expect.element(agentRow).not.toBeInTheDocument();
-  await sidebar.getByRole("button", { name: "render", exact: true }).click();
-  await expect.element(chat).toBeVisible();
+  await expect.element(sideRow).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ project: frontendKey });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect.element(toggle).toHaveTextContent("2");
   await toggle.click();
+  await expect.element(agentRow).toBeVisible();
+  await parent.click();
+  await expect.element(chat).toBeVisible();
+  await expect.element(parent).toHaveAttribute("aria-current", "page");
   await agentRow.click();
   const drawer = screen.getByRole("complementary");
   await expect.element(drawer.getByText("audit: question 0")).toBeVisible();
-  await expect.element(agentRow).toHaveAttribute("aria-pressed", "true");
+  await expect.element(agentRow).toHaveAttribute("aria-current", "page");
+  await expect.element(parent).toHaveAttribute("aria-current", "page");
+  await toggle.click();
+  await expect.element(agentRow).not.toBeInTheDocument();
+  await expect.element(drawer.getByText("audit: question 0")).toBeVisible();
   await expect.element(chat).toBeVisible();
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: agent.id });
+  await toggle.click();
   await sideRow.click();
   await expect.element(drawer.getByText("design: question 0")).toBeVisible();
-  await expect.element(sideRow).toHaveAttribute("aria-pressed", "true");
+  await expect.element(sideRow).toHaveAttribute("aria-current", "page");
+  await expect.element(agentRow).not.toHaveAttribute("aria-current");
   await expect.element(chat).toBeVisible();
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: side.id });
-  await sidebar.getByRole("button", { name: "render", exact: true }).click();
+  await parent.click();
   await expect.element(drawer).not.toBeInTheDocument();
   await expect.element(chat).toBeVisible();
   expect(router.state.location.search).toEqual({ project });
@@ -166,21 +201,25 @@ it("filters project children, reveals matching other sessions and opens linked w
   });
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
   const button = (name: string | RegExp) => sidebar.getByRole("button", { name });
-  const filter = sidebar.getByRole("searchbox");
+  const filter = sidebar.getByRole("combobox", { name: "Search threads" });
   const toggle = button("Sessions and work items in render");
-  const others = button("Other sessions (1)");
   const workItem = button(/Publish documentation/);
-  await expect.element(toggle).toHaveTextContent("3");
-  await toggle.click();
   await expect.element(workItem.getByText("Running")).toBeVisible();
-  await expect.element(others).toHaveAttribute("aria-expanded", "false");
+  const review = button(/Thread review/);
+  await expect.element(review).toBeVisible();
+  expect(review.element().getAttribute("data-sidebar-parent")).toBe(
+    workItem.element().getAttribute("data-sidebar-parent"),
+  );
+  expect(review.element().previousElementSibling?.childElementCount).toBe(2);
+  expect(workItem.element().previousElementSibling?.childElementCount).toBe(1);
+  await toggle.click();
+  await expect.element(workItem).not.toBeInTheDocument();
+  await expect.element(review).not.toBeInTheDocument();
   await expect.element(button(/Thread notes/)).not.toBeInTheDocument();
   await filter.fill("review");
   await expect.element(button(/Thread review/)).toBeVisible();
   await expect.element(workItem).not.toBeInTheDocument();
-  await expect.element(others).not.toBeInTheDocument();
   await filter.fill("NOTES");
-  await expect.element(others).toHaveAttribute("aria-expanded", "true");
   await expect.element(button(/Thread review/)).not.toBeInTheDocument();
   await expect.element(workItem).not.toBeInTheDocument();
   await expect.element(button("Frontend")).not.toBeInTheDocument();
@@ -194,12 +233,18 @@ it("filters project children, reveals matching other sessions and opens linked w
     env: ENVIRONMENT_ID,
     thread: standalone.id,
   });
-  await button("Clear search").click();
-  await expect.element(others).toHaveAttribute("aria-expanded", "false");
-  await expect.element(button("Frontend")).toBeVisible();
+  await button("Clear thread search").click();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.element(sidebar.getByText("Frontend")).not.toBeInTheDocument();
+  await button("Recent searches").click();
+  await page.getByRole("menuitem", { name: "NOTES" }).click();
+  await expect.element(filter).toHaveValue("NOTES");
+  await expect.element(button(/Thread notes/)).toBeVisible();
+  await filter.click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await filter.fill("wi-42");
-  await expect.element(others).not.toBeInTheDocument();
   await expect.element(button(/Thread review/)).not.toBeInTheDocument();
   await workItem.click();
   await expect.element(page.getByRole("dialog", { name: item.title })).toBeVisible();
@@ -211,7 +256,7 @@ it("filters project children, reveals matching other sessions and opens linked w
   });
 });
 
-it("promotes one coordinator per project, resumes it from the Inbox and opens child links in place", async () => {
+it("switches assistant drafts from both project pickers, promotes once and resumes the coordinator", async () => {
   const archived = {
     id: ProjectId.make("old"),
     title: "Legacy",
@@ -254,20 +299,29 @@ it("promotes one coordinator per project, resumes it from the Inbox and opens ch
 
   const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
   const editor = screen.getByTestId("composer-editor");
-  const picker = screen.getByRole("combobox", { name: "Choose a project" });
-  await expect.element(screen.getByRole("heading", { name: "Global Inbox" })).toBeVisible();
-  await expect.element(picker).toBeEnabled();
-  await expect.element(button("Legacy")).not.toBeInTheDocument();
-  await button(/Archived/).click();
-  await expect.element(button("Legacy")).toBeVisible();
-  await picker.click();
-  await expect.element(page.getByRole("option", { name: "Legacy" })).not.toBeInTheDocument();
-  await page.getByRole("option", { name: "render" }).click();
+  const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  const breadcrumb = screen.getByRole("navigation", { name: "Thread breadcrumb" });
+  const headline = screen.getByRole("heading", { name: /What should we build in/ });
+  const headerPicker = (name: string) => breadcrumb.getByRole("combobox", { name });
+  await expect.element(headerPicker("render")).toBeEnabled();
+  await expect.element(headline.getByRole("combobox", { name: "render" })).toBeEnabled();
+  const cards = sidebar.getByTestId("sidebar-row-card");
+  await expect.element(cards).toHaveAttribute("aria-current", "page");
+  expectThreadCard(cards.element(), "render", "New thread");
+  await expect
+    .element(sidebar.getByText(/Legacy|Archived|Settled|Frontend/))
+    .not.toBeInTheDocument();
   await editor.click();
   await cdp().send("Input.insertText", { text: "Check the sidebar" });
   await expect.element(editor).toHaveTextContent("Check the sidebar");
-  await button("Frontend").click();
-  await expect.element(screen.getByRole("heading", { name: "Frontend" })).toBeVisible();
+  await headline.getByRole("combobox", { name: "render" }).click();
+  await expect.element(page.getByRole("option", { name: "Legacy" })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Frontend" }).click();
+  await expect.element(headerPicker("Frontend")).toBeEnabled();
+  expect(router.state.location.pathname).toBe("/assistant");
+  expect(router.state.location.search).toEqual({ project: frontendKey });
+  await expect.element(sidebar.getByText("render")).toBeVisible();
+  await expect.element(sidebar.getByText("Frontend")).toBeVisible();
   await expect.element(editor).toBeVisible();
   expect(editor.element().textContent).toBe("");
   expect(
@@ -276,16 +330,17 @@ it("promotes one coordinator per project, resumes it from the Inbox and opens ch
       projectId: ProjectId.make("second"),
     }),
   ).toBeNull();
-  await button("render").click();
+  await headerPicker("Frontend").click();
+  await page.getByRole("option", { name: "render" }).click();
   await expect.element(editor).toHaveTextContent("Check the sidebar");
+  await expect.element(sidebar.getByText("Frontend")).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ project });
   expect(store.getDraftSessionByProjectRef(projectRef)?.draftId).toBe(ordinary);
   expect(store.getDraftSessionByLogicalProjectKey(project)?.draftId).toBe(ordinary);
 
-  const disclosure = button("Sessions and work items in render");
-  await expect.element(disclosure).toHaveTextContent("1");
+  const filter = sidebar.getByRole("combobox", { name: "Search threads" });
   await expect.element(button(/Thread original/)).not.toBeInTheDocument();
-  await disclosure.click();
-  await button("Other sessions (1)").click();
+  await filter.fill("original");
   await button(/Thread original/).click();
   const drawer = screen.getByRole("complementary");
   await expect.element(drawer.getByText("original: question 0")).toBeVisible();
@@ -343,14 +398,19 @@ it("promotes one coordinator per project, resumes it from the Inbox and opens ch
     options,
   );
   await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
-  await expect.element(disclosure).toHaveTextContent("2");
-  await disclosure.click();
-  await expect.element(button(/Thread investigation/)).toBeVisible();
-  await expect.element(button(/My coordinator/)).not.toBeInTheDocument();
+  await expect.element(sidebar.getByRole("button", { name: /Thread investigation/ })).toBeVisible();
+  const coordinatorCard = sidebar.getByRole("button", { name: /My coordinator/ });
+  await expect.element(coordinatorCard).toHaveAttribute("aria-current", "page");
+  expectThreadCard(coordinatorCard.element(), "render", "My coordinator");
+  expect(cards.elements()).toHaveLength(1);
+  await expect.element(breadcrumb.getByRole("heading", { name: "My coordinator" })).toBeVisible();
 
-  await button("Global Inbox").click();
-  await picker.click();
-  await page.getByRole("option", { name: "render" }).click();
+  await sidebar.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect.element(headerPicker("Frontend")).toBeEnabled();
+  await expect.element(sidebar.getByText("Frontend")).toBeVisible();
+  expect(router.state.location.search).toEqual({ project: frontendKey });
+  await coordinatorCard.click();
+  await expect.element(headerPicker("render")).toBeEnabled();
   await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
   await editor.click();
   await cdp().send("Input.insertText", { text: "Check dark mode too" });
@@ -370,7 +430,7 @@ it("promotes one coordinator per project, resumes it from the Inbox and opens ch
   await expect.element(screen.getByText("My coordinator")).not.toBeInTheDocument();
   await screen.getByTestId("nav-rail-assistant").click();
   await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
-  expect(router.state.location.search).toEqual({ inboxProject: project });
+  expect(router.state.location.search).toEqual({ project });
 
   const childLink = screen.getByRole("link", { name: "Thread, Thread investigation" });
   const pane = screen.getByTestId("side-thread-pane");
@@ -378,10 +438,7 @@ it("promotes one coordinator per project, resumes it from the Inbox and opens ch
   await expect.element(pane.getByText("investigation: question 0")).toBeVisible();
   await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
   expect(router.state.location.pathname).toBe("/assistant");
-  await disclosure.click();
-  await button(/Thread investigation/)
-    .first()
-    .click();
+  await sidebar.getByRole("button", { name: /Thread investigation/ }).click();
   await expect.element(drawer.getByText("investigation: question 0")).toBeVisible();
   await expect.element(pane).not.toBeInTheDocument();
   await childLink.click();

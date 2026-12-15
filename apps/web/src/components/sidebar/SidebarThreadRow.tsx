@@ -796,6 +796,7 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  cardDisclosure?: ReactNode;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -865,6 +866,26 @@ type SidebarThreadRowProps = {
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
 };
+
+export function SidebarOutlineConnector({
+  activeGroup,
+  lastInGroup,
+}: Pick<SidebarThreadRowProps, "activeGroup" | "lastInGroup">) {
+  return (
+    // One opacity group: the rail and the branch share pixels where they meet.
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute start-3 -top-px bottom-0 w-2 text-sidebar-foreground",
+        activeGroup ? "opacity-40" : "opacity-20",
+      )}
+    >
+      {lastInGroup ? null : <span className="absolute inset-y-0 start-0 w-px bg-current" />}
+      {/* Meets the middle of the title line at any interface font size. */}
+      <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
+    </span>
+  );
+}
 
 // Mounted only while renaming, so each rename starts uncommitted.
 function ThreadRenameInput(props: {
@@ -1844,22 +1865,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         )}
       >
         {outline && props.dragInGroup !== false ? (
-          // One opacity group: the rail and the branch share pixels where they meet, and two
-          // translucent lines add up there. It ends at the row surface.
-          <span
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
-              "text-sidebar-foreground",
-              props.activeGroup ? "opacity-40" : "opacity-20",
-            )}
-          >
-            {props.lastInGroup ? null : (
-              <span className="absolute inset-y-0 start-0 w-px bg-current" />
-            )}
-            {/* Meets the middle of the title line at any interface font size. */}
-            <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
-          </span>
+          <SidebarOutlineConnector
+            activeGroup={props.activeGroup}
+            lastInGroup={props.lastInGroup}
+          />
         ) : null}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
@@ -2254,6 +2263,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {props.sweepAction !== null ? dragDestination : null}
+            {props.cardDisclosure}
           </div>
           {middleFolds ? null : (
             <div

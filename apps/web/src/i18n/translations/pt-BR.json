@@ -24034,35 +24034,8 @@
   "0cbc659bc1fba617": "Correção Solo disparada",
   "6f696b31b2799eaa": "Não foi possível disparar a correção Solo",
   "9e7efc7aa9e65225": "Assistente",
-  "8131a28535d875bb": [
-    [
-      "repos",
-      "plural",
-      {
-        "one": [["repos"], " repositório"],
-        "other": [["repos"], " repositórios"]
-      }
-    ]
-  ],
-  "d72094d85bc8b295": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " sessão ativa"],
-        "other": [["count"], " sessões ativas"]
-      }
-    ]
-  ],
-  "fc023205082116ef": "Caixa de entrada global",
   "7cd0902eedc454fd": "Projeto arquivado",
-  "c1e6e79f0dd65d6c": "Em que você quer trabalhar?",
   "87e1ab8e2c1e20a6": ["Sessões e itens de trabalho em “", ["project"], "”"],
-  "e788eac05a27591a": ["Outras sessões (", ["count"], ")"],
-  "77717069288e04dd": "Pesquisar projetos, sessões e itens de trabalho",
-  "672758dcf5fb4a88": "Caixa de entrada global",
-  "3fb832aa8cfefc0b": "Projetos ativos",
-  "9e0e71048f2e77ca": "Arquivados",
   "31a015355ca74dc7": "Thread indisponível",
   "37e78c8f5fa86b87": "Sessão local",
   "c8d76fdda437ff71": ["Iteração ", ["current"], "/", ["total"]],

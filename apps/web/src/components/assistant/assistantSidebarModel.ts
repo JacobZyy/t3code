@@ -46,6 +46,24 @@ export function resolveAssistantCoordinatorThread(
   return latest;
 }
 
+export function resolveDefaultAssistantProject(
+  projects: readonly EnvironmentProject[],
+  shells: readonly EnvironmentThreadShell[],
+) {
+  const active = new Map<string, EnvironmentProject>();
+  for (const project of projects) {
+    if (project.archivedAt == null) {
+      active.set(scopedProjectKey(scopeProjectRef(project.environmentId, project.id)), project);
+    }
+  }
+  const latest = resolveAssistantCoordinatorThread(
+    shells.filter(
+      (shell) => isAssistantCoordinatorThreadId(shell.id) && active.has(scopedProjectKey(shell)),
+    ),
+  );
+  return latest ? active.get(scopedProjectKey(latest)) : active.values().next().value;
+}
+
 const DOT_PRIORITY = {
   attention: 4,
   failed: 3,
@@ -70,7 +88,7 @@ function threadDot(
 }
 
 function workItemDot(item: WorkItemProgress): ProjectFolderDot | null {
-  if (item.archived || item.state === "done" || item.state === "cancelled") return null;
+  if (item.state === "done" || item.state === "cancelled") return null;
   if (matchesJtaoFilter(item, "attention")) return "attention";
   if (
     item.runStatus === "failed" ||
@@ -99,6 +117,8 @@ export function buildAssistantSidebarModel(input: {
   readonly shells: readonly EnvironmentThreadShell[];
   readonly snapshot: OverviewSnapshot | null;
   readonly threadLastVisitedAtById?: Readonly<Record<string, string>>;
+  readonly selectedProjectKey?: string | undefined;
+  readonly draftProjectKeys?: ReadonlySet<string>;
   readonly query?: string;
 }): AssistantSidebarProject[] {
   const shellsByProject = groupBy(input.shells, (shell) => scopedProjectKey(shell));
@@ -111,10 +131,22 @@ export function buildAssistantSidebarModel(input: {
   const rows: AssistantSidebarProject[] = [];
 
   for (const project of input.projects) {
+    if (project.archivedAt != null) continue;
     const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
     const shells = shellsByProject[projectKey] ?? [];
     const coordinator = resolveAssistantCoordinatorThread(shells);
-    const showAll = !query || matches(project.title) || matches(project.workspaceRoot);
+    if (
+      !query &&
+      !coordinator &&
+      projectKey !== input.selectedProjectKey &&
+      !input.draftProjectKeys?.has(projectKey)
+    )
+      continue;
+    const showAll =
+      !query ||
+      matches(project.title) ||
+      matches(project.workspaceRoot) ||
+      (coordinator && matches(coordinator.title));
     const children: Ranked<EnvironmentThreadShell>[] = [];
     const items: Ranked<WorkItemProgress>[] = [];
     const standaloneThreads: EnvironmentThreadShell[] = [];
@@ -138,9 +170,10 @@ export function buildAssistantSidebarModel(input: {
     }
 
     for (const item of coordinator ? (itemsByOrigin[coordinator.id] ?? []) : []) {
+      if (item.archived) continue;
       const itemDot = workItemDot(item);
       if (urgency(itemDot) > urgency(dot)) dot = itemDot;
-      if ((showAll && !item.archived) || (query && (matches(item.title) || matches(item.id)))) {
+      if (showAll || matches(item.title) || matches(item.id)) {
         items.push({ row: item, priority: Number(itemDot !== null) });
       }
     }

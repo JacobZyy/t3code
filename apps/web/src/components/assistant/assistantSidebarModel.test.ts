@@ -18,12 +18,14 @@ import type { OverviewSnapshot, WorkItemProgress } from "../jtao/types";
 import {
   buildAssistantSidebarModel,
   resolveAssistantCoordinatorThread,
+  resolveDefaultAssistantProject,
 } from "./assistantSidebarModel";
 
 const earlier = "2026-01-01T10:00:00.000Z";
 const later = "2026-01-01T11:00:00.000Z";
 const coordinator = makeThreadFixture({
   id: ThreadId.make("thread:assistant:current"),
+  title: "Coordinate rollout",
   updatedAt: earlier,
 });
 const project: EnvironmentProject = {
@@ -86,7 +88,7 @@ function snapshot(...items: WorkItemProgress[]): OverviewSnapshot {
 }
 
 describe("Assistant sidebar", () => {
-  it("resumes the newest live coordinator in each scoped project and keeps projects without one", () => {
+  it("lists only live coordinators, the selected project and unsent assistant drafts by default", () => {
     const older = makeThreadFixture({ id: ThreadId.make("thread:assistant:older") });
     const archived = makeThreadFixture({
       id: ThreadId.make("thread:assistant:archived"),
@@ -100,33 +102,55 @@ describe("Assistant sidebar", () => {
     });
     const local = makeThreadFixture({ updatedAt: later });
     const remote = { ...project, environmentId: EnvironmentId.make("remote") };
-    const remoteChat = { ...local, environmentId: remote.environmentId };
+    const remoteChat = { ...local, environmentId: remote.environmentId, title: "Remote notes" };
     const empty = { ...project, id: ProjectId.make("empty") };
+    const inactive = { ...project, id: ProjectId.make("inactive") };
+    const retired = { ...project, id: ProjectId.make("retired"), archivedAt: later };
+    const key = (p: EnvironmentProject) => scopedProjectKey(scopeProjectRef(p.environmentId, p.id));
     const shells = [coordinator, older, local, archived, deleted];
     expect(resolveAssistantCoordinatorThread([older, coordinator])).toBe(coordinator);
     expect(resolveAssistantCoordinatorThread([archived, deleted, local])).toBeNull();
 
-    const rows = buildAssistantSidebarModel({
-      projects: [project, remote, empty],
+    const input = {
+      projects: [empty, remote, project, inactive, retired],
       shells: [
         ...shells,
         remoteChat,
         child("other environment", { environmentId: remote.environmentId }),
+        { ...archived, projectId: inactive.id },
+        { ...deleted, projectId: inactive.id },
+        { ...coordinator, projectId: retired.id, updatedAt: later },
       ],
       snapshot: snapshot(
         item("old", { originSessionId: older.id }),
         item("missing", { originSessionId: " " }),
       ),
-    });
-    expect(rows.map((row) => row.projectKey)).toEqual(
-      [project, remote, empty].map(({ environmentId, id }) =>
-        scopedProjectKey(scopeProjectRef(environmentId, id)),
-      ),
-    );
-    expect(rows.map((row) => row.coordinator)).toEqual([coordinator, null, null]);
-    expect(rows.map((row) => row.standaloneThreads)).toEqual([[local], [remoteChat], []]);
+    };
+    const rows = buildAssistantSidebarModel(input);
+    expect(rows.map((row) => row.projectKey)).toEqual([key(project)]);
+    expect(rows[0]?.coordinator).toBe(coordinator);
+    expect(rows[0]?.standaloneThreads).toEqual([local]);
     expect(rows.flatMap((row) => row.childThreads)).toEqual([]);
     expect(rows.flatMap((row) => row.linkedWorkItems)).toEqual([]);
+    const withDraft = {
+      ...input,
+      selectedProjectKey: key(empty),
+      draftProjectKeys: new Set([key(remote)]),
+    };
+    expect(buildAssistantSidebarModel(withDraft).map((row) => row.projectKey)).toEqual(
+      [empty, remote, project].map(key),
+    );
+    expect(buildAssistantSidebarModel({ ...withDraft, query: "remote notes" })).toMatchObject([
+      { projectKey: key(remote), coordinator: null, standaloneThreads: [remoteChat] },
+    ]);
+    expect(resolveDefaultAssistantProject(input.projects, input.shells)).toBe(project);
+    expect(resolveDefaultAssistantProject([retired, empty, remote], input.shells)).toBe(empty);
+    expect(
+      resolveDefaultAssistantProject(input.projects, [
+        ...input.shells,
+        { ...coordinator, environmentId: remote.environmentId, updatedAt: later },
+      ]),
+    ).toBe(remote);
   });
 
   it("keeps direct subagents, side chats and forks once and leaves other listed threads separate", () => {
@@ -237,7 +261,7 @@ describe("Assistant sidebar", () => {
     expect(row?.dot).toBe("attention");
   });
 
-  it("filters each level case-insensitively and only reveals archives on a direct item match", () => {
+  it("searches projects and sessions case-insensitively without surfacing archived work", () => {
     const agent = child("Analyze build");
     const local = makeThreadFixture({ title: "Review notes" });
     const linked = item("WI-42", { title: "Publish docs", state: "running" });
@@ -253,8 +277,10 @@ describe("Assistant sidebar", () => {
         query,
       });
     const full = search("  ");
-    expect(full).toHaveLength(2);
+    expect(full).toHaveLength(1);
     expect(full[0]?.linkedWorkItems).toEqual([linked]);
+    expect(search("OTHER")).toMatchObject([{ project: { title: "Other" }, coordinator: null }]);
+    expect(search("rollout")).toEqual(full);
     expect(search("dAsH")).toEqual([full[0]]);
     expect(search(" /REPO/front ")).toEqual([full[0]]);
     expect(search("BUILD")).toMatchObject([
@@ -266,8 +292,8 @@ describe("Assistant sidebar", () => {
     expect(search("DOCS")).toMatchObject([
       { childThreads: [], standaloneThreads: [], linkedWorkItems: [linked] },
     ]);
-    expect(search("wi-15")).toMatchObject([{ linkedWorkItems: [archived], dot: "working" }]);
-    expect(search("legacy")).toEqual(search("wi-15"));
+    expect(search("wi-15")).toEqual([]);
+    expect(search("legacy")).toEqual([]);
     expect(search("unmatched")).toEqual([]);
   });
 });

@@ -1,19 +1,13 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import type { DraftId } from "~/composerDraftStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import {
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ResolvedKeybindingsConfig,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -37,7 +31,6 @@ import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
   type SidebarProjectPickerEntry,
-  type SidebarProjectSnapshot,
 } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
@@ -74,18 +67,19 @@ interface DraftHeroHeadlineProps {
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
+  readonly onSelectProject?: ((projectRef: ScopedProjectRef) => void) | undefined;
 }
 
 export function DraftHeroHeadline({
   draftId,
   activeProjectRef,
   activeProjectTitle,
+  onSelectProject,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
   // A boolean, so typing in a draft does not re-render the hero.
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
@@ -102,35 +96,8 @@ export function DraftHeroHeadline({
   const openProjectDraft = useNewThreadHandler();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
-  const environmentLabelById = new Map(
-    environments.map((environment) => [environment.environmentId, environment.label] as const),
-  );
-  const projectGroups = useSortedProjectGroups(environmentLabelById);
-  const pickableGroups = pickableProjectGroups(projectGroups);
-  const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
-  const environmentMachineById = new Map(
-    environments.map(
-      (environment) =>
-        [
-          environment.environmentId,
-          resolveEnvironmentMachineKind(environment.serverConfig),
-        ] as const,
-    ),
-  );
-  const activeProjectGroup =
-    activeProjectRef === null
-      ? null
-      : (projectGroups.find((group) =>
-          group.memberProjectRefs.some(
-            (projectRef) => scopedProjectKey(projectRef) === scopedProjectKey(activeProjectRef),
-          ),
-        ) ?? null);
-  const activeProjectKey = activeProjectGroup?.projectKey ?? "";
   const hasResolvedProject = activeProjectTitle !== null;
-  const canChooseProject = pickableGroups.some((group) =>
-    group.memberProjects.some(isPickableProjectMember),
-  );
-  const shouldShowProjectMenu = canChooseProject;
+  const canChooseProject = projects.some(isPickableProjectMember);
   const activeProject =
     activeProjectRef === null
       ? null
@@ -160,12 +127,15 @@ export function DraftHeroHeadline({
       : null;
   };
   const selectProject = (project: (typeof projects)[number]) => {
+    pendingScratchRef.current = null;
+    const projectRef = scopeProjectRef(project.environmentId, project.id);
+    if (onSelectProject) {
+      return onSelectProject(projectRef);
+    }
     if (!draftId) {
       return;
     }
-    pendingScratchRef.current = null;
     if (!moveDraftToProject(draftId, project)) {
-      const projectRef = scopeProjectRef(project.environmentId, project.id);
       const group = useComposerDraftStore.getState().getDraftSession(draftId)?.group;
       return group ? openProjectDraft(projectRef, { group }) : openProjectDraft(projectRef);
     }
@@ -186,21 +156,36 @@ export function DraftHeroHeadline({
     return true;
   };
 
-  const projectSelector = shouldShowProjectMenu ? (
-    <DraftHeroProjectPicker
-      pickableGroups={pickableGroups}
+  const triggerLabel = isScratchDraft
+    ? gt`No project`
+    : (resolvedProjectTitle ?? gt`Choose a project`);
+  const projectSelector = canChooseProject ? (
+    <ProjectPicker
       activeProjectRef={activeProjectRef}
-      activeProjectKey={activeProjectKey}
-      resolvedProjectTitle={resolvedProjectTitle}
-      isScratchDraft={isScratchDraft}
-      showProjectEnvironments={showProjectEnvironments}
-      primaryEnvironmentId={primaryEnvironmentId}
-      environmentMachineById={environmentMachineById}
-      keybindings={keybindings}
-      scratchWorkspaceRootFor={scratchWorkspaceRootFor}
       onSelectProject={selectProject}
-      onOpenAddProject={openAddProject}
-    />
+      {...(onSelectProject ? {} : { onOpenAddProject: openAddProject })}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ComboboxTrigger
+              render={<InlineButton tone="picker" />}
+              // A combobox is named only by attributes, never by the project name inside it.
+              aria-label={triggerLabel}
+              data-draft-project-trigger=""
+              className="pointer-events-auto min-w-0 max-w-full align-baseline"
+            />
+          }
+        >
+          <DraftProjectName value={triggerLabel} singleLine />
+        </TooltipTrigger>
+        {resolvedProjectTitle && !isScratchDraft ? (
+          <TooltipPopup side="top" dir={textDirection(resolvedProjectTitle)}>
+            {resolvedProjectTitle}
+          </TooltipPopup>
+        ) : null}
+      </Tooltip>
+    </ProjectPicker>
   ) : (
     <button
       type="button"
@@ -282,40 +267,51 @@ export function DraftHeroHeadline({
   );
 }
 
-function DraftHeroProjectPicker({
-  pickableGroups,
+export function ProjectPicker({
   activeProjectRef,
-  activeProjectKey,
-  resolvedProjectTitle,
-  isScratchDraft,
-  showProjectEnvironments,
-  primaryEnvironmentId,
-  environmentMachineById,
-  keybindings,
-  scratchWorkspaceRootFor,
+  align = "center",
   onSelectProject,
   onOpenAddProject,
+  children,
 }: {
-  readonly pickableGroups: readonly SidebarProjectSnapshot[];
   readonly activeProjectRef: ScopedProjectRef | null;
-  readonly activeProjectKey: string;
-  readonly resolvedProjectTitle: string | null;
-  readonly isScratchDraft: boolean;
-  readonly showProjectEnvironments: boolean;
-  readonly primaryEnvironmentId: EnvironmentId | null;
-  readonly environmentMachineById: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
-  readonly keybindings: ResolvedKeybindingsConfig;
-  readonly scratchWorkspaceRootFor: (environmentId: EnvironmentId) => string | null;
+  readonly align?: "center" | "start";
   readonly onSelectProject: (project: SidebarProjectPickerEntry["targetProject"]) => void;
-  readonly onOpenAddProject: () => void;
+  readonly onOpenAddProject?: () => void;
+  readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const triggerLabel = isScratchDraft
-    ? gt`No project`
-    : (resolvedProjectTitle ?? gt`Choose a project`);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [popupMounted, setPopupMounted] = useState(false);
   const hasPopupContent = pickerOpen || popupMounted;
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { scratchWorkspaceRootFor } = useScratchProject();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const environmentLabelById = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label] as const),
+  );
+  const projectGroups = useSortedProjectGroups(environmentLabelById, hasPopupContent);
+  const pickableGroups = pickableProjectGroups(projectGroups);
+  const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
+  const environmentMachineById = new Map(
+    environments.map(
+      (environment) =>
+        [
+          environment.environmentId,
+          resolveEnvironmentMachineKind(environment.serverConfig),
+        ] as const,
+    ),
+  );
+  const activeProjectGroup =
+    activeProjectRef === null
+      ? null
+      : (projectGroups.find((group) =>
+          group.memberProjectRefs.some(
+            (projectRef) => scopedProjectKey(projectRef) === scopedProjectKey(activeProjectRef),
+          ),
+        ) ?? null);
+  const activeProjectKey = activeProjectGroup?.projectKey ?? "";
   const [pickerQuery, setPickerQuery] = useState("");
   const baseFilter = ComboboxPrimitive.useFilter();
   const combobox = useVirtualizedCombobox();
@@ -339,7 +335,10 @@ function DraftHeroProjectPicker({
   // The active project always leads buildSidebarProjectPickerEntries, so seeding it while closed
   // lets Base UI resolve selectedIndex = 0 before open without building every picker entry.
   const baseKeys: readonly string[] = hasPopupContent
-    ? [...menuEntries.map(({ group }) => group.projectKey), ADD_PROJECT_VALUE]
+    ? [
+        ...menuEntries.map(({ group }) => group.projectKey),
+        ...(onOpenAddProject ? [ADD_PROJECT_VALUE] : []),
+      ]
     : activeProjectKey.length > 0
       ? [activeProjectKey]
       : EMPTY_STRING_LIST;
@@ -376,7 +375,7 @@ function DraftHeroProjectPicker({
     setPickerQuery("");
     combobox.clearHighlight();
     if (key === ADD_PROJECT_VALUE) {
-      onOpenAddProject();
+      onOpenAddProject?.();
       return;
     }
     const entry = projectEntryByKey.get(key);
@@ -420,28 +419,9 @@ function DraftHeroProjectPicker({
         commitSelection(key);
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ComboboxTrigger
-              render={<InlineButton tone="picker" />}
-              // A combobox is named only by attributes, never by the project name inside it.
-              aria-label={triggerLabel}
-              data-draft-project-trigger=""
-              className="pointer-events-auto min-w-0 max-w-full align-baseline"
-            />
-          }
-        >
-          <DraftProjectName value={triggerLabel} singleLine />
-        </TooltipTrigger>
-        {resolvedProjectTitle && !isScratchDraft ? (
-          <TooltipPopup side="top" dir={textDirection(resolvedProjectTitle)}>
-            {resolvedProjectTitle}
-          </TooltipPopup>
-        ) : null}
-      </Tooltip>
+      {children}
       <ComboboxPopup
-        align="center"
+        align={align}
         className="w-72 overflow-hidden"
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >

@@ -5,15 +5,16 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
-  threadFollowsConnection,
-  type EnvironmentProject,
-} from "@t3tools/client-runtime/state/models";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+  AuthOrchestrationOperateScope,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { useNavigate } from "@tanstack/react-router";
-import { part, plural, T, useGT } from "gt-react";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { useEffect } from "react";
 
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -21,7 +22,11 @@ import { isElectron } from "~/env";
 import { seedDraftModelSelection } from "~/lib/seedDraftModelSelection";
 import { cn, newAssistantCoordinatorThreadId, newDraftId } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { useHiddenThreadKeys, useProjects, useQuietThreadShells } from "~/state/entities";
+import {
+  useAllEnvironmentShellsBootstrapped,
+  useHiddenThreadKeys,
+  useProjects,
+} from "~/state/entities";
 import { readEnvironment } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellStatus } from "~/state/shell";
@@ -32,10 +37,11 @@ import ChatView from "../ChatView";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { Empty, EmptyTitle } from "../ui/empty";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AssistantThreadDrawer } from "./AssistantThreadDrawer";
-import { resolveAssistantCoordinatorThread } from "./assistantSidebarModel";
+import {
+  resolveAssistantCoordinatorThread,
+  resolveDefaultAssistantProject,
+} from "./assistantSidebarModel";
 
 function useCoordinator(project: EnvironmentProject | undefined) {
   const environmentId = project?.environmentId ?? null;
@@ -98,78 +104,39 @@ export function AssistantChatView({
   const gt = useGT();
   const navigate = useNavigate({ from: "/assistant" });
   const projects = useProjects();
-  const shells = useQuietThreadShells();
-  const inbox = !projectKey;
-  const options = projects.map((project) => ({
-    project,
-    key: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
-  }));
-  const active = options.filter(({ project }) => project.archivedAt == null);
-  const selected = inbox
-    ? (active.find(({ key }) => key === inboxProject) ??
-      (active.length === 1 ? active[0] : undefined))
-    : options.find(({ key }) => key === projectKey);
-  const project = selected?.project;
-  const repos = inbox
-    ? active.reduce((total, item) => total + (item.project.trackedFolders?.length ?? 0), 0)
-    : (project?.trackedFolders?.length ?? 0);
-  let count = 0;
-  for (const shell of shells) {
-    if (
-      shell.archivedAt === null &&
-      shell.deletedAt === null &&
-      (inbox || scopedProjectKey(shell) === projectKey) &&
-      (threadFollowsConnection(shell) || shell.remoteWorking)
-    ) {
-      count++;
-    }
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const selected = projects.find(
+    (project) =>
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id)) ===
+      (projectKey ?? inboxProject),
+  );
+  const project = useAtomValue(environmentThreadShells.quietThreadShellsAtom, (shells) =>
+    projectKey || (selected && selected.archivedAt == null)
+      ? selected
+      : resolveDefaultAssistantProject(projects, shells),
+  );
+  const selectedKey =
+    project && scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+  function selectProject(projectRef: ScopedProjectRef) {
+    void navigate({ to: "/assistant", search: { project: scopedProjectKey(projectRef) } });
   }
 
   const { threadRef, draftId, unavailable } = useCoordinator(
     project?.archivedAt == null ? project : undefined,
   );
   const poppedOut = useThreadPopout(threadRef) !== undefined;
-  const picker = inbox && active.length > 0 && (
-    <Select
-      value={selected?.key ?? null}
-      onValueChange={(key) => {
-        if (key) void navigate({ search: { inboxProject: key }, replace: true });
-      }}
-    >
-      <SelectTrigger
-        variant={selected ? "ghost" : "default"}
-        size={selected ? "compact" : "default"}
-        aria-label={gt`Choose a project`}
-      >
-        <SelectValue placeholder={gt`Choose a project`}>{project?.title}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup matchTriggerWidth={false}>
-        {active.map(({ project, key }) => (
-          <SelectItem key={key} value={key}>
-            {project.title}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-  const header = (
-    <div className="@container/header flex min-w-0 flex-1 items-center gap-2">
-      <h1 className="truncate text-sm font-semibold">
-        {inbox ? gt`Global Inbox` : (project?.title ?? gt`Project unavailable`)}
-      </h1>
-      {picker && selected && (
-        <div className="flex min-w-0 max-w-1/2 [-webkit-app-region:no-drag]">{picker}</div>
-      )}
-      <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums @max-[28rem]/header:hidden">
-        <span>{gt`${plural({ repos }, { one: part`${{ repos }} repo`, other: part`${{ repos }} repos` })}`}</span>
-        <span aria-hidden>·</span>
-        <span>{gt`${plural({ count }, { one: part`${{ count }} active session`, other: part`${{ count }} active sessions` })}`}</span>
-      </div>
-    </div>
-  );
 
   return (
     <>
+      {/* Pin the Inbox choice so activity in another project cannot switch the open composer. */}
+      {bootstrapped && !projectKey && selectedKey && selectedKey !== inboxProject && (
+        <Navigate
+          from="/assistant"
+          to="/assistant"
+          search={(prev) => ({ ...prev, inboxProject: selectedKey })}
+          replace
+        />
+      )}
       <div
         {...workspaceAreaProps("assistant", 1)}
         className={cn(
@@ -180,10 +147,10 @@ export function AssistantChatView({
       >
         {threadRef && !poppedOut ? (
           <ChatView
-            key={selected?.key}
+            key={selectedKey}
             {...threadRef}
             {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
-            assistantHeader={header}
+            onSelectProject={selectProject}
             reserveTitleBarControlInset={!drawerRef}
             forceExpandedMobileComposer
           />
@@ -193,17 +160,12 @@ export function AssistantChatView({
               electron={isElectron}
               reserveNativeControls={isElectron && !drawerRef}
             >
-              {header}
+              <h1 className="truncate text-sm font-semibold">
+                {project?.title ?? gt`Project unavailable`}
+              </h1>
             </WorkspacePageHeader>
             {threadRef ? (
               <PoppedOutThreadState threadRef={threadRef} />
-            ) : picker && !selected ? (
-              <Empty size="hero">
-                <EmptyTitle>
-                  <T>What would you like to work on?</T>
-                </EmptyTitle>
-                <div className="w-64 max-w-full">{picker}</div>
-              </Empty>
             ) : (
               <p role="status" className="m-auto text-sm text-muted-foreground">
                 {!project

@@ -24099,35 +24099,8 @@
   "0cbc659bc1fba617": "Solo-Fix gestartet",
   "6f696b31b2799eaa": "Solo-Fix konnte nicht gestartet werden",
   "9e7efc7aa9e65225": "Assistent",
-  "8131a28535d875bb": [
-    [
-      "repos",
-      "plural",
-      {
-        "one": [["repos"], " Repository"],
-        "other": [["repos"], " Repositorys"]
-      }
-    ]
-  ],
-  "d72094d85bc8b295": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " aktive Sitzung"],
-        "other": [["count"], " aktive Sitzungen"]
-      }
-    ]
-  ],
-  "fc023205082116ef": "Globaler Posteingang",
   "7cd0902eedc454fd": "Projekt archiviert",
-  "c1e6e79f0dd65d6c": "Woran möchtest du arbeiten?",
   "87e1ab8e2c1e20a6": ["Sitzungen und Aufgaben in „", ["project"], "“"],
-  "e788eac05a27591a": ["Andere Sitzungen (", ["count"], ")"],
-  "77717069288e04dd": "Projekte, Sitzungen und Aufgaben durchsuchen",
-  "672758dcf5fb4a88": "Globaler Posteingang",
-  "3fb832aa8cfefc0b": "Aktive Projekte",
-  "9e0e71048f2e77ca": "Archiviert",
   "31a015355ca74dc7": "Thread nicht verfügbar",
   "37e78c8f5fa86b87": "Lokale Sitzung",
   "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]],

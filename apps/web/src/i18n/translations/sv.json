@@ -23862,35 +23862,8 @@
   "0cbc659bc1fba617": "Solo-fix startad",
   "6f696b31b2799eaa": "Kunde inte starta Solo-fix",
   "9e7efc7aa9e65225": "Assistent",
-  "8131a28535d875bb": [
-    [
-      "repos",
-      "plural",
-      {
-        "one": [["repos"], " kodarkiv"],
-        "other": [["repos"], " kodarkiv"]
-      }
-    ]
-  ],
-  "d72094d85bc8b295": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " aktiv session"],
-        "other": [["count"], " aktiva sessioner"]
-      }
-    ]
-  ],
-  "fc023205082116ef": "Gemensam inkorg",
   "7cd0902eedc454fd": "Projektet är arkiverat",
-  "c1e6e79f0dd65d6c": "Vad vill du arbeta med?",
   "87e1ab8e2c1e20a6": ["Sessioner och arbetsobjekt i ”", ["project"], "”"],
-  "e788eac05a27591a": ["Övriga sessioner (", ["count"], ")"],
-  "77717069288e04dd": "Sök efter projekt, sessioner och arbetsobjekt",
-  "672758dcf5fb4a88": "Gemensam inkorg",
-  "3fb832aa8cfefc0b": "Aktiva projekt",
-  "9e0e71048f2e77ca": "Arkiverade",
   "31a015355ca74dc7": "Tråden är inte tillgänglig",
   "37e78c8f5fa86b87": "Lokal session",
   "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]],

@@ -1,11 +1,12 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
@@ -28,6 +29,7 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { ComboboxTrigger } from "../ui/combobox";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -52,6 +54,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { ProjectPicker } from "./DraftHeroHeadline";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -64,7 +67,7 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
-  /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
+  onSelectProject?: (projectRef: ScopedProjectRef) => void;
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
@@ -90,6 +93,7 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
+  onSelectProject,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -285,6 +289,16 @@ export const ChatHeader = memo(function ChatHeader({
       />
     </>
   ) : null;
+  const projectButton = (
+    <button
+      type="button"
+      aria-label={
+        onSelectProject ? activeProjectName : gt`New thread in ${{ project: activeProjectName }}`
+      }
+      onClick={onNewThreadInProject}
+      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    />
+  );
   return (
     <div
       ref={breadcrumbContainerRef}
@@ -301,7 +315,22 @@ export const ChatHeader = memo(function ChatHeader({
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
-              {onNewThreadInProject === undefined ? (
+              {onSelectProject ? (
+                <ProjectPicker
+                  align="start"
+                  activeProjectRef={scopeProjectRef(activeProject.environmentId, activeProject.id)}
+                  onSelectProject={(project) =>
+                    onSelectProject(scopeProjectRef(project.environmentId, project.id))
+                  }
+                >
+                  <SharedTooltipTrigger
+                    render={<ComboboxTrigger render={projectButton} />}
+                    label={gt`Choose a project`}
+                  >
+                    {projectLabel}
+                  </SharedTooltipTrigger>
+                </ProjectPicker>
+              ) : onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
                     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
@@ -312,14 +341,7 @@ export const ChatHeader = memo(function ChatHeader({
                 </SharedTooltipTrigger>
               ) : (
                 <SharedTooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={gt`New thread in ${{ project: activeProjectName }}`}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  }
+                  render={projectButton}
                   label={
                     <>
                       <T>

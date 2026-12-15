@@ -18,7 +18,6 @@ export function isAppModalPage(pathname: string) {
 export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
-    isAssistantPath(pathname) ||
     /^\/(pull-requests|issues|workflows|jtao)\/?$/.test(pathname)
   );
 }
@@ -103,7 +102,11 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     );
     if (!isSidebarUtilityPage(pathname)) {
       mainAppHref = href;
-      if (!threadTargetsEqual(lastHomeThreadTarget, appModalReturnThreadTarget)) {
+      // Utilities can return to Assistant without replacing the Home chat used for project scope.
+      if (
+        !isAssistantPath(pathname) &&
+        !threadTargetsEqual(lastHomeThreadTarget, appModalReturnThreadTarget)
+      ) {
         lastHomeThreadTarget = appModalReturnThreadTarget;
         for (const listener of lastHomeThreadTargetListeners) {
           listener();
@@ -136,7 +139,7 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
 }
 
-/** The last non-utility route's thread target (used by sidebar features linking to the active chat). */
+/** The last Home thread target used by sidebar features linking to the active chat. */
 export function getLastHomeThreadTarget(): ThreadRouteTarget | null {
   return lastHomeThreadTarget;
 }

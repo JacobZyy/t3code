@@ -444,7 +444,7 @@ export function AppSidebarLayout({
   const gt = useGT();
   const sidebarMode = useAppSidebarMode();
   const showThreads = sidebarMode === "home";
-  const resizable = showThreads || sidebarMode === "assistant";
+  const hasThreadSidebar = showThreads || sidebarMode === "assistant";
   const showStories = sidebarMode === "bugs";
   const isMobile = useMediaQuery("max-md");
   const sidebarTitle = {
@@ -489,12 +489,12 @@ export function AppSidebarLayout({
     readWindowFullscreen,
   );
   const reserveTrafficLights = isMacosDesktop && !isWindowFullscreen;
-  const showChrome = showThreads || isMobile;
+  const showChrome = hasThreadSidebar || isMobile;
   const windowControlsInsetStyle = (
     reserveTrafficLights ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": resizable
+    "--sidebar-width": hasThreadSidebar
       ? `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`
       : "18rem",
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
@@ -515,18 +515,18 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
-            {showThreads && (
+            {hasThreadSidebar && (
               <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             )}
             <Sidebar
               side="left"
-              collapsible={showThreads ? "offcanvas" : "icon"}
+              collapsible={hasThreadSidebar ? "offcanvas" : "icon"}
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
               resizable={
-                resizable && {
-                  collapseOnResize: showThreads,
+                hasThreadSidebar && {
+                  collapseOnResize: true,
                   maxWidth: sidebarMaximumWidth,
                   minWidth: sidebarMinimumWidth,
                   shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
@@ -559,7 +559,7 @@ export function AppSidebarLayout({
                 {showStories && <BugStorySidebar />}
                 {showThreads && <ThreadSidebar routeReveal={sidebarRouteReveal} hideChromeHeader />}
               </div>
-              {resizable && <SidebarRail onDoubleClick={resetSidebarWidth} />}
+              {hasThreadSidebar && <SidebarRail onDoubleClick={resetSidebarWidth} />}
             </Sidebar>
           </>
         ) : null}

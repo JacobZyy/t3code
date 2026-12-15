@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { T, useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -95,6 +95,7 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  isAssistantCoordinatorThreadId,
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
   type AssistantCitation,
@@ -107,6 +108,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type OrchestrationV2ProjectedTurnItem,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ThreadId,
   ProviderInteractionMode,
@@ -161,7 +163,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode,
   type SetStateAction,
   use,
   useEffect,
@@ -500,7 +501,7 @@ type ChatViewProps = {
   onDiffPanelOpen?: () => void;
   reserveTitleBarControlInset?: boolean;
   forceExpandedMobileComposer?: boolean;
-  assistantHeader?: ReactNode;
+  onSelectProject?: (projectRef: ScopedProjectRef) => void;
 } & (
   | {
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
@@ -590,7 +591,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
-    assistantHeader,
+    onSelectProject,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
@@ -1602,7 +1603,7 @@ export default function ChatView(props: ChatViewProps) {
     Option.getOrNull(usePreparedConnection(environmentId)),
   );
   const envLocked =
-    assistantHeader !== undefined ||
+    isAssistantCoordinatorThreadId(threadId) ||
     (Boolean(activeThread) &&
       isThreadEnvironmentLocked({
         messageCount: activeMessageCount,
@@ -4059,37 +4060,31 @@ export default function ChatView(props: ChatViewProps) {
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            {assistantHeader !== undefined ? (
-              <div
-                className={cn("min-w-0 flex-1", inlineRightPanelOwnsTitleBar ? "pr-10" : "pr-24")}
-              >
-                {assistantHeader}
-              </div>
-            ) : (
-              <ChatHeader
-                activeThreadEnvironmentId={activeThread.environmentId}
-                activeThreadId={activeThread.id}
-                isServerThread={isServerThread}
-                activeThreadTitle={activeThread.title}
-                activeThreadLinkOrigin={
-                  activeThreadShell?.linkOrigin == null
-                    ? null
-                    : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
-                }
-                activeProject={activeProject ?? null}
-                parentThreadLink={headerParentThreadLink}
-                onOpenThread={onOpenRelatedThreadStable}
-                rightPanelOpen={inlineRightPanelOwnsTitleBar}
-                // A pop-out is pinned to its thread, so its project is a label there.
-                {...(poppedOut
-                  ? {}
+            <ChatHeader
+              activeThreadEnvironmentId={activeThread.environmentId}
+              activeThreadId={activeThread.id}
+              isServerThread={isServerThread}
+              activeThreadTitle={activeThread.title}
+              activeThreadLinkOrigin={
+                activeThreadShell?.linkOrigin == null
+                  ? null
+                  : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
+              }
+              activeProject={activeProject ?? null}
+              parentThreadLink={headerParentThreadLink}
+              onOpenThread={onOpenRelatedThreadStable}
+              rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              // A pop-out is pinned to its thread, so its project is a label there.
+              {...(poppedOut
+                ? {}
+                : onSelectProject
+                  ? { onSelectProject }
                   : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-                {...(activeDraftLogicalProjectKey
-                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                  : {})}
-                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              />
-            )}
+              {...(activeDraftLogicalProjectKey
+                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                : {})}
+              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+            />
           </header>
         )}
 
@@ -4303,17 +4298,12 @@ export default function ChatView(props: ChatViewProps) {
                             : undefined
                         }
                       >
-                        {assistantHeader !== undefined ? (
-                          <h2 className="text-center font-normal text-2xl tracking-tight sm:text-3xl">
-                            <T>What would you like to work on?</T>
-                          </h2>
-                        ) : (
-                          <DraftHeroHeadline
-                            draftId={draftId}
-                            activeProjectRef={activeProjectRef}
-                            activeProjectTitle={activeProject?.title ?? null}
-                          />
-                        )}
+                        <DraftHeroHeadline
+                          draftId={draftId}
+                          activeProjectRef={activeProjectRef}
+                          activeProjectTitle={activeProject?.title ?? null}
+                          onSelectProject={onSelectProject}
+                        />
                       </div>
                     </div>
                   ) : null}

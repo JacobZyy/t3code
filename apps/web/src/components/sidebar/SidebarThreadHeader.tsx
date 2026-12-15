@@ -34,7 +34,7 @@ export interface SidebarThreadHeaderProps {
   onClearSearch: () => void;
 }
 
-export function SidebarSearchField({
+function SidebarSearchField({
   children,
   searchInputRef,
   searchQuery,

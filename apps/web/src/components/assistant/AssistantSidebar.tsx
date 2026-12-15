@@ -1,310 +1,362 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { useAtomValue } from "@effect/atom-react";
 import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import {
+  buildProjectGroups,
+  memberIconFallbacks,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
+  AuthOrchestrationOperateScope,
+  isAssistantCoordinatorThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
-import {
-  BotIcon,
-  ChevronDownIcon,
-  GitBranchIcon,
-  GitForkIcon,
-  InboxIcon,
-  MessageSquareIcon,
-} from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useGT, useMessages } from "gt-react";
+import { ChevronDownIcon, GitForkIcon } from "lucide-react";
+import { type ComponentProps, type MouseEvent, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
+import {
+  composerDraftHasUserContent,
+  DraftId,
+  useComposerDraftModelState,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import { isElectron } from "~/env";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { attachSidebarTree } from "~/lib/sidebarTree";
 import { cn } from "~/lib/utils";
-import { useHiddenThreadKeys, useProjects, useThreadShells } from "~/state/entities";
+import {
+  NO_PROVIDER_MODEL_SELECTION,
+  resolveProjectDefaultProviderModelSelection,
+} from "~/providerInstances";
+import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
+import { useHiddenThreadKeys, useProjects, useServerConfigs } from "~/state/entities";
+import {
+  useEnvironmentIdentities,
+  useEnvironmentMachines,
+  useEnvironmentProviders,
+  usePrimaryEnvironmentId,
+} from "~/state/environments";
+import { useEnvironmentsWithScope } from "~/state/session";
+import { environmentThreadShells } from "~/state/threads";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "~/uiStateStore";
+import { buildLocalDraftThread } from "../ChatView.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { useOpenThreadFamily } from "../ThreadRouteView";
-import { effectiveStateLabel, STATE_META, workItemKey } from "../jtao/format";
+import { effectiveStateLabel, workItemKey } from "../jtao/format";
 import { useJtaoOverview } from "../jtao/jtaoStore";
 import type { WorkItemProgress } from "../jtao/types";
-import { SidebarProjectFolderDot } from "../sidebar/SidebarProjectFolderHeader";
-import { SidebarSearchField } from "../sidebar/SidebarThreadHeader";
+import { SidebarChromeFooter } from "../sidebar/SidebarChrome";
+import { SidebarThreadHeader } from "../sidebar/SidebarThreadHeader";
 import {
   RelativeTimeLabel,
-  resolveThreadStatusPresentation,
-  TopStatusIcon,
+  SidebarOutlineConnector,
+  SidebarThreadRow,
+  type SidebarProviderEntry,
 } from "../sidebar/SidebarThreadRow";
-import { Badge } from "../ui/badge";
+import { resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import { Button } from "../ui/button";
-import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 import { buildAssistantSidebarModel, type AssistantSidebarProject } from "./assistantSidebarModel";
 import { parseAssistantRouteSearch, type AssistantRouteSearch } from "./routeState";
 
-function TreeBranch({ children }: { children: ReactNode }) {
-  return (
-    <li className="group/branch relative ps-7">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 start-4.5 w-2.5 text-sidebar-foreground opacity-20"
-      >
-        <span className="absolute inset-y-0 start-0 w-px bg-current group-last/branch:hidden" />
-        <span className="absolute start-0 top-0 h-4 w-full rounded-es border-s border-b border-current" />
-      </span>
-      {children}
-    </li>
-  );
-}
+const EMPTY_PROVIDERS: ReadonlyMap<string, SidebarProviderEntry> = new Map();
+const noop = () => {};
 
-function ChildRow({
-  title,
-  icon,
-  badge,
-  timestamp,
-  active,
-  onClick,
-}: {
-  title: string;
-  icon: ReactNode;
-  badge: string | undefined;
-  timestamp: string | null;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  const time = (
-    <span className="ms-auto shrink-0 text-2xs font-normal tabular-nums text-sidebar-muted-foreground">
-      <RelativeTimeLabel timestamp={timestamp} />
-    </span>
-  );
-  return (
-    <TreeBranch>
-      <SharedTooltipTrigger
-        label={title}
-        side="right"
-        render={
-          <SidebarMenuButton
-            type="button"
-            size={badge ? "lg" : "default"}
-            isActive={active ?? false}
-            aria-pressed={active}
-            onClick={onClick}
-          />
-        }
-      >
-        <span className={cn("shrink-0", badge && "self-start")}>{icon}</span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sidebar-foreground/90" dir={textDirection(title)}>
-            {title}
-          </span>
-          {badge && (
-            <span className="flex items-center gap-1.5">
-              <Badge size="sm" variant="secondary" className="max-w-3/4">
-                <span className="truncate">{badge}</span>
-              </Badge>
-              {time}
-            </span>
-          )}
-        </span>
-        {!badge && time}
-      </SharedTooltipTrigger>
-    </TreeBranch>
-  );
-}
+// Assistant owns navigation only. Its coordinators never participate in Home's triage shelves.
+const navigationOnly = {
+  variantAction: "settle",
+  settlementSupported: false,
+  snoozeSupported: false,
+  pinningSupported: false,
+  isPinned: false,
+  dropVerb: null,
+  dragOverPinned: false,
+  sweepAction: null,
+  snoozeWakeLabelText: null,
+  wokeAt: null,
+  jumpLabel: null,
+  readOpensPullRequestsInRightPanel: () => false,
+  isRenaming: false,
+  renamingTitle: "",
+  onStartRename: noop,
+  onRenameTitleChange: noop,
+  onCommitRename: noop,
+  onCancelRename: noop,
+  onContextMenu: noop,
+  onSettle: noop,
+  onActionSweepStart: noop,
+  onUnsettle: noop,
+  onSnooze: noop,
+  onUnsnooze: noop,
+  onUnpin: noop,
+  onAcknowledgeWoke: noop,
+} as const;
 
-function ThreadRow({
-  thread,
-  active,
-  onClick,
-}: {
-  thread: EnvironmentThreadShell;
-  active: boolean;
-  onClick: () => void;
-}) {
-  const gt = useGT();
-  const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-  const localVisit = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
-  const row = {
-    ...thread,
-    lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisit),
+function useRowPresentation() {
+  const resolve = useMessages();
+  const projects = useProjects();
+  const settings = useClientSettings(selectProjectGroupingSettings);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const groups = buildProjectGroups(
+    {
+      projects,
+      settings,
+      preferredEnvironmentId: primaryEnvironmentId,
+      groupScratchProjects: true,
+    },
+    resolve,
+  );
+  const byProject = new Map(
+    groups.flatMap((group) => {
+      const members = group.members.map((member) => member.project);
+      return group.memberProjectRefs.map(
+        (ref) =>
+          [
+            scopedProjectKey(ref),
+            {
+              projectDisplayName: group.label,
+              projectIconFallbacks: memberIconFallbacks(members, group.representative, {
+                environmentId: ref.environmentId,
+                id: ref.projectId,
+              }),
+            },
+          ] as const,
+      );
+    }),
+  );
+  const environments = useEnvironmentIdentities();
+  const labels = new Map(environments.map((env) => [env.environmentId, env.label]));
+  const machines = useEnvironmentMachines();
+  const providers = useAtomValue(sidebarProviderEntriesAtom);
+  const configs = useServerConfigs();
+  const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const rowLayout = resolveSidebarRowLayout(useClientSettings((s) => s.sidebarRowLayout));
+  return {
+    projects,
+    environments,
+    byProject,
+    labels,
+    machines,
+    providers,
+    configs,
+    rowLayout,
+    timestampFormat,
   };
-  const status = resolveThreadStatusPresentation(gt, {
-    status: resolveThreadListRowStatus(row),
-    goal: thread.goal?.status === "active",
-    woke: false,
-    unread: hasUnseenCompletion(row),
-  });
-  const { sideChat, relationshipToParent } = thread.lineage;
-  const kind = sideChat
-    ? gt`Side chat`
-    : relationshipToParent === "subagent"
-      ? gt`Subagent`
-      : undefined;
-  const Icon = sideChat
-    ? MessageSquareIcon
-    : relationshipToParent === "subagent"
-      ? BotIcon
-      : relationshipToParent === "fork"
-        ? GitBranchIcon
-        : MessageSquareIcon;
-  return (
-    <ChildRow
-      title={thread.title}
-      timestamp={resolveThreadActivityTimestamp(thread)}
-      active={active}
-      onClick={onClick}
-      icon={
-        status ? (
-          <>
-            <TopStatusIcon icon={status.icon} className={cn("size-3.5", status.className)} />
-            {kind && <span className="sr-only">{status.label}</span>}
-          </>
-        ) : (
-          <Icon aria-hidden className="size-3.5" />
-        )
-      }
-      badge={kind ?? status?.label}
-    />
+}
+
+function CoordinatorDraftCard({
+  draftId,
+  ...props
+}: Omit<ComponentProps<typeof SidebarThreadRow>, "thread" | "variant"> & { draftId: DraftId }) {
+  const resolve = useMessages();
+  const draft = useComposerDraftStore((store) => store.getDraftSession(draftId));
+  const { activeProvider, modelSelectionByProvider } = useComposerDraftModelState(draftId);
+  const configs = useServerConfigs();
+  const providers = useEnvironmentProviders();
+  const { project } = props;
+  if (!draft || !project) return null;
+  const settings = configs.get(project.environmentId)?.settings;
+  const selectedModel = activeProvider ? modelSelectionByProvider[activeProvider] : null;
+  const model =
+    selectedModel ??
+    (settings
+      ? (resolveProjectSettings(settings, project.id, project).settings.defaultModelSelection ??
+        resolveProjectDefaultProviderModelSelection(
+          providers.get(project.environmentId) ?? [],
+          settings,
+          project.id,
+        ))
+      : project.defaultModelSelection);
+  const thread = buildLocalDraftThread(
+    draft.threadId,
+    draft,
+    model ?? NO_PROVIDER_MODEL_SELECTION,
+    resolve,
   );
+  // A draft has no server detail for the native row to prefetch on hover.
+  return <SidebarThreadRow {...props} preview variant="card" thread={thread} />;
 }
 
-interface Disclosure {
-  expanded: boolean;
-  onClick: () => void;
-}
-
-function ProjectRow({
+function ProjectRows({
   row,
+  presentation,
+  draftId,
   search,
+  searching,
+  collapsed,
+  toggle,
   select,
   openItem,
-  disclosure,
-  others,
 }: {
   row: AssistantSidebarProject;
+  presentation: ReturnType<typeof useRowPresentation>;
+  draftId: DraftId | undefined;
   search: AssistantRouteSearch;
+  searching: boolean;
+  collapsed: boolean;
+  toggle: (key: string) => void;
   select: (next: AssistantRouteSearch) => void;
   openItem: (item: WorkItemProgress, projectKey: string) => void;
-  disclosure: Disclosure;
-  others: Disclosure;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const {
-    project,
-    projectKey,
-    coordinator,
-    childThreads,
-    standaloneThreads,
-    linkedWorkItems,
-    dot,
-  } = row;
-  const selected = search.project === projectKey;
-  const count = childThreads.length + linkedWorkItems.length + standaloneThreads.length;
-  const label = gt`Sessions and work items in ${{ project: project.title }}`;
-  // The initial shell can omit every child. An empty coordinator must still be expandable.
+  const resolve = useMessages();
+  const { project, projectKey, coordinator, childThreads, linkedWorkItems } = row;
+  const selected = (search.project ?? search.inboxProject) === projectKey;
+  const { environmentId } = project;
   const coordinatorRef =
-    disclosure.expanded && coordinator
-      ? scopeThreadRef(coordinator.environmentId, coordinator.id)
-      : null;
+    coordinator && !collapsed ? scopeThreadRef(environmentId, coordinator.id) : null;
   useOpenThreadFamily(coordinatorRef, true);
+  const parentKey = coordinatorRef ? scopedThreadKey(coordinatorRef) : undefined;
+  const group = presentation.byProject.get(projectKey);
+  const projectDisplayName = group?.projectDisplayName ?? project.title;
+  const rowProps = {
+    ...navigationOnly,
+    layout: presentation.rowLayout,
+    timestampFormat: presentation.timestampFormat,
+    project,
+    projectDisplayName,
+    projectIconFallbacks: group?.projectIconFallbacks,
+    environmentLabel: presentation.labels.get(environmentId) ?? null,
+    environmentMachine: presentation.machines.get(environmentId) ?? "server",
+    providerEntryByInstanceId: presentation.providers.get(environmentId) ?? EMPTY_PROVIDERS,
+    multiplePullRequestsSupported: presentation.configs.has(environmentId),
+  };
+  const selectProject = () => select({ project: projectKey });
+  const cardProps = {
+    ...rowProps,
+    isActive: selected,
+    isRouteThread: selected,
+    onThreadClick: selectProject,
+    onThreadActivate: selectProject,
+  };
+  const openThread = (ref: ScopedThreadRef) =>
+    select({ project: projectKey, env: ref.environmentId, thread: ref.threadId });
+  const drawerProps = {
+    ...rowProps,
+    onThreadClick: (_: MouseEvent, ref: ScopedThreadRef) => openThread(ref),
+    onThreadActivate: openThread,
+  };
+  const drawerId = selected && search.env === environmentId ? search.thread : undefined;
 
-  function threadRow(thread: EnvironmentThreadShell) {
-    return (
-      <ThreadRow
-        key={thread.id}
-        thread={thread}
-        active={selected && search.env === thread.environmentId && search.thread === thread.id}
-        onClick={() =>
-          select({ project: projectKey, env: thread.environmentId, thread: thread.id })
-        }
-      />
-    );
-  }
+  // Releasing a collapsed family can remove every child from the shell. Keep its way back in.
+  const hasChildren = childThreads.length > 0 || linkedWorkItems.length > 0;
+  const disclosure =
+    coordinator && (hasChildren || collapsed) ? (
+      <Button
+        type="button"
+        size="icon-micro"
+        variant="ghost-muted"
+        aria-label={gt`Sessions and work items in ${{ project: projectDisplayName }}`}
+        aria-expanded={!collapsed}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle(projectKey);
+        }}
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3 transition-transform", collapsed && "-rotate-90")}
+        />
+      </Button>
+    ) : null;
 
   return (
-    <div>
-      <div
-        className={cn(
-          "grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-(--control-radius) hover:bg-sidebar-row-hover",
-          selected && "bg-sidebar-row-selected",
-        )}
-      >
-        <SharedTooltipTrigger
-          label={project.workspaceRoot}
-          side="right"
-          render={
-            <button
-              type="button"
-              aria-pressed={selected}
-              onClick={() => select({ project: projectKey })}
-              className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-(--control-radius) ps-(--sidebar-row-content-inset) pe-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    <>
+      {coordinator ? (
+        <SidebarThreadRow
+          {...cardProps}
+          key={coordinator.id}
+          thread={coordinator}
+          variant="card"
+          cardDisclosure={disclosure}
+        />
+      ) : draftId ? (
+        <CoordinatorDraftCard {...cardProps} draftId={draftId} />
+      ) : searching ? (
+        <li className="list-none">
+          <SidebarMenuButton type="button" data-sidebar-row={projectKey} onClick={selectProject}>
+            <ProjectFavicon
+              project={project}
+              fallbackProjects={group?.projectIconFallbacks ?? []}
+              className="size-4 shrink-0"
             />
-          }
-        >
-          <ProjectFavicon project={project} className="pointer-events-none size-4 shrink-0" />
-          <span
-            className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-            dir={textDirection(project.title)}
-          >
-            {project.title}
-          </span>
-          {dot && <SidebarProjectFolderDot dot={dot} />}
-        </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          label={label}
-          render={
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-label={label}
-              aria-expanded={disclosure.expanded}
-              disabled={!coordinator && count === 0}
-              onClick={disclosure.onClick}
-            />
-          }
-        >
-          {count > 0 && (
-            <Badge variant="secondary" size="sm">
-              <span className="tabular-nums">{count}</span>
-            </Badge>
-          )}
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-3 transition-transform", !disclosure.expanded && "-rotate-90")}
+            <span dir={textDirection(projectDisplayName)}>{projectDisplayName}</span>
+          </SidebarMenuButton>
+        </li>
+      ) : null}
+      {!collapsed &&
+        childThreads.map((thread, index) => (
+          <SidebarThreadRow
+            {...drawerProps}
+            key={thread.id}
+            thread={thread}
+            variant="outline"
+            navigationParent={parentKey}
+            lastInGroup={index === childThreads.length - 1 && linkedWorkItems.length === 0}
+            activeGroup={selected}
+            isActive={thread.id === drawerId}
+            isRouteThread={thread.id === drawerId}
           />
-        </SharedTooltipTrigger>
-      </div>
-      {disclosure.expanded && (
-        <ul>
-          {childThreads.map(threadRow)}
-          {linkedWorkItems.map((item) => (
-            <ChildRow
-              key={workItemKey(item.workspacePath, item.id)}
-              title={item.title}
-              icon={
-                <GitForkIcon
-                  aria-hidden
-                  className={cn("size-3.5", STATE_META[item.state].textClass)}
-                />
-              }
-              badge={item.archived ? gt`Archived` : effectiveStateLabel(item, m)}
-              timestamp={item.updatedAt}
-              onClick={() => openItem(item, projectKey)}
-            />
-          ))}
-          {standaloneThreads.length > 0 && (
-            <TreeBranch>
-              <CollapsibleSectionHeader {...others}>
-                {gt`Other sessions (${{ count: standaloneThreads.length }})`}
-              </CollapsibleSectionHeader>
-            </TreeBranch>
-          )}
-          {others.expanded && standaloneThreads.map(threadRow)}
-        </ul>
-      )}
-    </div>
+        ))}
+      {!collapsed &&
+        linkedWorkItems.map((item, index) => {
+          const key = workItemKey(item.workspacePath, item.id);
+          return (
+            <li key={key} className="relative list-none ps-5">
+              <SidebarOutlineConnector
+                activeGroup={selected}
+                lastInGroup={index === linkedWorkItems.length - 1}
+              />
+              <button
+                type="button"
+                data-sidebar-row={key}
+                data-sidebar-parent={parentKey}
+                onClick={() => openItem(item, projectKey)}
+                className="group/sidebar-row relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md px-2.5 py-1.5 ps-3 text-left text-sidebar-muted-foreground/75 outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <span className="flex h-6 min-w-0 items-center gap-2.5">
+                  <GitForkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+                  <span
+                    className="min-w-12 basis-0 grow-[100] truncate text-start text-sm font-normal text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                    dir={textDirection(item.title)}
+                  >
+                    {item.title}
+                  </span>
+                </span>
+                <span className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
+                  <span className="truncate">{effectiveStateLabel(item, resolve)}</span>
+                  <span className="ms-auto shrink-0 tabular-nums">
+                    <RelativeTimeLabel timestamp={item.updatedAt} />
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      {searching &&
+        row.standaloneThreads.map((thread) => (
+          <SidebarThreadRow
+            {...drawerProps}
+            key={thread.id}
+            thread={thread}
+            variant="slim"
+            isActive={thread.id === drawerId}
+            isRouteThread={thread.id === drawerId}
+          />
+        ))}
+    </>
   );
 }
 
@@ -313,112 +365,141 @@ export function AssistantSidebar() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const search = useLocation({ select: (location) => parseAssistantRouteSearch(location.search) });
-  const projects = useProjects();
-  const shells = useThreadShells();
-  const hidden = useHiddenThreadKeys();
+  const selectedProjectKey = search.project ?? search.inboxProject;
+  const presentation = useRowPresentation();
+  const { projects, environments } = presentation;
+  const shells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const draftIds = useComposerDraftStore(
+    useShallow((store) => {
+      const ids = new Map<string, DraftId>();
+      for (const [id, draft] of Object.entries(store.draftThreadsByThreadKey)) {
+        if (draft.promotedTo != null || !isAssistantCoordinatorThreadId(draft.threadId)) continue;
+        const key = scopedProjectKey(draft);
+        if (
+          key === selectedProjectKey ||
+          composerDraftHasUserContent(store.draftsByThreadKey[id])
+        ) {
+          ids.set(key, DraftId.make(id));
+        }
+      }
+      return ids;
+    }),
+  );
+  const writable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  // A coordinator hidden by tag filters still owns its project.
+  const allThreads =
+    useHiddenThreadKeys().size > 0
+      ? environmentThreadShells.threadShellsAtom
+      : environmentThreadShells.quietThreadShellsAtom;
+  const newProjectKey = useAtomValue(allThreads, (allShells) => {
+    const occupied = new Set(
+      allShells
+        .filter(
+          (thread) =>
+            isAssistantCoordinatorThreadId(thread.id) &&
+            thread.archivedAt === null &&
+            thread.deletedAt === null,
+        )
+        .map(scopedProjectKey),
+    );
+    for (const project of projects) {
+      if (project.archivedAt != null || !writable.has(project.environmentId)) continue;
+      const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+      if (key !== selectedProjectKey && !occupied.has(key) && !draftIds.has(key)) return key;
+    }
+    return null;
+  });
   const { snapshot } = useJtaoOverview();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(() => new Set(["active"]));
+  const [collapsedKeys, setCollapsedKeys] = useState(() => new Set<string>());
   const [collapsedMatches, setCollapsedMatches] = useState(() => new Set<string>());
   const searching = query.trim().length > 0;
   const rows = buildAssistantSidebarModel({
     projects,
-    shells:
-      hidden.size === 0
-        ? shells
-        : shells.filter(
-            (shell) => !hidden.has(threadKey(scopeThreadRef(shell.environmentId, shell.id))),
-          ),
+    shells,
     snapshot,
+    selectedProjectKey,
+    draftProjectKeys: new Set(draftIds.keys()),
     threadLastVisitedAtById: visits,
     query,
   });
-  const active = rows.filter(({ project }) => project.archivedAt == null);
-  const archived = rows.filter(({ project }) => project.archivedAt != null);
 
   function filter(value: string) {
     setQuery(value);
     setCollapsedMatches(new Set());
   }
 
-  function disclosure(key: string): Disclosure {
-    const keys = searching ? collapsedMatches : expanded;
-    return {
-      expanded: searching ? !keys.has(key) : keys.has(key),
-      onClick: () => {
-        const next = new Set(keys);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        if (searching) setCollapsedMatches(next);
-        else setExpanded(next);
-      },
-    };
+  function clearSearch() {
+    useSearchQueryHistoryStore.getState().remember(query);
+    filter("");
   }
 
-  function select(next: AssistantRouteSearch) {
+  const toggle = useStableCallback((key: string) => {
+    const update = searching ? setCollapsedMatches : setCollapsedKeys;
+    update((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  });
+
+  const select = useStableCallback((next: AssistantRouteSearch) => {
+    if (searching) useSearchQueryHistoryStore.getState().remember(query);
     if (isMobile) setOpenMobile(false);
     void navigate({ to: "/assistant", search: next });
-  }
+  });
 
-  function openItem(item: WorkItemProgress, projectKey: string) {
+  const openItem = useStableCallback((item: WorkItemProgress, projectKey: string) => {
+    if (searching) useSearchQueryHistoryStore.getState().remember(query);
     if (isMobile) setOpenMobile(false);
     void navigate({
       to: "/jtao",
       search: { workspace: item.workspacePath, workItem: item.id, project: `t3:${projectKey}` },
     });
-  }
+  });
 
-  function projectRow(row: AssistantSidebarProject) {
-    return (
-      <ProjectRow
-        key={row.projectKey}
-        row={row}
-        search={search}
-        select={select}
-        openItem={openItem}
-        disclosure={disclosure(row.projectKey)}
-        others={disclosure(`others:${row.projectKey}`)}
-      />
-    );
-  }
-
-  const activeSection = disclosure("active");
-  const archivedSection = disclosure("archived");
   return (
-    <div className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <SidebarContent
         className="min-h-full"
         fixedHeader={
-          <SidebarGroup>
-            <SidebarSearchField
+          <SidebarGroup className="z-[1]">
+            <SidebarThreadHeader
+              hasProjects={projects.length > 0}
+              projectScope={null}
+              onNewThread={() => {
+                if (newProjectKey === null) return;
+                filter("");
+                select({ project: newProjectKey });
+              }}
+              newThreadDisabled={newProjectKey === null}
+              newThreadShortcutLabel={null}
+              newThreadInProjectShortcutLabel={null}
+              showNewThreadInProjectHint={false}
               searchInputRef={inputRef}
               searchQuery={query}
               onSearchQueryChange={filter}
-              onClearSearch={() => filter("")}
-              clearLabel={gt`Clear search`}
-              aria-label={gt`Search projects, sessions, and work items`}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !event.nativeEvent.isComposing) filter("");
+              onSearchKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Escape" && searching) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearSearch();
+                }
               }}
+              isSearching={searching}
+              // Assistant filters the tree in place, with no separate result listbox.
+              searchResultCount={0}
+              activeSearchResultIndex={0}
+              onClearSearch={clearSearch}
             />
-            <SidebarMenuButton
-              className="mt-1"
-              type="button"
-              isActive={!search.project}
-              aria-pressed={!search.project}
-              onClick={() => select({})}
-            >
-              <InboxIcon aria-hidden />
-              <span>
-                <T>Global Inbox</T>
-              </span>
-            </SidebarMenuButton>
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1">
+        <SidebarGroup className="flex-1" role="presentation">
           {searching && rows.length === 0 && (
             <p
               role="status"
@@ -427,27 +508,29 @@ export function AssistantSidebar() {
               {gt`No results found.`}
             </p>
           )}
-          {(!searching || active.length > 0) && (
-            <div>
-              <CollapsibleSectionHeader {...activeSection}>
-                <T>Active Projects</T>
-              </CollapsibleSectionHeader>
-              {activeSection.expanded && active.map(projectRow)}
-            </div>
-          )}
-          {archived.length > 0 && (
-            <div className="mt-auto border-t border-sidebar-border pt-1">
-              <CollapsibleSectionHeader
-                {...archivedSection}
-                accessory={<span className="tabular-nums">{archived.length}</span>}
-              >
-                <T>Archived</T>
-              </CollapsibleSectionHeader>
-              {archivedSection.expanded && archived.map(projectRow)}
-            </div>
-          )}
+          <ul
+            ref={attachSidebarTree}
+            role="presentation"
+            className="relative flex flex-1 flex-col gap-px"
+          >
+            {rows.map((row) => (
+              <ProjectRows
+                key={row.projectKey}
+                row={row}
+                presentation={presentation}
+                draftId={draftIds.get(row.projectKey)}
+                search={search}
+                searching={searching}
+                collapsed={(searching ? collapsedMatches : collapsedKeys).has(row.projectKey)}
+                toggle={toggle}
+                select={select}
+                openItem={openItem}
+              />
+            ))}
+          </ul>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarChromeFooter isElectron={isElectron} />
     </div>
   );
 }
