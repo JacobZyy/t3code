@@ -1,6 +1,8 @@
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
+  NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  TurnItemId,
   OrchestrationV2ThreadLaunchError,
   ProjectId,
   type OrchestrationV2ThreadLaunchInput,
@@ -62,6 +64,16 @@ async function assistantRouter(initialEntry = "/assistant") {
   return router;
 }
 
+function expectCoordinatorPrompt(id: string) {
+  return vi.waitFor(() => {
+    const prompt = document.querySelector(
+      `[data-message-id="${id}-user-0"] [data-user-message-body]`,
+    );
+    expect(prompt?.textContent).toContain(`${id}: question 0`);
+    expect(prompt).toBeVisible();
+  });
+}
+
 function expectThreadCard(row: Element, projectName: string, title: string) {
   expect(row.getAttribute("data-testid")).toBe("sidebar-row-card");
   const lines = row.firstElementChild!.children;
@@ -95,7 +107,6 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
   const agentRow = sidebar.getByRole("button", { name: /Thread audit/ });
   const sideRow = sidebar.getByRole("button", { name: /Thread design/ });
-  const chat = screen.getByText(`${coordinator.id}: question 0`);
   await expect.element(agentRow).toBeVisible();
   await expect.element(sideRow).toBeVisible();
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
@@ -123,28 +134,30 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await toggle.click();
   await expect.element(agentRow).toBeVisible();
   await parent.click();
-  await expect.element(chat).toBeVisible();
+  await expectCoordinatorPrompt(coordinator.id);
   await expect.element(parent).toHaveAttribute("aria-current", "page");
   await agentRow.click();
   const drawer = screen.getByRole("complementary");
   await expect.element(drawer.getByText("audit: question 0")).toBeVisible();
+  await expect.element(drawer.getByText("Answer 0 for audit.")).toBeVisible();
+  expect(drawer.element().querySelector("[data-assistant-message-bubble]")).toBeNull();
   await expect.element(agentRow).toHaveAttribute("aria-current", "page");
   await expect.element(parent).toHaveAttribute("aria-current", "page");
   await toggle.click();
   await expect.element(agentRow).not.toBeInTheDocument();
   await expect.element(drawer.getByText("audit: question 0")).toBeVisible();
-  await expect.element(chat).toBeVisible();
+  await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: agent.id });
   await toggle.click();
   await sideRow.click();
   await expect.element(drawer.getByText("design: question 0")).toBeVisible();
   await expect.element(sideRow).toHaveAttribute("aria-current", "page");
   await expect.element(agentRow).not.toHaveAttribute("aria-current");
-  await expect.element(chat).toBeVisible();
+  await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project, env: ENVIRONMENT_ID, thread: side.id });
   await parent.click();
   await expect.element(drawer).not.toBeInTheDocument();
-  await expect.element(chat).toBeVisible();
+  await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project });
 });
 
@@ -227,7 +240,7 @@ it("filters project children, reveals matching other sessions and opens linked w
   await expect
     .element(screen.getByRole("complementary").getByText("notes: question 0"))
     .toBeVisible();
-  await expect.element(screen.getByText(`${coordinator.id}: question 0`)).toBeVisible();
+  await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({
     project,
     env: ENVIRONMENT_ID,
@@ -397,7 +410,7 @@ it("switches assistant drafts from both project pickers, promotes once and resum
     ],
     options,
   );
-  await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
+  await expectCoordinatorPrompt(id);
   await expect.element(sidebar.getByRole("button", { name: /Thread investigation/ })).toBeVisible();
   const coordinatorCard = sidebar.getByRole("button", { name: /My coordinator/ });
   await expect.element(coordinatorCard).toHaveAttribute("aria-current", "page");
@@ -411,7 +424,7 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   expect(router.state.location.search).toEqual({ project: frontendKey });
   await coordinatorCard.click();
   await expect.element(headerPicker("render")).toBeEnabled();
-  await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
+  await expectCoordinatorPrompt(id);
   await editor.click();
   await cdp().send("Input.insertText", { text: "Check dark mode too" });
   await userEvent.keyboard("{Enter}");
@@ -429,14 +442,14 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   await expect.element(rows.getByText("Regular chat draft")).toBeVisible();
   await expect.element(screen.getByText("My coordinator")).not.toBeInTheDocument();
   await screen.getByTestId("nav-rail-assistant").click();
-  await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
+  await expectCoordinatorPrompt(id);
   expect(router.state.location.search).toEqual({ project });
 
   const childLink = screen.getByRole("link", { name: "Thread, Thread investigation" });
   const pane = screen.getByTestId("side-thread-pane");
   await childLink.click();
   await expect.element(pane.getByText("investigation: question 0")).toBeVisible();
-  await expect.element(screen.getByText(`${id}: question 0`)).toBeVisible();
+  await expectCoordinatorPrompt(id);
   expect(router.state.location.pathname).toBe("/assistant");
   await sidebar.getByRole("button", { name: /Thread investigation/ }).click();
   await expect.element(drawer.getByText("investigation: question 0")).toBeVisible();
@@ -445,4 +458,99 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   await expect.element(pane.getByText("investigation: question 0")).toBeVisible();
   await expect.element(button("Open full screen")).not.toBeInTheDocument();
   expect(router.state.location.search).toEqual({ project });
+});
+
+it("keeps ordinary chat replies outside assistant bubbles", async () => {
+  const thread = threadWithHistory("regular", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const router = await assistantRouter(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot owns the router and translation provider.
+    router: false,
+    locale: false,
+  });
+  await expect.element(screen.getByText("Answer 0 for regular.")).toBeVisible();
+  expect(screen.container.querySelector("[data-assistant-message-bubble]")).toBeNull();
+});
+
+it("jumps to the referenced prompt and cites just the selected reply text", async () => {
+  const coordinator = threadWithHistory("thread:assistant:jump", 6);
+  using _environment = installFakeEnvironment([coordinator]);
+  const router = await assistantRouter(`/assistant?project=${encodeURIComponent(project)}`);
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot owns the router and translation provider.
+    router: false,
+    locale: false,
+  });
+  const header = screen.getByRole("button", {
+    name: `Jump to message: ${coordinator.id}: question 3`,
+  });
+  await expect.element(header).toBeVisible();
+  const bubble = header.element().closest("[data-assistant-message-bubble]")!;
+  const source = bubble.querySelector("[data-assistant-citation-source]")!;
+  expect(source.getAttribute("data-assistant-citation-source")).toBe(
+    `${coordinator.id}-assistant-3`,
+  );
+  expect(source.contains(header.element())).toBe(false);
+  const viewport = bubble.closest("[data-assistant-citation-viewport]")!;
+  const prompt = viewport.querySelector(`[data-message-id="${coordinator.id}-user-3"]`)!;
+  header.element().scrollIntoView({ block: "start" });
+  await vi.waitFor(() =>
+    expect(prompt.getBoundingClientRect().top).toBeLessThan(viewport.getBoundingClientRect().top),
+  );
+  await header.click();
+  await vi.waitFor(() => {
+    expect(prompt.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      viewport.getBoundingClientRect().top,
+    );
+  });
+  await page.elementLocator(source.querySelector("p")!).dblClick({ position: { x: 10, y: 10 } });
+  const cite = page.getByRole("button", { name: "Cite selection in composer" });
+  expect(window.getSelection()?.toString().trim()).toBe("Answer");
+  await cite.click();
+  await vi.waitFor(() =>
+    expect(
+      screen.container.querySelector("[data-composer-citation-chip]")?.textContent?.trim(),
+    ).toBe("Answer"),
+  );
+});
+
+it("opens the child thread from a delegated wake reply", async () => {
+  const coordinator = threadWithHistory("thread:assistant:delegate", 1);
+  const child = threadWithHistory("reviewer", 1);
+  const [question, answer] = coordinator.items;
+  if (answer?.type !== "assistant_message") throw new Error("Expected a coordinator reply");
+  using _environment = installFakeEnvironment([
+    {
+      ...coordinator,
+      items: [
+        question!,
+        {
+          ...answer,
+          id: TurnItemId.make("notice"),
+          type: "notification",
+          source: {
+            kind: "delegated_task",
+            taskIds: [NodeId.make("review")],
+            childThreadId: child.id,
+          },
+          outcome: "completed",
+          summary: "Review finished",
+        },
+        { ...answer, ordinal: 2 },
+      ],
+    },
+    { ...child, providerSubagentOf: coordinator.id },
+  ]);
+  const router = await assistantRouter(`/assistant?project=${encodeURIComponent(project)}`);
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot owns the router and translation provider.
+    router: false,
+    locale: false,
+  });
+  await screen.getByRole("button", { name: "Open Review finished" }).click();
+  await expect
+    .element(screen.getByTestId("side-thread-pane").getByText("reviewer: question 0"))
+    .toBeVisible();
+  expect(router.state.location.pathname).toBe("/assistant");
 });

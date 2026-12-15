@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { computeConnectedHighlightSet, computeDagLayout } from "./JtaoDagCanvas";
 import {
+  buildRuntimeSummaryText,
   computeFilterCounts,
   defaultSelectedNodeId,
   findDownstreamDependents,
   findFocusNode,
+  formatDeliveryModeLabel,
   formatDurationMs,
   matchesJtaoFilter,
   nodeStatusText,
@@ -78,6 +80,16 @@ function makeItem(overrides: Partial<WorkItemProgress> = {}): WorkItemProgress {
 }
 
 describe("jtao web helpers", () => {
+  it.each([
+    ["local_only", "Local only"],
+    ["report_only", "Report only"],
+  ] as const)("keeps %s distinct from pushable deliveries", (deliveryMode, label) => {
+    const item = makeItem({ deliveryMode, state: "done", canPush: true });
+    expect(formatDeliveryModeLabel(deliveryMode)).toBe(label);
+    expect(buildRuntimeSummaryText(item)).toContain(`deliveryMode: ${deliveryMode}`);
+    expect(matchesJtaoFilter(item, "to_push")).toBe(false);
+  });
+
   it("formats durations cleanly", () => {
     expect(formatDurationMs(0)).toBe("0s");
     expect(formatDurationMs(45_000)).toBe("45s");

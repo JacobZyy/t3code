@@ -2111,6 +2111,87 @@ describe("streaming v2 row projection", () => {
     );
   }
 
+  it("keeps consecutive replies tied to their run when a newer question arrives", () => {
+    const { input } = fixture("Continuing");
+    const messages = input.timelineEntries.filter((entry) => entry.kind === "message");
+    const [first, answer, second, latest] = messages;
+    const followUp = {
+      ...answer!,
+      id: "follow-up",
+      message: { ...answer!.message, id: MessageId.make("follow-up"), text: "One more detail" },
+    };
+    const timelineEntries = [first!, second!, answer!, followUp, latest!];
+    const rows = deriveMessagesTimelineRows({
+      ...input,
+      timelineEntries,
+      deriveReplyReferences: true,
+    });
+    for (const id of ["history-assistant", "follow-up"]) {
+      expect(rows.find((row) => row.id === id)).toMatchObject({
+        replyReference: { kind: "user-message", messageId: "history-user", text: "Inspect" },
+      });
+    }
+    expect(rows.find((row) => row.id === "live-assistant")).toMatchObject({
+      replyReference: { kind: "user-message", messageId: "live-user", text: "Continue" },
+    });
+    expect(
+      deriveMessagesTimelineRows({ ...input, timelineEntries }).some(
+        (row) => "replyReference" in row,
+      ),
+    ).toBe(false);
+  });
+
+  it("refreshes both reply targets when a milestone gains a workspace, even with unchanged text", () => {
+    const { input, runId, base, threadId } = fixture("Done");
+    const replies = (workspacePath?: string) => {
+      const items: OrchestrationV2TurnItem[] = [
+        {
+          ...base("milestone", runId, 5),
+          type: "notification",
+          source: {
+            kind: "background_task",
+            workItemId: "build",
+            ...(workspacePath ? { workspacePath } : {}),
+          },
+          outcome: "completed",
+          summary: "Build finished",
+        },
+        {
+          ...base("sent", runId, 6),
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__send_to_user",
+          input: { message: "Update" },
+          output: { structuredContent: { sentMessage: "Update" } },
+        },
+      ];
+      const entries = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item, position) => ({
+          position,
+          visibility: "local",
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        })),
+        optimisticMessages: [],
+      });
+      return deriveMessagesTimelineRows({
+        ...input,
+        deriveReplyReferences: true,
+        timelineEntries: [...entries, input.timelineEntries.at(-1)!],
+      }).filter((row) => row.kind === "message" || row.kind === "sent-message");
+    };
+    const before = computeStableMessagesTimelineRows(replies(), { result: [], byId: new Map() });
+    const after = computeStableMessagesTimelineRows(replies("/repo"), before);
+    expect(after.result.map((row) => row.id)).toEqual(["sent", "live-assistant"]);
+    for (const [index, row] of after.result.entries()) {
+      expect(before.result[index]).toMatchObject({ replyReference: { kind: "notification" } });
+      expect(row).toMatchObject({
+        replyReference: { kind: "work-item", workItemId: "build", workspacePath: "/repo" },
+      });
+    }
+    expect(computeStableMessagesTimelineRows(replies("/repo"), after)).toBe(after);
+  });
+
   it.each([
     ["", "Now visible"],
     ["Visible", ""],
@@ -2119,6 +2200,7 @@ describe("streaming v2 row projection", () => {
     const initial = fixture(before);
     const previous = deriveMessagesTimelineRowsWithState({
       ...initial.input,
+      deriveReplyReferences: true,
       availableRevertTurnCounts: new Map([[null, 0]]),
       pendingApprovalRequestIds: new Set<RuntimeRequestId>(),
     });
@@ -2134,6 +2216,7 @@ describe("streaming v2 row projection", () => {
     );
     const input = {
       ...initial.input,
+      deriveReplyReferences: true,
       timelineEntries: timeline.entries,
       latestRun: { ...initial.input.latestRun },
       turnDiffSummaries: initial.input.turnDiffSummaries.map((summary) => ({ ...summary })),
@@ -2153,6 +2236,15 @@ describe("streaming v2 row projection", () => {
         row.message.id === "live-assistant"
       ) {
         expect(next.rows[index]).toMatchObject({ message: { text: after } });
+        if (row.kind === "message") {
+          expect(row.replyReference).toEqual({
+            kind: "user-message",
+            messageId: "live-user",
+            text: "Continue",
+          });
+          const updated = next.rows[index];
+          expect(updated?.kind === "message" && updated.replyReference).toBe(row.replyReference);
+        }
         expect(next.rows[index]).toHaveProperty(
           "projectedItem",
           timelineInput.visibleTurnItems.at(-1),
@@ -2917,6 +3009,7 @@ it.each([false, true])(
     });
     const present = (intervening: TimelineEntry[] = []) =>
       deriveMessagesTimelineRows({
+        deriveReplyReferences: true,
         timelineEntries: [
           work("launch-tools", "initial", 1),
           ...["wake-a", "wake-b"].map((subagentId) => ({
@@ -2924,7 +3017,13 @@ it.each([false, true])(
             id: `child-${subagentId}`,
             createdAt: time(2),
             projectedItem: {
-              item: { type: "subagent", runId: "initial", subagentId, status: "completed" },
+              item: {
+                type: "subagent",
+                runId: "initial",
+                subagentId,
+                childThreadId: `child-${subagentId}`,
+                status: "completed",
+              },
             } as never,
           })),
           answer("launched", "initial", 5),
@@ -2963,6 +3062,9 @@ it.each([false, true])(
       expect(ids).not.toContain("ack-a");
       expect(ids).not.toContain("wake-b");
       expect(ids).toContain("summary");
+      expect(rows.find((row) => row.id === "summary")).toMatchObject({
+        replyReference: { kind: "subagent", childThreadId: "child-wake-b" },
+      });
       expect(rows.find((row) => row.id === "turn-fold:initial")).toMatchObject({
         label: "Worked for 44s",
       });

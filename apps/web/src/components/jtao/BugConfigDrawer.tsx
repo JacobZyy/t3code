@@ -17,6 +17,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
@@ -37,20 +38,16 @@ import type {
   BugProjectBindRequest,
   BugProjectBindResult,
   BugProjectConfig,
+  BugRepoBranchSwitch,
   BugRepoRole,
 } from "./bugTypes";
+import { DELIVERY_MODE_LABELS, formatDeliveryModeLabel } from "./format";
 import { useEnsureBugStoryProject } from "./useT3JtaoBridge";
 
 const REPO_ROLES = {
   frontend: msg("Frontend"),
   backend: msg("Backend"),
   fullstack: msg("Full stack"),
-};
-
-const DELIVERY_MODES = {
-  merge_and_push: msg("Merge and push"),
-  branch_release: msg("Branch release"),
-  local_only: msg("Local only"),
 };
 
 const SYNC_OPTIONS = [
@@ -227,20 +224,23 @@ function QuickBindForm({
     readonly variant: "error" | "warning";
     readonly detail: string;
   } | null>(null);
+  const [branchWarnings, setBranchWarnings] = useState<readonly BugRepoBranchSwitch[]>([]);
 
   async function submit(form: HTMLFormElement) {
     const fields = new FormData(form);
     const storyUrl = String(fields.get("storyUrl") ?? "").trim();
     const chatId = String(fields.get("chatId") ?? "").trim();
     setFeedback(null);
+    setBranchWarnings([]);
     try {
-      const { syncSummary } = await onBind({
+      const { syncSummary, branchSwitches } = await onBind({
         storyUrl,
         ...(chatId ? { chatId } : {}),
         syncAfterBind: true,
       });
       form.reset();
-      const syncError = syncSummary?.errors[0];
+      setBranchWarnings(branchSwitches?.filter(({ warning }) => warning?.trim()) ?? []);
+      const syncError = syncSummary?.errors?.[0];
       if (syncError) setFeedback({ variant: "warning", detail: syncError.error });
     } catch (cause) {
       setFeedback({
@@ -280,6 +280,26 @@ function QuickBindForm({
           <T>Bind &amp; sync</T>
         </Button>
       </div>
+      {branchWarnings.length > 0 && (
+        <Alert variant="warning" size="compact">
+          <AlertTitle>
+            <T>Story bound with branch switch warnings</T>
+          </AlertTitle>
+          <AlertDescription>
+            <ul className="space-y-1.5 wrap-anywhere">
+              {branchWarnings.map(({ name, workspaceRoot, branch, warning }) => (
+                <li key={workspaceRoot}>
+                  <SharedTooltipTrigger label={workspaceRoot} render={<code />}>
+                    {name || workspaceRoot}
+                  </SharedTooltipTrigger>
+                  {branch && <code> · {branch}</code>}
+                  <p>{warning}</p>
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
       {feedback && (
         <Alert variant={feedback.variant} size="compact">
           <AlertTitle>
@@ -452,16 +472,16 @@ function ProjectMapping({
                   }}
                 >
                   <SelectTrigger id={`${id}-delivery`}>
-                    <SelectValue>{m(DELIVERY_MODES[project.deliveryMode])}</SelectValue>
+                    <SelectValue>{formatDeliveryModeLabel(project.deliveryMode, m)}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     <SelectItem value="merge_and_push">
-                      {m(DELIVERY_MODES.merge_and_push)}
+                      {m(DELIVERY_MODE_LABELS.merge_and_push)}
                     </SelectItem>
                     <SelectItem value="branch_release">
-                      {m(DELIVERY_MODES.branch_release)}
+                      {m(DELIVERY_MODE_LABELS.branch_release)}
                     </SelectItem>
-                    <SelectItem value="local_only">{m(DELIVERY_MODES.local_only)}</SelectItem>
+                    <SelectItem value="local_only">{m(DELIVERY_MODE_LABELS.local_only)}</SelectItem>
                   </SelectPopup>
                 </Select>
               </div>

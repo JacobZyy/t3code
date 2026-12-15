@@ -34,7 +34,11 @@ import {
   type TimelineNavigation,
   type TimelineViewport,
 } from "./timelineViewport";
-import { resolveTimelineIsAtEnd, type MessagesTimelineRow } from "./MessagesTimeline.logic";
+import {
+  resolveTimelineIsAtEnd,
+  TIMELINE_MINIMAP_TARGET_OFFSET,
+  type MessagesTimelineRow,
+} from "./MessagesTimeline.logic";
 import { measuredEndOffset, settleListScroll } from "./useTimelinePositionRestore";
 import {
   releaseChatTimelineAnchor,
@@ -375,6 +379,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     });
   };
   const scrollToEndStable = useStableCallback(scrollToEnd);
+  const scrollToMessage = useStableCallback((messageId: MessageId) => {
+    const viewport = viewportRef.current;
+    const list = legendListRef.current;
+    if (!viewport || !list) return;
+    viewport.navigate({ releasesFollow: true });
+    const view = viewport.scrollNode.ownerDocument.defaultView ?? window;
+    void list.scrollToKey({
+      key: messageId,
+      animated: !view.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  });
 
   const boundaryScrollRef = useRef<{
     key: "Home" | "End";
@@ -639,6 +655,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     onComposerPageScrollKeyUpStable,
     onComposerPageScrollReleaseStable,
     scrollToEnd: scrollToEndStable,
+    scrollToMessage,
     onTimelineAnchorReadyStable,
     onTimelineAnchorSizeChangedStable,
     onTimelineFooterGrowStable,

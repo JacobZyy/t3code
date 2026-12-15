@@ -47,6 +47,7 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
+import { JtaoDeliveryBadge } from "./JtaoDeliveryBadge";
 import { JtaoDeploySyncBar } from "./JtaoDeploySyncBar";
 import { JtaoDeployTargetsDialog } from "./JtaoDeployTargetsDialog";
 import { JtaoKanbanBoard } from "./JtaoKanbanBoard";
@@ -260,6 +261,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const toDagNode = (item: WorkItemProgress): DagNodeItem => ({
       id: workItemKey(item.workspacePath, item.id),
       eyebrow: item.projectLabel,
+      headerBadge: <JtaoDeliveryBadge item={item} />,
       tag: `${item.doneNodes}/${item.totalNodes}`,
       title: item.title,
       meta: isDonePushed(item)
@@ -466,6 +468,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
                 {effectiveStateLabel(item, m)}
               </span>
+              <JtaoDeliveryBadge item={item} />
               <span className="rounded border border-border/80 bg-card/80 px-1.5 py-0.5 font-mono text-muted-foreground">
                 {item.projectLabel}
               </span>
@@ -645,6 +648,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                 <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
                 {effectiveStateLabel(item, m)}
               </span>
+              <JtaoDeliveryBadge item={item} />
               <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 font-mono text-muted-foreground">
                 {item.projectLabel}
               </span>
@@ -896,8 +900,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         <span className="hidden w-36 shrink-0 truncate font-mono text-2xs text-muted-foreground sm:inline">
           {item.projectLabel}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-          {item.title}
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+          <span className="max-w-full truncate text-sm font-medium text-foreground">
+            {item.title}
+          </span>
+          <JtaoDeliveryBadge item={item} />
         </span>
 
         <div className="hidden shrink-0 items-center gap-2 md:flex">

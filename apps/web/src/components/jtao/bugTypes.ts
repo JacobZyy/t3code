@@ -261,8 +261,18 @@ export interface BugProjectBindRequest {
   readonly syncAfterBind?: boolean;
 }
 
+export interface BugRepoBranchSwitch {
+  readonly name: string;
+  readonly workspaceRoot: string;
+  readonly branch: string;
+  readonly previousBranch?: string;
+  readonly status: "switched" | "updated" | "up_to_date" | "ahead" | "skipped";
+  readonly warning?: string;
+}
+
 export interface BugProjectBindResult {
   readonly project: BugProjectConfig;
+  readonly branchSwitches?: readonly BugRepoBranchSwitch[];
   readonly syncSummary?: BugSyncResult["summary"];
   readonly message?: string;
 }

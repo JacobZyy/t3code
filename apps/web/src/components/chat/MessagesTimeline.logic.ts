@@ -10,6 +10,7 @@ import {
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   isLiveSubagentTurnItem,
   createSubagentWakeMatcher,
@@ -63,7 +64,9 @@ import {
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
   type MessageId,
+  type NodeId,
   type OrchestrationV2IdleCompaction,
+  type OrchestrationV2RemoteTaskChild,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
@@ -551,6 +554,14 @@ type AgentDisclosure = {
 
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
+type SubagentReplyTarget = { childThreadId: ThreadId; remote?: OrchestrationV2RemoteTaskChild };
+
+export type AssistantBubbleReplyReference =
+  | { kind: "user-message"; messageId: MessageId; text: string }
+  | ({ kind: "subagent"; text: string } & SubagentReplyTarget)
+  | { kind: "work-item"; workItemId: string; workspacePath: string; text: string }
+  | { kind: "notification"; text: string };
+
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
@@ -687,6 +698,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
+      replyReference?: AssistantBubbleReplyReference;
       showAssistantMeta: boolean;
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
@@ -736,6 +748,7 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       text: string;
+      replyReference?: AssistantBubbleReplyReference;
     }
   | {
       kind: "mcp-app";
@@ -1887,6 +1900,7 @@ export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
     timelineEntries: ReadonlyArray<TimelineEntry>;
+    deriveReplyReferences?: boolean;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
     runningRunId?: RunId | null;
@@ -2855,6 +2869,7 @@ export function deriveMessagesTimelineRows(
     }
   }
 
+  if (input.deriveReplyReferences) attachAssistantReplyReferences(nextRows, input.timelineEntries);
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
@@ -2871,6 +2886,85 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
+}
+
+function notificationReplyReference(
+  entry: WorkLogEntry,
+  children: ReadonlyMap<NodeId, SubagentReplyTarget>,
+): AssistantBubbleReplyReference {
+  const item = entry.projectedItem?.item ?? entry.structuredPayload;
+  if (item?.type !== "notification") return { kind: "notification", text: entry.label };
+  const { source } = item;
+  const text = item.summary || entry.label;
+  const childThreadId = notificationChildThreadId(source);
+  if (childThreadId) return { kind: "subagent", childThreadId, text };
+  if (source.kind === "delegated_task" && source.taskIds.length === 1) {
+    const target = children.get(source.taskIds[0]!);
+    if (target) return { kind: "subagent", ...target, text };
+  }
+  if (source.kind === "background_task" && source.workItemId && source.workspacePath) {
+    return {
+      kind: "work-item",
+      workItemId: source.workItemId,
+      workspacePath: source.workspacePath,
+      text,
+    };
+  }
+  return { kind: "notification", text };
+}
+
+// Match the new rows against the original entries: a completed wake can already be
+// folded into the launching turn, and a later prompt can precede an earlier run's reply.
+function attachAssistantReplyReferences(
+  rows: MessagesTimelineRow[],
+  entries: ReadonlyArray<TimelineEntry>,
+) {
+  const bubbles = new Map<
+    string,
+    Extract<MessagesTimelineRow, { kind: "message" | "sent-message" }>
+  >();
+  for (const row of rows) {
+    if (
+      row.kind === "sent-message" ||
+      (row.kind === "message" && row.message.role === "assistant")
+    ) {
+      bubbles.set(row.id, row);
+    }
+  }
+  const children = new Map<NodeId, SubagentReplyTarget>();
+  const byRun = new Map<RunId, AssistantBubbleReplyReference>();
+  let latest: AssistantBubbleReplyReference | undefined;
+  for (const entry of entries) {
+    if (entry.kind === "event") {
+      const item = entry.projectedItem.item;
+      if (item.type !== "subagent") continue;
+      if (item.childThreadId) {
+        children.set(item.subagentId, { childThreadId: item.childThreadId });
+      } else if (item.remoteChild) {
+        children.set(item.subagentId, {
+          childThreadId: item.remoteChild.threadId,
+          remote: item.remoteChild,
+        });
+      }
+    } else if (entry.kind === "message" && entry.message.role === "user") {
+      if (isCompactionCommandMessage(entry.message)) continue;
+      latest = {
+        kind: "user-message",
+        messageId: entry.message.id,
+        text: resolveUserMessagePresentation(entry.message).text,
+      };
+      if (entry.message.runId) byRun.set(entry.message.runId, latest);
+    } else if (entry.kind === "work" && entry.entry.itemType === "notification") {
+      latest = notificationReplyReference(entry.entry, children);
+      if (entry.entry.runId) byRun.set(entry.entry.runId, latest);
+    } else {
+      const row = bubbles.get(entry.id);
+      if (!row) continue;
+      const runId = timelineEntryRunId(entry);
+      const reference = (runId && byRun.get(runId)) ?? latest;
+      if (reference) row.replyReference = reference;
+    }
+  }
 }
 
 function timelineRowIsOwnUserMessage(
@@ -3291,7 +3385,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "sent-message": {
       const bs = b as typeof a;
-      return a.createdAt === bs.createdAt && a.text === bs.text;
+      return (
+        a.createdAt === bs.createdAt &&
+        a.text === bs.text &&
+        shallow(a.replyReference, bs.replyReference)
+      );
     }
 
     case "mcp-app": {
@@ -3353,6 +3451,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
+        shallow(a.replyReference, bm.replyReference) &&
         a.showAssistantMeta === bm.showAssistantMeta &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&

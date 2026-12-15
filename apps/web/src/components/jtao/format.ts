@@ -3,6 +3,7 @@ import { msg, type Msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatRelativeElapsed, relativeTimeElapsedMs } from "../../timestampFormat";
 import type {
+  DeliveryMode,
   IntegrationBlockStatus,
   JtaoFilterKey,
   NodeProgress,
@@ -27,6 +28,20 @@ export const EMPTY_OVERVIEW_COUNTS: OverviewCounts = {
 
 export function workItemKey(workspacePath: string, workItemId: string): string {
   return `${workspacePath}::${workItemId}`;
+}
+
+export const DELIVERY_MODE_LABELS = {
+  merge_and_push: msg("Merge and push"),
+  branch_release: msg("Branch release"),
+  local_only: msg("Local only"),
+  report_only: msg("Report only"),
+} satisfies Record<DeliveryMode, string>;
+
+export function formatDeliveryModeLabel(
+  mode: DeliveryMode | undefined,
+  resolve: MessageResolver = m,
+): string {
+  return resolve(DELIVERY_MODE_LABELS[mode ?? "merge_and_push"]);
 }
 
 export function isMergeAndPushDelivery(item: WorkItemProgress): boolean {
@@ -461,6 +476,9 @@ export function buildRuntimeSummaryText(item: WorkItemProgress): string {
     `runId: ${item.runId || "-"}`,
     `pid: ${item.ownerPid ? String(item.ownerPid) : "-"}`,
   ];
+  if (!isMergeAndPushDelivery(item)) {
+    lines.push(`deliveryMode: ${item.deliveryMode}`);
+  }
   if (item.commit) {
     lines.push(
       `commit: ${item.commit.hash} (${item.commit.pushed ? "pushed" : item.commit.integrated ? "integrated" : "pending"})`,

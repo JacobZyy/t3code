@@ -35,6 +35,7 @@ import {
   MenuTrigger,
 } from "../../ui/menu";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
+import { JtaoDeliveryBadge } from "../JtaoDeliveryBadge";
 import {
   STATE_META,
   buildRuntimeSummaryText,
@@ -203,7 +204,7 @@ export function DetailHeader({
           {item.projectLabel}
         </SharedTooltipTrigger>
       </div>
-      <div className="grid grid-flow-col auto-cols-auto items-center justify-start gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {primaryAction && (
           <Button
             size="xs-multiline"
@@ -225,6 +226,7 @@ export function DetailHeader({
           <T>Start thread</T>
         </Button>
         <MoreActions {...actions} />
+        <JtaoDeliveryBadge item={item} />
       </div>
     </DialogHeader>
   );

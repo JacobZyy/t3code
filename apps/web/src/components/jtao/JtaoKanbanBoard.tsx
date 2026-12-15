@@ -252,7 +252,7 @@ function KanbanCardBody(props: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-1 text-2xs">
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <GripVerticalIcon className="size-3 shrink-0 text-muted-foreground/50" />
           {showProjectBadge ? (
             <span className="max-w-20 truncate rounded border border-border/80 bg-muted/45 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">

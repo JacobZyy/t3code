@@ -3,7 +3,12 @@ import { ArrowUpRightIcon, GitForkIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { findDownstreamDependents, formatAbsoluteTime, workItemKey } from "../format";
+import {
+  findDownstreamDependents,
+  formatAbsoluteTime,
+  formatDeliveryModeLabel,
+  workItemKey,
+} from "../format";
 import type { WorkItemDepProgress, WorkItemProgress } from "../types";
 import { DetailCopyButton, type DetailCopy } from "./DetailCopyButton";
 import { OriginThreadLink } from "./OriginThreadLink";
@@ -212,6 +217,8 @@ function RunEnvironment({
         </span>
       ),
     },
+    { label: gt`Delivery mode`, value: formatDeliveryModeLabel(item.deliveryMode, m), mono: false },
+    { label: "deliveryRef", value: item.deliveryRef, copyKey: "metaDeliveryRef" },
     { label: gt`Primary branch status`, value: primaryBranchStatus(item, gt), mono: false },
     { label: gt`Isolated worktree path`, value: item.worktreePath, copyKey: "metaWorktree" },
     { label: gt`Workspace path`, value: item.workspacePath, copyKey: "metaWs" },

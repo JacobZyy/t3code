@@ -6,6 +6,7 @@ import {
   useId,
   useRef,
   useState,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
@@ -20,6 +21,7 @@ export type DagTone = "done" | "active" | "waiting" | "blocked" | "warning" | "p
 export interface DagNodeItem {
   readonly id: string;
   readonly eyebrow: string;
+  readonly headerBadge?: ReactNode;
   readonly tag?: string | undefined;
   readonly title: string;
   readonly meta?: string | undefined;
@@ -770,9 +772,12 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
               aria-hidden="true"
             />
             <div className="flex w-full items-center justify-between gap-1.5">
-              <span className={cn("truncate font-mono text-2xs font-semibold", style.eyebrow)}>
+              <span
+                className={cn("me-auto truncate font-mono text-2xs font-semibold", style.eyebrow)}
+              >
                 {item.eyebrow}
               </span>
+              {item.headerBadge}
               {item.tag ? (
                 <span className="shrink-0 font-mono text-3xs text-muted-foreground">
                   {item.tag}

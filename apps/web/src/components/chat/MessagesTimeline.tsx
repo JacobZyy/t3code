@@ -275,6 +275,8 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  assistantBubbleMode?: boolean;
+  onScrollToMessage?: TimelineRowSharedState["onScrollToMessage"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -415,6 +417,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
+  assistantBubbleMode = false,
+  onScrollToMessage,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -754,6 +758,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
+    deriveReplyReferences: assistantBubbleMode,
     pendingApprovalRequestIds,
     latestRun,
     runningRunId,
@@ -1457,6 +1462,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onRespondToApproval,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
+    assistantBubbleMode,
+    onScrollToMessage,
     listRef,
     timestampFormat,
     routeThreadKey,
