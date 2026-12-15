@@ -32,7 +32,7 @@ export type JtaoEnsureResult =
 const LISTENING_URL_PATTERN =
   /jtao ui listening on (http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):\d+)/i;
 const STARTUP_TIMEOUT_MS = 6_000;
-const SHUTDOWN_KILL_DELAY_MS = 1_500;
+const SHUTDOWN_KILL_DELAY_MS = 10_000;
 const EXTRA_HOME_BIN_DIRS = [
   ".local/bin",
   ".cargo/bin",

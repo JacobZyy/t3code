@@ -25313,6 +25313,7 @@
   "4ed9f06c0a7cc941": "Synchronizuj błędy",
   "ab976ceff43cea22": "Nieaktualne",
   "57297fa7fdd5fa89": "Wymagane ponowne uruchomienie",
+  "25bf773ad6682043": "Przed ponownym uruchomieniem jtao poczekaj na zakończenie wdrożeń.",
   "686b2af90703ac2b": "Oczekujące commity",
   "b01413ce14a9334f": ["Wyświetlono ostatnie commity w liczbie ", ["limit"], "."],
   "38369af24a10ca6c": "Brak danych wyjściowych.",

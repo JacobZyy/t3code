@@ -124,9 +124,18 @@ it("routes managed services through T3 and sends only the target ID for a comman
   ];
   await using screen = await render(<JtaoDeploySyncBar targets={targets} canOperate={false} />);
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
-  await screen.rerender(<JtaoDeploySyncBar targets={targets} canOperate />);
   const restart = (name: string) =>
     screen.getByRole("article", { name, exact: true }).getByRole("button", { name: "Restart" });
+  await screen.rerender(
+    <JtaoDeploySyncBar targets={[...targets, { ...APP, syncState: "running" }]} canOperate />,
+  );
+  const hint = screen.getByText("Wait for deployments to finish before restarting jtao.");
+  await expect.element(restart("jtao")).toBeDisabled();
+  await expect.element(hint).toBeVisible();
+  await expect.element(restart("jtao-bridge")).toBeEnabled();
+  await expect.element(restart("Worker")).toBeEnabled();
+  await screen.rerender(<JtaoDeploySyncBar targets={targets} canOperate />);
+  await expect.element(hint).not.toBeInTheDocument();
   await expect.element(restart("No command")).not.toBeInTheDocument();
   expect(requests).toEqual([]);
   for (const name of ["jtao", "jtao-bridge", "Worker"]) {

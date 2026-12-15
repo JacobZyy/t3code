@@ -23467,6 +23467,7 @@
   "4ed9f06c0a7cc941": "Synka fel",
   "ab976ceff43cea22": "Inaktuell",
   "57297fa7fdd5fa89": "Omstart krävs",
+  "25bf773ad6682043": "Vänta tills alla driftsättningar är klara innan du startar om jtao.",
   "686b2af90703ac2b": "Väntande committar",
   "b01413ce14a9334f": ["Visar de senaste ", ["limit"], " committarna."],
   "38369af24a10ca6c": "Inga utdata ännu.",

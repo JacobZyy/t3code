@@ -23701,6 +23701,7 @@
   "4ed9f06c0a7cc941": "Fehler synchronisieren",
   "ab976ceff43cea22": "Veraltet",
   "57297fa7fdd5fa89": "Neustart erforderlich",
+  "25bf773ad6682043": "Warte, bis alle Bereitstellungen abgeschlossen sind, bevor du jtao neu startest.",
   "686b2af90703ac2b": "Ausstehende Commits",
   "b01413ce14a9334f": ["Die neuesten ", ["limit"], " Commits werden angezeigt."],
   "38369af24a10ca6c": "Noch keine Ausgabe.",

@@ -94,6 +94,44 @@ describe("JtaoRuntime helpers", () => {
 });
 
 it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoHttp deploy proxy", (it) => {
+  it.effect("checks current deployments before allowing a jtao restart", () =>
+    Effect.gen(function* () {
+      const origin = "http://127.0.0.1:43121";
+      const upstream = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            deployTargets: [
+              { id: "app", label: "T3 Code", syncState: "running" },
+              { id: "worker", label: "", syncState: "running" },
+              { id: "idle", syncState: "synced" },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status: 500 }))
+        .mockResolvedValueOnce(Response.json({ deployTargets: [] }));
+      const { request } = yield* JtaoHttpTest.serve(JtaoHttp.layer, upstream);
+      const url = "https://t3.test/api/jtao/restart";
+      const restart = request(url, { method: "POST", as: "operate" });
+      vi.stubEnv("JTAO_UI_BACKEND", origin);
+      try {
+        expect((yield* request(url, { method: "POST", as: "read" })).status).toBe(403);
+        expect(upstream).not.toHaveBeenCalled();
+        const conflict = yield* restart;
+        expect(conflict.status).toBe(409);
+        expect(String(upstream.mock.calls[0]?.[0])).toBe(`${origin}/api/deploy/status`);
+        const message = yield* Effect.promise(() => conflict.text());
+        expect(message).toContain("T3 Code");
+        expect(message).toContain("worker");
+        expect(message).not.toContain("idle");
+        expect((yield* restart).status).toBe(503);
+        expect((yield* restart).status).toBe(200);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  );
+
   it.effect.each([
     { method: "GET", path: "/deploy/status" },
     { method: "GET", path: "/deploy/config" },

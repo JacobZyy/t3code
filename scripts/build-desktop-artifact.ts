@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import -- Node's typed junction API avoids Windows symlink privileges while keeping the probe isolated.
 
+import * as NodeOS from "node:os";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -47,7 +48,9 @@ import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1879,48 +1882,222 @@ const runCommand = Effect.fn("runCommand")(function* (
   }
 });
 
+const Owner = Schema.Struct({
+  pid: Schema.Int.check(Schema.isGreaterThan(0)),
+  hostname: Schema.String,
+  startedAt: Schema.String,
+  processStart: Schema.NullOr(Schema.String),
+  commandHash: Schema.optional(Schema.String),
+  phase: Schema.String,
+  manifestsMutated: Schema.Boolean,
+  stageRoot: Schema.NullOr(Schema.String),
+});
+const decodeOwner = Schema.decodeEffect(Schema.fromJsonString(Owner));
+type Owner = typeof Owner.Type;
+
 export class DesktopBuildAlreadyRunningError extends Schema.TaggedError<DesktopBuildAlreadyRunningError>()(
   "DesktopBuildAlreadyRunningError",
-  { lockPath: Schema.String },
+  {
+    lockPath: Schema.String,
+    pid: Schema.Number,
+    startedAt: Schema.String,
+    hostname: Schema.String,
+  },
 ) {
   override get message(): string {
-    return `Another desktop build owns '${this.lockPath}'. Wait for it to finish. If a build was killed, confirm no desktop build is running, inspect and restore any changed release manifests, then remove this lock.`;
+    return `Another desktop build owns '${this.lockPath}' (pid ${this.pid} on ${this.hostname}, started ${this.startedAt}).`;
   }
 }
 
-const withDesktopBuildLock = Effect.fn("withDesktopBuildLock")(function* <A, E, R>(
+class DesktopBuildRecoveryError extends Schema.TaggedError<DesktopBuildRecoveryError>()(
+  "DesktopBuildRecoveryError",
+  { directory: Schema.String, details: Schema.String },
+) {
+  override get message(): string {
+    return `Missing manifest backups in '${this.directory}'. Inspect and restore release manifests before retrying. ${this.details}`;
+  }
+}
+
+const processIdentity = Effect.fn("processIdentity")(function* (pid: number) {
+  if ((yield* HostProcess.Platform) === "win32") return null;
+  const result = yield* spawnAndCollectOutput(
+    ChildProcess.make("ps", ["-ww", "-p", String(pid), "-o", "lstart=", "-o", "command="], {
+      env: { LC_ALL: "C" },
+      extendEnv: true,
+    }),
+  ).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => null),
+  );
+  if (!result || result.exitCode !== 0) return null;
+  const match = /^(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.+)$/su.exec(result.stdout.trim());
+  if (!match) return null;
+  return {
+    processStart: match[1]!,
+    commandHash: NodeCrypto.createHash("sha256").update(match[2]!).digest("hex"),
+  };
+});
+
+const ownerAlive = Effect.fn("ownerAlive")(function* (owner: Owner) {
+  if (owner.hostname !== NodeOS.hostname()) return true;
+  const probe = yield* Effect.try({
+    try: () => process.kill(owner.pid, 0),
+    catch: (error) => error instanceof Error && "code" in error && error.code === "ESRCH",
+  }).pipe(Effect.result);
+  if (probe._tag === "Failure") return !probe.failure;
+  const current = yield* processIdentity(owner.pid);
+  if (!current || !owner.processStart) return true;
+  return (
+    current.processStart === owner.processStart &&
+    (!owner.commandHash || current.commandHash === owner.commandHash)
+  );
+});
+
+const readOwner = Effect.fn("readOwner")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(directory, "owner.json");
+  if (!(yield* fs.exists(file))) return null;
+  return yield* decodeOwner(yield* fs.readFileString(file));
+});
+
+const recoverDesktopBuild = Effect.fn("recoverDesktopBuild")(function* (
   repoRoot: string,
-  build: Effect.Effect<A, E, R>,
+  directory: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const owner = yield* readOwner(directory);
+  let restored = false;
+  for (const relative of releasePackageFiles) {
+    const backup = path.join(directory, "manifest-backups", relative);
+    if (yield* fs.exists(backup)) {
+      yield* fs.copyFile(backup, path.join(repoRoot, relative));
+      restored = true;
+    }
+  }
+  if (!restored && (!owner || owner.manifestsMutated)) {
+    const status = yield* spawnAndCollectOutput(
+      ChildProcess.make("git", ["status", "--porcelain", "--", ...releasePackageFiles], {
+        cwd: repoRoot,
+      }),
+    ).pipe(Effect.scoped);
+    if (status.exitCode !== 0 || status.stdout.trim()) {
+      return yield* new DesktopBuildRecoveryError({
+        directory,
+        details: status.stdout || status.stderr,
+      });
+    }
+  }
+  const stage = owner?.stageRoot;
+  if (
+    stage &&
+    path.isAbsolute(stage) &&
+    path.dirname(stage) === path.resolve(NodeOS.tmpdir()) &&
+    path.basename(stage).startsWith("t3code-desktop-")
+  ) {
+    yield* fs.remove(stage, { recursive: true, force: true });
+  }
+  yield* fs.remove(directory, { recursive: true });
+  yield* Effect.logWarning(`Recovered stale desktop build lock '${directory}'.`);
+});
+
+type DesktopLock = {
+  backups: string;
+  update: (changes: Partial<Owner>) => Effect.Effect<void, PlatformError | Schema.SchemaError>;
+};
+
+export const withDesktopBuildLock = Effect.fn("withDesktopBuildLock")(function* <A, E, R>(
+  repoRoot: string,
+  build: (lock: DesktopLock) => Effect.Effect<A, E, R>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const lockPath = path.join(repoRoot, ".desktop-build.lock");
+  const reclaimPath = () => `${lockPath}.reclaiming-${process.pid}-${NodeCrypto.randomUUID()}`;
+  const identity = yield* processIdentity(process.pid);
+  let owner: Owner = {
+    pid: process.pid,
+    hostname: NodeOS.hostname(),
+    startedAt: DateTime.formatIso(yield* DateTime.now),
+    processStart: null,
+    ...identity,
+    phase: "building",
+    manifestsMutated: false,
+    stageRoot: null,
+  };
+  const backups = path.join(lockPath, "manifest-backups");
+  const update = Effect.fn("updateDesktopBuildOwner")(function* (changes: Partial<Owner>) {
+    const next = { ...owner, ...changes };
+    const temp = path.join(lockPath, "owner.tmp");
+    yield* fs.writeFileString(temp, yield* encodeJsonString(next));
+    yield* fs.rename(temp, path.join(lockPath, "owner.json"));
+    owner = next;
+  });
+
+  const reclaim = Effect.gen(function* () {
+    const stat = yield* fs.stat(lockPath);
+    const previous = yield* readOwner(lockPath);
+    if (
+      !previous &&
+      (yield* Clock.currentTimeMillis) - Option.getOrThrow(stat.mtime).getTime() < 5000
+    ) {
+      return yield* Effect.sleep("100 millis");
+    }
+    if (previous && (yield* ownerAlive(previous))) {
+      return yield* new DesktopBuildAlreadyRunningError({
+        lockPath,
+        pid: previous.pid,
+        startedAt: previous.startedAt,
+        hostname: previous.hostname,
+      });
+    }
+    const latest = yield* fs.stat(lockPath);
+    if (Option.getOrNull(stat.ino) !== Option.getOrNull(latest.ino)) return;
+    yield* fs.rename(lockPath, reclaimPath());
+  }).pipe(
+    Effect.catchIf(
+      (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+      () => Effect.void,
+    ),
+  );
+
   return yield* Effect.acquireUseRelease(
-    fs
-      .makeDirectory(lockPath)
-      .pipe(
-        Effect.mapError((error) =>
-          error.reason._tag === "AlreadyExists"
-            ? new DesktopBuildAlreadyRunningError({ lockPath })
-            : error,
+    Effect.gen(function* () {
+      while (true) {
+        const result = yield* Effect.result(fs.makeDirectory(lockPath));
+        if (result._tag === "Success") return;
+        if (result.failure.reason._tag !== "AlreadyExists") return yield* result.failure;
+        yield* reclaim;
+      }
+    }),
+    () =>
+      Effect.gen(function* () {
+        yield* update({});
+        // Only the new lock holder restores files, even if a reclaimer died after rename.
+        for (const entry of yield* fs.readDirectory(repoRoot)) {
+          if (/^\.desktop-build\.lock\.reclaiming-\d+-[a-f0-9-]+$/u.test(entry)) {
+            yield* recoverDesktopBuild(repoRoot, path.join(repoRoot, entry));
+          }
+        }
+        return yield* build({ backups, update });
+      }).pipe(Effect.scoped),
+    (_, exit) =>
+      (owner.manifestsMutated
+        ? fs.rename(lockPath, reclaimPath())
+        : fs.remove(lockPath, { recursive: true })
+      ).pipe(
+        Effect.catch((error) =>
+          Exit.isFailure(exit) ? Effect.logError(error) : Effect.fail(error),
         ),
       ),
-    // Stop packaging children and finish stage cleanup before another build can enter.
-    () => build.pipe(Effect.scoped),
-    (_, exit) =>
-      fs
-        .remove(lockPath, { recursive: true })
-        .pipe(
-          Effect.catch((error) =>
-            Exit.isFailure(exit) ? Effect.logError(error) : Effect.fail(error),
-          ),
-        ),
   );
 });
 
 // The artifact entry point holds the checkout lock through staging/packaging,
 // so it calls this implementation without reacquiring its own lock.
 const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(function* (
+  lock: DesktopLock,
   repoRoot: string,
   appVersion: string,
   verbose: boolean,
@@ -1929,18 +2106,32 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
   const path = yield* Path.Path;
   const spawnCommand = yield* resolveSpawnCommand("vp", ["run", "build:desktop"]);
   yield* Effect.acquireUseRelease(
-    Effect.forEach(releasePackageFiles, (relativePath) =>
-      Effect.gen(function* () {
-        const filePath = path.join(repoRoot, relativePath);
-        const contents = yield* fs.readFileString(filePath);
-        const needsRestore = yield* decodeReleasePackageManifest(contents).pipe(
-          Effect.map((manifest) => manifest.version !== appVersion),
-          // Let alignment report invalid manifests after any preceding writes.
-          Effect.orElseSucceed(() => false),
-        );
-        return { filePath, contents, needsRestore };
-      }),
-    ),
+    Effect.gen(function* () {
+      const originals = yield* Effect.forEach(releasePackageFiles, (relativePath) =>
+        Effect.gen(function* () {
+          const filePath = path.join(repoRoot, relativePath);
+          const contents = yield* fs.readFileString(filePath);
+          const needsRestore = yield* decodeReleasePackageManifest(contents).pipe(
+            Effect.map((manifest) => manifest.version !== appVersion),
+            // Let alignment report invalid manifests after any preceding writes.
+            Effect.orElseSucceed(() => false),
+          );
+          return { relativePath, filePath, contents, needsRestore };
+        }),
+      );
+      const changed = originals.filter(({ needsRestore }) => needsRestore);
+      if (changed.length) {
+        const pending = lock.backups + ".tmp";
+        for (const { relativePath, contents } of changed) {
+          const backup = path.join(pending, relativePath);
+          yield* fs.makeDirectory(path.dirname(backup), { recursive: true });
+          yield* fs.writeFileString(backup, contents);
+        }
+        yield* fs.rename(pending, lock.backups);
+        yield* lock.update({ manifestsMutated: true });
+      }
+      return changed;
+    }),
     () =>
       Effect.gen(function* () {
         yield* updateReleasePackageVersions(appVersion, { rootDir: repoRoot });
@@ -1955,21 +2146,22 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           { label: "vp run build:desktop", verbose },
         ).pipe(Effect.scoped);
       }),
-    (originals, exit) =>
+    (changed, exit) =>
       Effect.gen(function* () {
-        const [, failures] = yield* Effect.partition(
-          originals.filter(({ needsRestore }) => needsRestore),
-          ({ filePath, contents }) =>
-            fs
-              .writeFileString(filePath, contents)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ReleasePackageManifestError({ operation: "write", filePath, cause }),
-                ),
+        const [, failures] = yield* Effect.partition(changed, ({ filePath, contents }) =>
+          fs
+            .writeFileString(filePath, contents)
+            .pipe(
+              Effect.mapError(
+                (cause) => new ReleasePackageManifestError({ operation: "write", filePath, cause }),
               ),
+            ),
         );
-        if (failures.length === 0) return;
+        if (failures.length === 0) {
+          yield* lock.update({ manifestsMutated: false, phase: "staging-packaging" });
+          yield* fs.remove(lock.backups, { recursive: true, force: true });
+          return;
+        }
         const error = new DesktopBuildManifestRestoreError({ failures });
         if (Exit.isFailure(exit)) {
           // Cleanup must not hide the original build or alignment failure.
@@ -1983,7 +2175,9 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
 
 export const buildDesktopBundles = Effect.fn("buildDesktopBundles")(
   (repoRoot: string, appVersion: string, verbose: boolean) =>
-    withDesktopBuildLock(repoRoot, buildDesktopBundlesUnlocked(repoRoot, appVersion, verbose)),
+    withDesktopBuildLock(repoRoot, (lock) =>
+      buildDesktopBundlesUnlocked(lock, repoRoot, appVersion, verbose),
+    ),
 );
 
 const desktopBuildProbeSucceeds = Effect.fn("desktopBuildProbeSucceeds")(function* (
@@ -3867,6 +4061,7 @@ export const validateLinuxPackagedPayload = Effect.fn(
 });
 
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
+  lock: DesktopLock,
   options: ResolvedBuildOptions,
 ) {
   const repoRoot = yield* RepoRoot;
@@ -3951,6 +4146,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     prefix: `t3code-desktop-${options.platform}-stage-`,
   });
 
+  yield* lock.update({ stageRoot, phase: options.skipBuild ? "staging-packaging" : "building" });
   const stageAppDir = path.join(stageRoot, "app");
   const stageResourcesDir = path.join(stageAppDir, "apps/desktop/resources");
   const distDirs = {
@@ -3962,7 +4158,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   if (!options.skipBuild) {
     yield* Effect.log("[desktop-artifact] Building desktop/server/web artifacts...");
-    yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose);
+    yield* buildDesktopBundlesUnlocked(lock, repoRoot, appVersion, options.verbose);
   }
 
   const requiredBuildInputs = [
@@ -4405,7 +4601,9 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   options: ResolvedBuildOptions,
 ) {
   const repoRoot = yield* RepoRoot;
-  return yield* withDesktopBuildLock(repoRoot, buildDesktopArtifactUnlocked(options));
+  return yield* withDesktopBuildLock(repoRoot, (lock) =>
+    buildDesktopArtifactUnlocked(lock, options),
+  );
 });
 
 export const copyDesktopBuildArtifacts = Effect.fn("copyDesktopBuildArtifacts")(function* (
@@ -4513,6 +4711,11 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
 const cliRuntimeLayer = Layer.mergeAll(Logger.layer([Logger.consolePretty()]), NodeServices.layer);
 
 if (import.meta.main) {
+  const handlePipeError = (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+  };
+  process.stdout.on("error", handlePipeError);
+  process.stderr.on("error", handlePipeError);
   Command.run(buildDesktopArtifactCli, { version: "0.0.0" }).pipe(
     Effect.scoped,
     Effect.provide(cliRuntimeLayer),

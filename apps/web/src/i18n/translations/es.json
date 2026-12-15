@@ -23630,6 +23630,7 @@
   "4ed9f06c0a7cc941": "Sincronizar errores",
   "ab976ceff43cea22": "Desactualizado",
   "57297fa7fdd5fa89": "Reinicio necesario",
+  "25bf773ad6682043": "Espera a que finalicen los despliegues antes de reiniciar jtao.",
   "686b2af90703ac2b": "Commits pendientes",
   "b01413ce14a9334f": ["Se muestran los ", ["limit"], " commits más recientes."],
   "38369af24a10ca6c": "Aún no hay salida.",

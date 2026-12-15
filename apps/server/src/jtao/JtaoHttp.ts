@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import {
   HttpClient,
   HttpClientRequest,
+  HttpClientResponse,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
@@ -215,6 +216,16 @@ const syncFromT3Projects = Effect.fn("jtao.syncFromT3Projects")(function* (backe
   });
 });
 
+const DeployStatus = Schema.Struct({
+  deployTargets: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.optional(Schema.String),
+      syncState: Schema.String,
+    }),
+  ),
+});
+
 const makeHandler = Effect.fn("jtao.httpHandler")(function* (
   runtime: JtaoRuntime.JtaoRuntimeService,
 ) {
@@ -244,6 +255,34 @@ const makeHandler = Effect.fn("jtao.httpHandler")(function* (
       return jsonResponse({ error: "Method Not Allowed" }, 405);
     }
     yield* authenticateRequest(AuthOrchestrationOperateScope);
+    const { backendUrl } = yield* runtime.getStatus();
+    if (backendUrl) {
+      const client = (yield* HttpClient.HttpClient).pipe(
+        HttpClient.withScope,
+        HttpClient.filterStatusOk,
+      );
+      const status = yield* client.get(`${backendUrl}/api/deploy/status`).pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(DeployStatus)),
+        Effect.timeout("10 seconds"),
+        Effect.scoped,
+        Effect.orElseSucceed(() => null),
+      );
+      if (!status) {
+        return jsonResponse(
+          { error: "Cannot verify deployment status. Retry restarting jtao later." },
+          503,
+        );
+      }
+      const running = status.deployTargets
+        .filter((target) => target.syncState === "running")
+        .map((target) => target.label || target.id);
+      if (running.length) {
+        return jsonResponse(
+          { error: `Cannot restart jtao while deployments are running: ${running.join(", ")}.` },
+          409,
+        );
+      }
+    }
     const result = yield* runtime.restart;
     return jsonResponse(result.status, result.ok ? 200 : 503);
   }

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -12,11 +13,14 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
   buildDesktopBundles,
+  DesktopBuildAlreadyRunningError,
+  withDesktopBuildLock,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   readWorkspaceConfig,
@@ -235,7 +239,128 @@ const makeLinuxPackagedAppFixture = Effect.fn("test.makeLinuxPackagedAppFixture"
   },
 );
 
+const decodeLockOwner = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      pid: Schema.Number,
+      hostname: Schema.String,
+      startedAt: Schema.String,
+      manifestsMutated: Schema.Boolean,
+      stageRoot: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect("rejects a live owner and reports its pid and start time", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* withDesktopBuildLock(root, () =>
+        Effect.gen(function* () {
+          const owner = yield* decodeLockOwner(
+            yield* fs.readFileString(NodePath.join(root, ".desktop-build.lock/owner.json")),
+          );
+          assert.equal(owner.pid, process.pid);
+          assert.equal(owner.hostname, NodeOS.hostname());
+          assert.isFalse(owner.manifestsMutated);
+          assert.isNull(owner.stageRoot);
+          const error = yield* Effect.flip(withDesktopBuildLock(root, () => Effect.void));
+          assert.instanceOf(error, DesktopBuildAlreadyRunningError);
+          assert.include(error.message, String(process.pid));
+          assert.include(error.message, owner.startedAt);
+        }),
+      );
+    }),
+  );
+
+  it.effect("recognizes a reused POSIX pid and preserves a stage outside the temp root", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) === "win32") return;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const stageRoot = NodePath.join(root, "t3code-desktop-keep");
+      const lock = NodePath.join(root, ".desktop-build.lock");
+      yield* fs.makeDirectory(stageRoot);
+      yield* fs.makeDirectory(lock);
+      yield* fs.writeFileString(
+        NodePath.join(lock, "owner.json"),
+        JSON.stringify({
+          pid: process.pid,
+          hostname: NodeOS.hostname(),
+          startedAt: "2000-01-01T00:00:00Z",
+          processStart: "Sat Jan  1 00:00:00 2000",
+          phase: "staging-packaging",
+          manifestsMutated: false,
+          stageRoot,
+        }),
+      );
+      yield* withDesktopBuildLock(root, () => Effect.void);
+      assert.isTrue(yield* fs.exists(stageRoot));
+    }),
+  );
+
+  it.effect(
+    "reclaims a dead build, restores original bytes and removes only its temporary stage",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-desktop-test-" });
+        const lock = NodePath.join(root, ".desktop-build.lock");
+        const relative = releasePackageFiles[0];
+        const manifest = NodePath.join(root, relative);
+        const backup = NodePath.join(lock, "manifest-backups", relative);
+        yield* fs.makeDirectory(NodePath.dirname(backup), { recursive: true });
+        yield* fs.makeDirectory(NodePath.dirname(manifest), { recursive: true });
+        yield* fs.writeFileString(manifest, "changed");
+        yield* fs.writeFileString(backup, "original\r\n");
+        yield* fs.writeFileString(
+          NodePath.join(lock, "owner.json"),
+          JSON.stringify({
+            pid: 2147483647,
+            hostname: NodeOS.hostname(),
+            startedAt: "2026-01-01T00:00:00Z",
+            processStart: null,
+            phase: "building",
+            manifestsMutated: true,
+            stageRoot,
+          }),
+        );
+        yield* withDesktopBuildLock(root, () =>
+          Effect.gen(function* () {
+            assert.equal(yield* fs.readFileString(manifest), "original\r\n");
+            assert.isFalse(yield* fs.exists(stageRoot));
+          }),
+        );
+        assert.deepEqual(yield* fs.readDirectory(root), ["apps"]);
+      }),
+  );
+
+  it.effect("recovers an old empty lock only after unbacked release manifests are clean", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.exitCode(ChildProcess.make("git", ["init", "-q"], { cwd: root }));
+      const manifest = NodePath.join(root, releasePackageFiles[0]);
+      yield* fs.makeDirectory(NodePath.dirname(manifest), { recursive: true });
+      yield* fs.writeFileString(manifest, "local edits");
+      const lock = NodePath.join(root, ".desktop-build.lock");
+      yield* fs.makeDirectory(lock);
+      yield* fs.utimes(lock, 1, 1);
+      yield* TestClock.adjust("10 seconds");
+      const error = yield* Effect.flip(withDesktopBuildLock(root, () => Effect.void));
+      assert.equal(error._tag, "DesktopBuildRecoveryError");
+      assert.equal(yield* fs.readFileString(manifest), "local edits");
+      yield* fs.remove(manifest);
+      yield* withDesktopBuildLock(root, () => Effect.void);
+      assert.isFalse(
+        (yield* fs.readDirectory(root)).some((entry) => entry.startsWith(".desktop-build.lock")),
+      );
+    }),
+  );
+
   it.effect(
     "builds web, server and desktop with the resolved version, restores changed manifests and preserves edits to matching ones",
     () =>
@@ -269,7 +394,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }
         yield* fs.writeFileString(
           path.join(root, "build.cjs"),
-          `require("node:fs").writeFileSync("version.txt", [
+          `const fs = require("node:fs");
+          const owner = require("./.desktop-build.lock/owner.json");
+          if (!owner.manifestsMutated || fs.existsSync(".desktop-build.lock/manifest-backups/${matchingPath}")) process.exit(1);
+          fs.copyFileSync(".desktop-build.lock/manifest-backups/${releasePackageFiles[0]}", "backup.txt");
+          fs.writeFileSync("version.txt", [
             process.env.APP_VERSION,
             require("./apps/web/package.json").version,
             require("./apps/server/package.json").version,
@@ -280,6 +409,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           require("node:fs").writeFileSync("${matchingPath}", JSON.stringify(manifest) + "\\n");`,
         );
         yield* buildDesktopBundles(root, version, false);
+        assert.equal(
+          yield* fs.readFileString(path.join(root, "backup.txt")),
+          originals[0]!.contents,
+        );
         assert.equal(
           yield* fs.readFileString(path.join(root, "version.txt")),
           [version, version, version, version].join("\n"),

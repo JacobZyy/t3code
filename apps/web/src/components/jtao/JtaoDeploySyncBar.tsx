@@ -131,11 +131,18 @@ export function DeployTargetSummary({
   );
 }
 
-function DeployActions({ target }: { readonly target: DeployTargetStatus }) {
+function DeployActions({
+  target,
+  hasAnyRunningDeploy,
+}: {
+  readonly target: DeployTargetStatus;
+  readonly hasAnyRunningDeploy: boolean;
+}) {
   const gt = useGT();
   const [pending, setPending] = useState<"install" | "restart" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = pending !== null || target.syncState === "running";
+  const restartBlocked = target.restartMode === "jtao_self" && hasAnyRunningDeploy;
   // T3 owns the two managed services even when jtao has no native restart hook.
   const restart = {
     jtao_self: restartJtaoBackend,
@@ -176,12 +183,17 @@ function DeployActions({ target }: { readonly target: DeployTargetStatus }) {
           <Button
             size="xs"
             variant={target.syncState === "restart_required" ? "default" : "outline"}
-            disabled={busy}
+            disabled={busy || restartBlocked}
             onClick={() => void run("restart", restart)}
           >
             {pending === "restart" ? <Spinner /> : <RotateCwIcon />}
             {gt({ context: "restart a service" })`Restart`}
           </Button>
+        )}
+        {restartBlocked && (
+          <span className="text-muted-foreground">
+            <T>Wait for deployments to finish before restarting jtao.</T>
+          </span>
         )}
         {target.restartMode === "manual_app" && (
           <Dialog>
@@ -227,6 +239,7 @@ export function JtaoDeploySyncBar({
     (target) => target.syncState !== "synced" && (target.syncState !== "unknown" || target.error),
   );
   if (!visible.length) return null;
+  const hasAnyRunningDeploy = targets.some((target) => target.syncState === "running");
   return (
     <section
       aria-label={gt`Deploy targets`}
@@ -235,7 +248,9 @@ export function JtaoDeploySyncBar({
       {visible.map((target) => (
         <div key={target.id} className="px-3 py-2">
           <DeployTargetSummary target={target}>
-            {canOperate && <DeployActions target={target} />}
+            {canOperate && (
+              <DeployActions target={target} hasAnyRunningDeploy={hasAnyRunningDeploy} />
+            )}
           </DeployTargetSummary>
         </div>
       ))}

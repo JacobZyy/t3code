@@ -23326,6 +23326,7 @@
   "4ed9f06c0a7cc941": "Sync bugs",
   "ab976ceff43cea22": "Outdated",
   "57297fa7fdd5fa89": "Restart required",
+  "25bf773ad6682043": "Wait for deployments to finish before restarting jtao.",
   "686b2af90703ac2b": "Pending commits",
   "b01413ce14a9334f": ["Showing the latest ", ["limit"], " commits."],
   "38369af24a10ca6c": "No output yet.",
