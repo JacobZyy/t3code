@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { buildRemoteOpenUrl } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
@@ -29,13 +30,23 @@ describe("ElectronShell", () => {
       openExternalMock.mockResolvedValue(undefined);
 
       const electronShell = yield* ElectronShell.ElectronShell;
-      const result = yield* electronShell.openExternal(
-        "vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project",
-      );
+      const wuUrl = buildRemoteOpenUrl({
+        editor: "wu",
+        host: "example.com",
+        username: "user",
+        absolutePath: "/home/user/my project",
+      });
+      const results = yield* Effect.all([
+        electronShell.openExternal(
+          "vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project",
+        ),
+        electronShell.openExternal(wuUrl),
+      ]);
 
-      assert.equal(result, true);
+      assert.deepEqual(results, [true, true]);
       assert.deepEqual(openExternalMock.mock.calls, [
         ["vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project"],
+        ["wu://ssh/user@example.com/home/user/my%20project"],
       ]);
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
@@ -96,13 +107,14 @@ describe("ElectronShell", () => {
       const electronShell = yield* ElectronShell.ElectronShell;
       const results = yield* Effect.all([
         electronShell.openExternal("zed://extension/attacker"),
+        electronShell.openExternal("wu://ssh/user@example.com:22/home/user/project"),
         electronShell.openExternal("vscode://ssh/example.com/home/user/project"),
         electronShell.openExternal("jetbrains://idea/navigate/reference?project=x&path=y"),
         electronShell.openExternal("jetbrains://gateway/ssh/environment?launchIde=true"),
         electronShell.openExternal("jetbrains://gateway/com.example.provider/connect?h=x"),
       ]);
 
-      assert.deepEqual(results, [false, false, false, false, false]);
+      assert.deepEqual(results, [false, false, false, false, false, false]);
       assert.equal(openExternalMock.mock.calls.length, 0);
     }).pipe(Effect.provide(ElectronShell.layer)),
   );

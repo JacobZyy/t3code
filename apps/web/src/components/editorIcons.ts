@@ -14,6 +14,7 @@ import {
   VisualStudioCode,
   VisualStudioCodeInsiders,
   VSCodium,
+  WuIcon,
   Zed,
 } from "./Icons";
 import {
@@ -40,6 +41,11 @@ export interface EditorIconOption {
 /** Editor logos in picker order. */
 export function editorIconOptions(platform: string): ReadonlyArray<EditorIconOption> {
   return [
+    {
+      Icon: WuIcon,
+      value: "wu",
+      kind: "brand",
+    },
     {
       Icon: CursorIcon,
       value: "cursor",

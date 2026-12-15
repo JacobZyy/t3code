@@ -78,13 +78,16 @@ it("keeps a numeric colon suffix in an exact plain path", async () => {
   });
 });
 
-it("opens a saved Devin preference", async () => {
+it.each([
+  { saved: null, expected: "wu" },
+  { saved: "devin", expected: "devin" },
+])("opens $expected when the saved preference is $saved", async ({ saved, expected }) => {
   state.allowed.add(secondary);
-  state.getPreference.mockReturnValue("devin");
-  const open = useOpenInPreferredEditor(secondary, ["devin", "vscode", "file-manager"]);
-  expect(await open("/work")).toMatchObject({ _tag: "Success", value: "devin" });
+  state.getPreference.mockReturnValue(saved);
+  const open = useOpenInPreferredEditor(secondary, ["vscode", "wu", "devin", "file-manager"]);
+  expect(await open("/work")).toMatchObject({ _tag: "Success", value: expected });
   expect(state.run).toHaveBeenCalledExactlyOnceWith({
     environmentId: secondary,
-    input: { cwd: "/work", editor: "devin" },
+    input: { cwd: "/work", editor: expected },
   });
 });

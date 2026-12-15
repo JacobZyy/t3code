@@ -16,6 +16,13 @@ type EditorDefinition = {
 
 export const EDITORS = [
   {
+    id: "wu",
+    label: "Wu",
+    commands: ["wu"],
+    launchStyle: "direct-path",
+    remoteScheme: "wu",
+  },
+  {
     id: "cursor",
     label: "Cursor",
     commands: ["cursor"],
@@ -186,7 +193,7 @@ export const remoteSchemeForEditor = (id: EditorId): string | undefined => {
 };
 
 // `goto` editors share VS Code's `file:line:col` addressing, so their remote schemes also open
-// a local file as `<scheme>://file/<absolute path>[:line[:col]]`. Zed and JetBrains differ.
+// a local file as `<scheme>://file/<absolute path>[:line[:col]]`. Wu, Zed and JetBrains differ.
 export const LOCAL_FILE_LINK_SCHEMES: ReadonlyArray<string> = EDITORS.flatMap((editor) =>
   editor.launchStyle === "goto" && "remoteScheme" in editor ? [editor.remoteScheme] : [],
 );
@@ -226,16 +233,16 @@ export const buildRemoteOpenUrl = (input: {
   const posixPath = input.absolutePath.replaceAll("\\", "/");
   const rootedPath = posixPath.startsWith("/") ? posixPath : `/${posixPath}`;
   const encodedHost = encodeURIComponent(input.host);
-  if (input.editor === "zed") {
-    // Zed roots paths on the system drive, so omit the Windows drive prefix.
-    const zedPath = /^[Cc]:[\\/]/.test(input.absolutePath) ? rootedPath.slice(3) : rootedPath;
-    const encodedZedPath = zedPath.split("/").map(encodeURIComponent).join("/");
-    // Zed reads this segment as ssh URL userinfo, so the `@` stays literal.
-    const zedDestination =
+  if (input.editor === "zed" || input.editor === "wu") {
+    // Both editors root paths on the system drive, so omit the Windows drive prefix.
+    const sshPath = /^[Cc]:[\\/]/.test(input.absolutePath) ? rootedPath.slice(3) : rootedPath;
+    const encodedSshPath = sshPath.split("/").map(encodeURIComponent).join("/");
+    // This segment is read as SSH URL userinfo, so the `@` stays literal.
+    const sshDestination =
       input.username === undefined
         ? encodedHost
         : `${encodeURIComponent(input.username)}@${encodedHost}`;
-    return `${scheme}://ssh/${zedDestination}${encodedZedPath}`;
+    return `${scheme}://ssh/${sshDestination}${encodedSshPath}`;
   }
   const encodedPath = rootedPath.split("/").map(encodeURIComponent).join("/");
   const plainDestination =

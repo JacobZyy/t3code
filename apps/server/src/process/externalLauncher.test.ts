@@ -1165,7 +1165,7 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-const writeKiroScripts = Effect.fn(function* (files: ReadonlyArray<string>) {
+const writeEditorScripts = Effect.fn(function* (files: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   for (const file of files) {
@@ -1174,6 +1174,56 @@ const writeKiroScripts = Effect.fn(function* (files: ReadonlyArray<string>) {
     yield* fs.chmod(file, 0o755);
   }
 });
+
+it.effect.skipIf(windowsHost)(
+  "discovers Wu first on PATH or in macOS bundles and opens unambiguous positions without probing",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-editor-wu-" });
+      const bin = path.join(home, ".local/bin");
+      const systemApps = path.join(home, "system-apps");
+      const cli = "Wu.app/Contents/MacOS/cli";
+      const userCli = path.join(home, "Applications", cli);
+      const systemCli = path.join(systemApps, cli);
+      yield* writeEditorScripts([path.join(bin, "wu"), path.join(bin, "code"), userCli, systemCli]);
+
+      const cwd = path.join(home, "my file.ts");
+      for (const [env, executable] of [
+        [{ HOME: home, PATH: bin }, "wu"],
+        [{ HOME: home, PATH: "" }, userCli],
+        [{ PATH: "" }, systemCli],
+      ] as const) {
+        const spawned: ChildProcess.StandardCommand[] = [];
+        yield* Effect.gen(function* () {
+          const launcher = yield* ExternalLauncher.ExternalLauncher;
+          assert.equal((yield* launcher.resolveAvailableEditors())[0], "wu");
+          yield* launcher.launchEditor({ editor: "wu", cwd, position: { line: 5, column: 3 } });
+          yield* launcher.launchEditor({ editor: "wu", cwd, position: { line: 7 } });
+          yield* launcher.launchEditor({ editor: "wu", cwd: `${cwd}:7`, position: { line: 5 } });
+        }).pipe(
+          Effect.provide(
+            layerTest({
+              platform: "darwin",
+              env,
+              path: withSystemBin(path, systemApps),
+              existingPaths: [`${cwd}:7`],
+              onSpawn: (command) => spawned.push(command),
+            }),
+          ),
+        );
+        assert.deepEqual(
+          spawned.map(({ command, args }) => [command, args]),
+          [
+            [executable, [`${cwd}:5:3`]],
+            [executable, [cwd]],
+            [executable, [`${cwd}:7`]],
+          ],
+        );
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect.skipIf(windowsHost)("opens the macOS Kiro launcher on PATH without ide", () =>
   Effect.gen(function* () {
@@ -1184,7 +1234,7 @@ it.effect.skipIf(windowsHost)("opens the macOS Kiro launcher on PATH without ide
     const [bundled, cli, router] = [path.join(bin, "kiro"), `${home}/cli/kiro`, `${home}/r/kiro`];
     // Homebrew links its kiro command to the bundle's `code` shim.
     const brew = path.join(home, "brew/kiro");
-    yield* writeKiroScripts([bundled, path.join(bin, "code"), cli]);
+    yield* writeEditorScripts([bundled, path.join(bin, "code"), cli]);
     yield* fs.makeDirectory(path.dirname(brew));
     yield* fs.makeDirectory(path.dirname(router));
     yield* fs.symlink(path.join(bin, "code"), brew);

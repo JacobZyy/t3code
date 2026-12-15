@@ -110,6 +110,9 @@ describe("resolveRemoteOpenState", () => {
       buildRemoteOpenUrl({ editor: "zed", ...state.host, absolutePath: "/work/project" }),
     ).toBe("zed://ssh/admin-user@server/work/project");
     expect(
+      buildRemoteOpenUrl({ editor: "wu", ...state.host, absolutePath: "/work/my project" }),
+    ).toBe("wu://ssh/admin-user@server/work/my%20project");
+    expect(
       buildRemoteOpenUrl({ editor: "idea", ...state.host, absolutePath: "/work/project" }),
     ).toBe(
       "jetbrains://gateway/ssh/environment?h=server&launchIde=true&ideHint=IU&projectHint=%2Fwork%2Fproject&u=admin-user",
@@ -155,6 +158,7 @@ describe("buildRemoteOpenUrl", () => {
         undefined,
         "vscode://vscode-remote/ssh-remote+sol/tmp/my%20file.md?windowId=_blank",
       ],
+      ["wu", true, "wu://ssh/sol/tmp/my%20file.md"],
       ["zed", true, "zed://ssh/sol/tmp/my%20file.md"],
       [
         "pycharm",

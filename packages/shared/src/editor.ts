@@ -161,14 +161,14 @@ export const resolveEditorCommand = Effect.fn("editor.resolveEditorCommand")(fun
       }
       for (const bundle of bundles) {
         const contents = path.join(root, bundle, "Contents");
-        candidates.push(
-          ...(jetbrains || editor.id === "zed"
-            ? [path.join(contents, "MacOS", editor.id === "zed" ? "cli" : command)]
-            : [
-                path.join(contents, "Resources/app/bin", command),
-                path.join(contents, "Resources/app/bin/code"),
-              ]),
-        );
+        if (jetbrains || editor.id === "zed" || editor.id === "wu") {
+          candidates.push(path.join(contents, "MacOS", jetbrains ? command : "cli"));
+        } else {
+          candidates.push(
+            path.join(contents, "Resources/app/bin", command),
+            path.join(contents, "Resources/app/bin/code"),
+          );
+        }
       }
     }
     if (home && jetbrains) {

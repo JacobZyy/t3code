@@ -168,6 +168,23 @@ async function setup() {
 }
 
 describe("host editor access", () => {
+  it("lists Wu first and opens it by default without a saved preference", async () => {
+    await using fixture = await setup();
+    const { renderPicker, byLabel, click, menuItems } = fixture;
+    state.allowed.add(selected);
+    await renderPicker(["cursor", "wu"], true);
+
+    await click(byLabel("Choose editor"));
+    await vi.waitFor(() => expect(menuItems()[0]?.textContent).toContain("Wu"));
+    await click(byLabel("Choose editor"));
+
+    await click(byLabel("Open in Wu"));
+    expect(state.run).toHaveBeenCalledExactlyOnceWith({
+      environmentId: selected,
+      input: { cwd: "/work/project", editor: "wu", position: {} },
+    });
+  });
+
   it("uses the selected grant for both the button and a retained shortcut", async () => {
     await using fixture = await setup();
     const { renderPicker, byLabel, primaryButton, click, pressOpenFavorite } = fixture;
