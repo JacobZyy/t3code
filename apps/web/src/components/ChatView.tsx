@@ -4157,7 +4157,11 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
-                  assistantBubbleMode={!embedded && isAssistantCoordinatorThreadId(threadId)}
+                  assistantBubbleMode={
+                    !embedded &&
+                    (isAssistantCoordinatorThreadId(threadId) ||
+                      settings.chatBubbleSkin.enableAssistantBubblesInChat)
+                  }
                   onScrollToMessage={scrollToMessage}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }

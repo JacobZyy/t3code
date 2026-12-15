@@ -430,6 +430,46 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+export const ChatBubbleSkinPreset = Schema.Literals([
+  "default",
+  "chalkboard-pup",
+  "classic-qq",
+  "paper-note",
+  "pixel-retro",
+  "sakura-candy",
+  "cyber-neon",
+  "mint-gradient",
+  "ink-scroll",
+]);
+export type ChatBubbleSkinPreset = typeof ChatBubbleSkinPreset.Type;
+
+export const ChatBubbleRoleOverrides = Schema.Struct({
+  preset: Schema.optionalKey(ChatBubbleSkinPreset),
+  tail: Schema.optionalKey(Schema.Literals(["preset", "on", "off"])),
+  pendant: Schema.optionalKey(Schema.String),
+  pendantEmoji: Schema.optionalKey(Schema.String),
+  pendantPosition: Schema.optionalKey(
+    Schema.Literals(["top-left", "top-right", "bottom-left", "bottom-right"]),
+  ),
+  radius: Schema.optionalKey(Schema.Literals(["preset", "compact", "rounded", "pill"])),
+  surfaceColor: Schema.optionalKey(Schema.String),
+  borderColor: Schema.optionalKey(Schema.String),
+  textColor: Schema.optionalKey(Schema.String),
+});
+export type ChatBubbleRoleOverrides = typeof ChatBubbleRoleOverrides.Type;
+
+export const ChatBubbleSkin = Schema.Struct({
+  preset: ChatBubbleSkinPreset.pipe(Schema.withDecodingDefault(Effect.succeed("default" as const))),
+  shared: Schema.optionalKey(ChatBubbleRoleOverrides),
+  separateRoleMode: Schema.optionalKey(Schema.Boolean),
+  user: Schema.optionalKey(ChatBubbleRoleOverrides),
+  assistant: Schema.optionalKey(ChatBubbleRoleOverrides),
+  enableAssistantBubblesInChat: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+});
+export type ChatBubbleSkin = typeof ChatBubbleSkin.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -439,6 +479,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
+  chatBubbleSkin: ChatBubbleSkin.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),

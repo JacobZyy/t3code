@@ -22,6 +22,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { AssistantBubbleHeader } from "./AssistantBubbleHeader";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import {
@@ -43,13 +44,14 @@ function renderAssistantContent(
 ) {
   if (!bubbleMode) return content;
   return (
-    <div
+    <ChatBubbleSkinFrame
+      speaker="assistant"
       data-assistant-message-bubble=""
-      className="mr-auto w-fit min-w-0 max-w-full rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
+      className="mr-auto rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
     >
       {replyReference ? <AssistantBubbleHeader reference={replyReference} /> : null}
       {content}
-    </div>
+    </ChatBubbleSkinFrame>
   );
 }
 

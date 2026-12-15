@@ -407,6 +407,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "chat-bubble-skin",
+    title: msg("Chat bubble skin"),
+    to: "/settings/appearance",
+    searchTerms: [msg("assistant messages tail sticker emoji colors radius QQ")],
+  },
+  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",

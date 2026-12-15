@@ -190,6 +190,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @theme inline {
+  --color-sticker-apple: #f86b65;
+  --color-sticker-leaf: #a6ce75;
+  --color-sticker-shine: #fff;
+  --color-sticker-blush: #ffad99;
+  --color-sticker-ribbon: #ff94b2;
+  --color-sticker-petal: #ffe0ed;
+  --color-sticker-gold: #ffda47;
+  --color-sticker-sky: #addfff;
+  --color-sticker-blue: #7db9f8;
+  --color-sticker-mint: #77e4c4;
+  --color-sticker-tan: #bf8050;
+  --color-sticker-cream: #fff0d4;
+  --color-sticker-straw: #ffe5a0;
+  --color-sticker-ink: #583822;
+  --color-sticker-pixel: #392553;
+  --color-sticker-seal: #bd392a;
+  --color-sticker-neon: #ed419e;
+  --color-sticker-circuit: #0ccdda;
+
   /* Two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
      badges, counters, keyboard hints and diagnostics tables. 2xs is 11px,
      3xs is 10px. Provider icon overlays use 4xs (8px) and 5xs (7px) to fit
@@ -2345,6 +2364,27 @@ code {
   color: var(--contrast-message-foreground);
 }
 
+/* Skin ink follows the prose surface. Fences keep the theme used by syntax highlighting. */
+[data-bubble-ink] .chat-markdown,
+[data-bubble-ink] .chat-markdown :is(h1, h2, h3, h4, h5, h6, table) {
+  color: inherit;
+}
+
+[data-bubble-ink] .chat-markdown :not(pre) > code {
+  color: inherit;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+[data-bubble-ink] .chat-markdown :is(th, td) {
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+[data-bubble-ink] .chat-markdown .chat-markdown-codeblock {
+  --bubble-code-foreground: var(--code-foreground);
+  background-color: var(--code-background);
+  color: var(--code-foreground);
+}
+
 .chat-markdown strong {
   font-weight: 700;
 }
@@ -2427,16 +2467,15 @@ code {
   font-variant-ligatures: none;
 }
 
-/* Sent messages color prose with the message foreground, which is not chosen
-   for the code surface, so their plain-text fences keep the global foreground. */
-.chat-markdown.user-message-markdown
+/* Plain-text fences need the code surface foreground even when prose uses bubble ink. */
+:is(.chat-markdown.user-message-markdown, [data-bubble-ink] .chat-markdown)
   .chat-markdown-codeblock:is(
     [data-language="text" i],
     [data-language="txt" i],
     [data-language="plain" i],
     [data-language="plaintext" i]
   ) {
-  color: var(--contrast-foreground) !important;
+  color: var(--bubble-code-foreground, var(--contrast-foreground)) !important;
 }
 
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade

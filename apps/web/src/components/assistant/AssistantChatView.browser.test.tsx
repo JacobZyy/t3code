@@ -53,11 +53,15 @@ const project = scopedProjectKey(projectRef);
 const frontend = { id: ProjectId.make("second"), title: "Frontend" };
 const frontendKey = scopedProjectKey({ environmentId: ENVIRONMENT_ID, projectId: frontend.id });
 
-async function assistantRouter(initialEntry = "/assistant") {
+async function assistantRouter(
+  initialEntry = "/assistant",
+  chatBubbleSkin = DEFAULT_CLIENT_SETTINGS.chatBubbleSkin,
+) {
   localStorage.removeItem("t3code:assistant:expanded-completed-projects");
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    chatBubbleSkin,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(createMemoryHistory({ initialEntries: [initialEntry] }));
@@ -515,7 +519,10 @@ it("keeps ordinary chat replies outside assistant bubbles", async () => {
 it("jumps to the referenced prompt and cites just the selected reply text", async () => {
   const coordinator = threadWithHistory("thread:assistant:jump", 6);
   using _environment = installFakeEnvironment([coordinator]);
-  const router = await assistantRouter(`/assistant?project=${encodeURIComponent(project)}`);
+  const router = await assistantRouter(`/assistant?project=${encodeURIComponent(project)}`, {
+    ...DEFAULT_CLIENT_SETTINGS.chatBubbleSkin,
+    preset: "chalkboard-pup",
+  });
   await using screen = await render(<AppRoot router={router} />, {
     // AppRoot owns the router and translation provider.
     router: false,
@@ -526,6 +533,7 @@ it("jumps to the referenced prompt and cites just the selected reply text", asyn
   });
   await expect.element(header).toBeVisible();
   const bubble = header.element().closest("[data-assistant-message-bubble]")!;
+  expect(bubble.getAttribute("data-chat-bubble-skin")).toBe("chalkboard-pup");
   const source = bubble.querySelector("[data-assistant-citation-source]")!;
   expect(source.getAttribute("data-assistant-citation-source")).toBe(
     `${coordinator.id}-assistant-3`,
@@ -592,4 +600,42 @@ it("opens the child thread from a delegated wake reply", async () => {
     .element(screen.getByTestId("side-thread-pane").getByText("reviewer: question 0"))
     .toBeVisible();
   expect(router.state.location.pathname).toBe("/assistant");
+});
+
+it("previews bubble skins for both roles in Appearance and resets them", async () => {
+  using _environment = installFakeEnvironment([]);
+  const router = await assistantRouter("/settings/appearance");
+  await using _screen = await render(<AppRoot router={router} />, {
+    // AppRoot owns the router and translation provider.
+    router: false,
+    locale: false,
+  });
+  await page.getByRole("button", { name: "Chalkboard pup" }).click();
+  const preview = document.querySelector("[data-bubble-preview]")!;
+  const skins = () =>
+    Array.from(preview.querySelectorAll("[data-chat-bubble-skin]"), (el) =>
+      el.getAttribute("data-chat-bubble-skin"),
+    );
+  await vi.waitFor(() => expect(skins()).toEqual(["chalkboard-pup", "chalkboard-pup"]));
+  await page.getByRole("switch", { name: "Customize user and assistant separately" }).click();
+  await page.getByRole("button", { name: "User", exact: true }).click();
+  await page.getByRole("button", { name: "Classic QQ" }).click();
+  await vi.waitFor(() => expect(skins()).toEqual(["classic-qq", "chalkboard-pup"]));
+  expect(preview.querySelector("code")?.textContent).toBe("vp test");
+  expect(preview.textContent).toContain("How do I run the tests?");
+  await page.getByText("Customize bubbles").click();
+  await page.getByRole("combobox", { name: "Corner sticker" }).click();
+  await page.getByRole("option", { name: "Custom emoji" }).click();
+  await page.getByRole("textbox", { name: "Custom emoji" }).fill("🌸");
+  await vi.waitFor(() =>
+    expect(preview.querySelector("[data-chat-bubble-skin=classic-qq]")?.textContent).toContain(
+      "🌸",
+    ),
+  );
+  const standard = page.getByRole("switch", { name: "Enable assistant bubbles in standard chats" });
+  await standard.click();
+  await expect.element(standard).toBeChecked();
+  await page.getByRole("button", { name: "Reset to default", exact: true }).first().click();
+  await vi.waitFor(() => expect(skins()).toEqual(["default", "default"]));
+  await expect.element(standard).not.toBeChecked();
 });

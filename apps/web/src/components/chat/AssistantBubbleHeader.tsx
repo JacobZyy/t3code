@@ -50,7 +50,7 @@ export function AssistantBubbleHeader({ reference }: { reference: AssistantBubbl
       ? (userMessagePreview(reference.text) ?? gt`User message`)
       : reference.text;
   const className =
-    "mb-2 flex w-full min-w-0 items-center gap-1.5 rounded-lg bg-muted/70 px-2.5 py-1.5 text-start text-xs text-muted-foreground";
+    "mb-2 flex w-full min-w-0 items-center gap-1.5 rounded-lg bg-muted/70 px-2.5 py-1.5 text-start text-xs text-muted-foreground in-data-[bubble-ink]:bg-current/5 in-data-[bubble-ink]:text-inherit";
   const content = (
     <>
       <Icon aria-hidden className="size-3.5 shrink-0 text-(--context-chip-citation)" />
@@ -79,7 +79,7 @@ export function AssistantBubbleHeader({ reference }: { reference: AssistantBubbl
         : gt`Open ${{ title: text }}`,
     className: cn(
       className,
-      "cursor-pointer hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+      "cursor-pointer hover:bg-muted hover:text-foreground in-data-[bubble-ink]:hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-ring",
     ),
   };
   if (reference.kind === "subagent" && reference.remote && threadRef) {

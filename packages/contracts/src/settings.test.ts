@@ -341,3 +341,28 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("defaults legacy bubble settings and round-trips customized roles", () => {
+  expect(decodeClientSettings({}).chatBubbleSkin).toEqual({
+    preset: "default",
+    enableAssistantBubblesInChat: false,
+  });
+  const chatBubbleSkin = {
+    preset: "chalkboard-pup",
+    shared: { tail: "off" },
+    separateRoleMode: true,
+    user: { radius: "rounded" },
+    assistant: {
+      preset: "classic-qq",
+      pendant: "emoji",
+      pendantEmoji: "🍎",
+      pendantPosition: "bottom-right",
+    },
+    enableAssistantBubblesInChat: true,
+  };
+  expect(
+    decodeClientSettings(encodeClientSettings(decodeClientSettings({ chatBubbleSkin })))
+      .chatBubbleSkin,
+  ).toEqual(chatBubbleSkin);
+  expect(() => decodeClientSettings({ chatBubbleSkin: { preset: "unknown" } })).toThrow();
+});

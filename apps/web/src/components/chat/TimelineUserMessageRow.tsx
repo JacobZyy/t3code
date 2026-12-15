@@ -66,6 +66,7 @@ import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
+import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
@@ -1113,7 +1114,13 @@ function UserTimelineRow({
           />
         </div>
       ) : null}
-      <div
+      <ChatBubbleSkinFrame
+        speaker={
+          folded || mediaOnly || fileCardsOnly || audioOnly || userMessage.attribution === "guest"
+            ? null
+            : "user"
+        }
+        grouped={Boolean(row.groupedWithPrevious || row.groupedWithNext)}
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
@@ -1293,7 +1300,7 @@ function UserTimelineRow({
             {messageActions}
           </div>
         ) : null}
-      </div>
+      </ChatBubbleSkinFrame>
       <UserMessageProjectedStatus row={row} />
       {note ? (
         <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
