@@ -5,10 +5,13 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
 import { Maximize2Icon, XIcon } from "lucide-react";
+import { useLayoutEffect } from "react";
 
 import { ComposerHandleContext } from "~/composerHandleContext";
 import { isElectron } from "~/env";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useHiddenThreadKeys, useQuietThreadShell } from "~/state/entities";
 import { environmentUnreachableAtom } from "~/state/presentation";
 import { useEnvironmentShellStatus } from "~/state/shell";
@@ -27,7 +30,13 @@ import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-export function AssistantThreadDrawer({ threadRef }: { threadRef: ScopedThreadRef }) {
+export function AssistantThreadDrawer({
+  threadRef,
+  coordinatorRef,
+}: {
+  threadRef: ScopedThreadRef;
+  coordinatorRef: ScopedThreadRef | null;
+}) {
   const gt = useGT();
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
@@ -50,6 +59,30 @@ export function AssistantThreadDrawer({ threadRef }: { threadRef: ScopedThreadRe
   });
   const thread = shell ?? Option.getOrNull(detail.data)?.thread;
   const title = hidden ? gt`Thread unavailable` : (thread?.title ?? gt`Local session`);
+  const close = useStableCallback(
+    (replace: boolean) =>
+      void navigate({
+        to: "/assistant",
+        search: ({ project, inboxProject }) =>
+          project ? { project } : inboxProject ? { inboxProject } : {},
+        replace,
+      }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The route drawer and native panel share the same space. Opening either leaves the other's tabs intact.
+  useLayoutEffect(() => {
+    if (!coordinatorRef) return;
+    const panels = useRightPanelStore.getState();
+    if (selectThreadRightPanelState(panels.byThreadKey, coordinatorRef).isOpen) {
+      panels.close(coordinatorRef);
+    }
+    return useRightPanelStore.subscribe((state, previous) => {
+      if (
+        selectThreadRightPanelState(state.byThreadKey, coordinatorRef).isOpen &&
+        !selectThreadRightPanelState(previous.byThreadKey, coordinatorRef).isOpen
+      )
+        close(true);
+    });
+  }, [coordinatorRef, close]);
   const openFull = () =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -82,12 +115,7 @@ export function AssistantThreadDrawer({ threadRef }: { threadRef: ScopedThreadRe
             variant="ghost-muted"
             size="icon-sm"
             aria-label={gt`Close`}
-            onClick={() =>
-              void navigate({
-                to: "/assistant",
-                search: ({ project }) => (project ? { project } : {}),
-              })
-            }
+            onClick={() => close(false)}
           >
             <XIcon aria-hidden />
           </Button>

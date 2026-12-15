@@ -1,16 +1,8 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-} from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import { FetchHttpClient, HttpRouter } from "effect/http";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as JtaoHttpTest from "./JtaoHttp.testkit.ts";
 import * as JtaoHttp from "./JtaoHttp.ts";
 import {
   buildAugmentedPath,
@@ -101,93 +93,55 @@ describe("JtaoRuntime helpers", () => {
   });
 });
 
-const deployRouter = (fetch: typeof globalThis.fetch) =>
-  HttpRouter.toWebHandler(
-    JtaoHttp.layer.pipe(
-      Layer.provideMerge(
-        Layer.mergeAll(
-          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
-          Layer.mock(ProjectStore.ProjectStoreV2)({}),
-          Layer.mock(SessionStore.SessionStore, {
-            cookieName: "test",
-            legacyCookieName: undefined,
-            awaitInvalidation: () => Effect.never,
-          }),
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateHttpRequest: (request) => {
-              const credential = request.headers.authorization;
-              if (credential !== "Bearer read" && credential !== "Bearer operate") {
-                return Effect.fail(new EnvironmentAuth.ServerAuthMissingCredentialError());
-              }
-              return Effect.succeed({
-                sessionId: AuthSessionId.make("deploy-test"),
-                subject: "tester",
-                method: "bearer-access-token",
-                scopes: [
-                  credential === "Bearer read"
-                    ? AuthOrchestrationReadScope
-                    : AuthOrchestrationOperateScope,
-                ],
-              });
-            },
-          }),
-        ),
-      ),
-    ),
-    { disableLogger: true },
-  );
-
-describe("JtaoHttp deploy proxy", () => {
-  it.each([
-    ["GET", "/deploy/status"],
-    ["GET", "/deploy/config"],
-    ["POST", "/deploy/install"],
-    ["POST", "/deploy/restart"],
-    ["POST", "/deploy/config"],
-  ] as const)("authorizes and forwards %s %s", async (method, path) => {
-    const origin = "http://127.0.0.1:43121";
-    const upstream = vi.fn<typeof globalThis.fetch>(async (url, init) =>
-      Response.json({
-        url: String(url),
-        method: init?.method,
-        body: await new Response(init?.body).text(),
-      }),
-    );
-    const { handler, dispose } = deployRouter(upstream);
-    const url = `https://t3.test/api/jtao${path}?target=bridge`;
-    const [allowed, denied] = method === "GET" ? ["read", "operate"] : ["operate", "read"];
-    const body = method === "POST" ? '{"target":"bridge"}' : "";
-    vi.stubEnv("JTAO_UI_BACKEND", origin);
-    try {
-      expect((await handler(new Request(url, { method }))).status).toBe(401);
-      const forbidden = await handler(
-        new Request(url, { method, headers: { authorization: `Bearer ${denied}` } }),
-      );
-      expect(forbidden.status).toBe(403);
-      if (path !== "/deploy/config") {
-        const wrongMethod = await handler(
-          new Request(url, { method: method === "GET" ? "POST" : "GET" }),
-        );
-        expect(wrongMethod.status).toBe(405);
-      }
-      expect(upstream).not.toHaveBeenCalled();
-
-      const response = await handler(
-        new Request(url, {
-          method,
-          headers: { authorization: `Bearer ${allowed}`, "content-type": "application/json" },
-          ...(body ? { body } : {}),
+it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoHttp deploy proxy", (it) => {
+  it.effect.each([
+    { method: "GET", path: "/deploy/status" },
+    { method: "GET", path: "/deploy/config" },
+    { method: "POST", path: "/deploy/install" },
+    { method: "POST", path: "/deploy/restart" },
+    { method: "POST", path: "/deploy/config" },
+  ])("authorizes and forwards $method $path", ({ method, path }) =>
+    Effect.gen(function* () {
+      const origin = "http://127.0.0.1:43121";
+      const upstream = vi.fn<typeof globalThis.fetch>(async (url, init) =>
+        Response.json({
+          url: String(url),
+          method: init?.method,
+          body: await new Response(init?.body).text(),
         }),
       );
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        url: `${origin}/api${path}?target=bridge`,
-        method,
-        body,
-      });
-    } finally {
-      vi.unstubAllEnvs();
-      await dispose();
-    }
-  });
+      const { request } = yield* JtaoHttpTest.serve(JtaoHttp.layer, upstream);
+      const url = `https://t3.test/api/jtao${path}?target=bridge`;
+      const body = method === "POST" ? '{"target":"bridge"}' : "";
+      vi.stubEnv("JTAO_UI_BACKEND", origin);
+      try {
+        expect((yield* request(url, { method })).status).toBe(401);
+        const forbidden = yield* request(url, {
+          method,
+          as: method === "GET" ? "operate" : "read",
+        });
+        expect(forbidden.status).toBe(403);
+        if (path !== "/deploy/config") {
+          const wrongMethod = yield* request(url, { method: method === "GET" ? "POST" : "GET" });
+          expect(wrongMethod.status).toBe(405);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+
+        const response = yield* request(url, {
+          method,
+          as: method === "GET" ? "read" : "operate",
+          headers: { "content-type": "application/json" },
+          ...(body ? { body } : {}),
+        });
+        expect(response.status).toBe(200);
+        expect(yield* Effect.promise(() => response.json())).toEqual({
+          url: `${origin}/api${path}?target=bridge`,
+          method,
+          body,
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  );
 });

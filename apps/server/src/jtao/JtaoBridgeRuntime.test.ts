@@ -1,9 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -11,23 +6,25 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpRouter } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
 import * as JtaoBridgeHttp from "./JtaoBridgeHttp.ts";
 import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
+import * as JtaoHttpTest from "./JtaoHttp.testkit.ts";
 
 const origin = "http://127.0.0.1:43120";
 const installedBinary = "/home/tester/.local/bin/jtao-bridge";
 const siblingBinary = "/projects/jtao-bridge/bin/jtao-bridge";
 
-const layerPlatform = (env: NodeJS.ProcessEnv) =>
+const layerPlatform = (
+  env: NodeJS.ProcessEnv,
+  spawn: ChildProcessSpawner.ChildProcessSpawner["Service"]["spawn"] = () =>
+    Effect.die("An external bridge must not spawn a process"),
+) =>
   Layer.mergeAll(
     Path.layer,
-    Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({}),
+    Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     Layer.succeed(HostProcess.Environment, env),
   );
 
@@ -66,13 +63,12 @@ describe("JtaoBridgeRuntime", () => {
       const layerRuntime = JtaoBridgeRuntime.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            layerPlatform({ JTAO_BRIDGE_BIN: bin }),
+            layerPlatform({ JTAO_BRIDGE_BIN: bin }, spawn),
             Layer.succeed(HostProcess.HomeDirectory, "/home/tester"),
             Layer.succeed(HostProcess.WorkingDirectory, "/projects/t3code/apps/server"),
             Layer.succeed(SpawnExecutableResolution, (candidate) =>
               installed.has(candidate) ? candidate : undefined,
             ),
-            Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({ spawn }),
           ),
         ),
       );
@@ -121,156 +117,117 @@ describe("JtaoBridgeRuntime", () => {
 
 const bridgeRouter = (
   fetch: typeof globalThis.fetch,
-  invalidated: Effect.Effect<void> = Effect.never,
   platform = layerPlatform({ JTAO_BRIDGE_URL: origin }),
-) =>
-  HttpRouter.toWebHandler(
-    JtaoBridgeHttp.layer.pipe(
-      Layer.provide(platform),
-      Layer.provideMerge(
-        Layer.mergeAll(
-          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
-          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-            authenticateHttpRequest: (request) => {
-              const credential = request.headers.authorization;
-              if (credential !== "Bearer read" && credential !== "Bearer operate") {
-                return Effect.fail(new EnvironmentAuth.ServerAuthMissingCredentialError());
-              }
-              return Effect.succeed({
-                sessionId: AuthSessionId.make("bridge-test"),
-                subject: "tester",
-                method: "bearer-access-token",
-                scopes: [
-                  credential === "Bearer read"
-                    ? AuthOrchestrationReadScope
-                    : AuthOrchestrationOperateScope,
-                ],
-              });
-            },
-          }),
-          Layer.mock(SessionStore.SessionStore, {
-            cookieName: "test",
-            legacyCookieName: undefined,
-            awaitInvalidation: () => invalidated,
-          }),
-        ),
-      ),
-    ),
-    { disableLogger: true },
-  );
+) => JtaoHttpTest.serve(JtaoBridgeHttp.layer.pipe(Layer.provide(platform)), fetch);
 
-describe("JtaoBridgeHttp", () => {
-  it("restricts local restarts to operators and uses the replacement bridge's port", async () => {
-    const lifecycle: string[] = [];
-    let nextPort = 43120;
-    let installed = true;
-    const platform = Layer.mergeAll(
-      layerPlatform({ JTAO_BRIDGE_BIN: installedBinary }),
-      Layer.succeed(SpawnExecutableResolution, (candidate) => (installed ? candidate : undefined)),
-      Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({
-        spawn: () => {
+it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoBridgeHttp", (it) => {
+  it.effect("restricts local restarts to operators and uses the replacement bridge's port", () =>
+    Effect.gen(function* () {
+      const lifecycle: string[] = [];
+      let nextPort = 43120;
+      let installed = true;
+      const platform = Layer.mergeAll(
+        layerPlatform({ JTAO_BRIDGE_BIN: installedBinary }, () => {
           const port = nextPort++;
           lifecycle.push(`start ${port}`);
           return Effect.acquireRelease(Effect.succeed(bridgeChild(port)), () =>
             Effect.sync(() => lifecycle.push(`stop ${port}`)),
           );
-        },
-      }),
-    );
-    const upstream = vi.fn<typeof globalThis.fetch>(async (url) => Response.json(String(url)));
-    const { handler, dispose } = bridgeRouter(upstream, Effect.never, platform);
-    const url = "https://t3.test/api/jtao-bridge/restart";
-    const restart = () =>
-      handler(new Request(url, { method: "POST", headers: { authorization: "Bearer operate" } }));
-    const read = { authorization: "Bearer read" };
-    const health = async () => {
-      const response = await handler(
-        new Request("https://t3.test/api/jtao-bridge/health", { headers: read }),
+        }),
+        Layer.succeed(SpawnExecutableResolution, (candidate) =>
+          installed ? candidate : undefined,
+        ),
       );
-      expect(response.status).toBe(200);
-      return response.json();
-    };
-    try {
-      expect((await handler(new Request(url))).status).toBe(405);
-      expect((await handler(new Request(url, { method: "POST" }))).status).toBe(401);
-      expect((await handler(new Request(url, { method: "POST", headers: read }))).status).toBe(403);
-      expect(lifecycle).toEqual([]);
+      const upstream = vi.fn<typeof globalThis.fetch>(async (url) => Response.json(String(url)));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { request } = yield* bridgeRouter(upstream, platform);
+          const url = "https://t3.test/api/jtao-bridge/restart";
+          const restart = request(url, { method: "POST", as: "operate" });
+          const health = Effect.gen(function* () {
+            const response = yield* request("https://t3.test/api/jtao-bridge/health", {
+              as: "read",
+            });
+            expect(response.status).toBe(200);
+            return yield* Effect.promise(() => response.json());
+          });
 
-      expect((await restart()).status).toBe(200);
-      const response = await restart();
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, backendUrl: "http://127.0.0.1:43121" });
-      expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121"]);
-      expect(upstream).not.toHaveBeenCalled();
-      expect(await health()).toBe("http://127.0.0.1:43121/api/health");
+          expect((yield* request(url)).status).toBe(405);
+          expect((yield* request(url, { method: "POST" })).status).toBe(401);
+          expect((yield* request(url, { method: "POST", as: "read" })).status).toBe(403);
+          expect(lifecycle).toEqual([]);
 
-      installed = false;
-      const unavailable = await restart();
-      expect(unavailable.status).toBe(503);
-      expect(await unavailable.json()).toMatchObject({ reason: "binary_missing" });
-      expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121", "stop 43121"]);
-      expect(upstream).toHaveBeenCalledTimes(1);
+          expect((yield* restart).status).toBe(200);
+          const response = yield* restart;
+          expect(response.status).toBe(200);
+          expect(yield* Effect.promise(() => response.json())).toEqual({
+            ok: true,
+            backendUrl: "http://127.0.0.1:43121",
+          });
+          expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121"]);
+          expect(upstream).not.toHaveBeenCalled();
+          expect(yield* health).toBe("http://127.0.0.1:43121/api/health");
 
-      installed = true;
-      expect(await health()).toBe("http://127.0.0.1:43122/api/health");
-    } finally {
-      await dispose();
-    }
-    expect(lifecycle.slice(-2)).toEqual(["start 43122", "stop 43122"]);
-  });
+          installed = false;
+          const unavailable = yield* restart;
+          expect(unavailable.status).toBe(503);
+          expect(yield* Effect.promise(() => unavailable.json())).toMatchObject({
+            reason: "binary_missing",
+          });
+          expect(lifecycle).toEqual(["start 43120", "stop 43120", "start 43121", "stop 43121"]);
+          expect(upstream).toHaveBeenCalledTimes(1);
 
-  it("enforces scopes and forwards the path, query, and body with ambient credentials stripped", async () => {
-    const upstream = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
-      Response.json({ body: await new Response(init?.body).text() }, { status: 201 }),
-    );
-    const { handler, dispose } = bridgeRouter(upstream);
-    const url = "https://t3.test/api/jtao-bridge/bugs/config?project=web";
-    try {
-      expect((await handler(new Request(url))).status).toBe(401);
-      for (const [method, credentials] of [
-        ["GET", "operate"],
-        ["POST", "read"],
-      ] as const) {
-        const request = new Request(url, {
-          method,
-          headers: { authorization: `Bearer ${credentials}` },
-        });
-        expect((await handler(request)).status).toBe(403);
-      }
-      expect(upstream).not.toHaveBeenCalled();
+          installed = true;
+          expect(yield* health).toBe("http://127.0.0.1:43122/api/health");
+        }),
+      );
+      expect(lifecycle.slice(-2)).toEqual(["start 43122", "stop 43122"]);
+    }),
+  );
 
-      const read = await handler(new Request(url, { headers: { authorization: "Bearer read" } }));
-      expect(read.status).toBe(201);
-      await read.text();
+  it.effect(
+    "enforces scopes and forwards the path, query, and body with ambient credentials stripped",
+    () =>
+      Effect.gen(function* () {
+        const upstream = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
+          Response.json({ body: await new Response(init?.body).text() }, { status: 201 }),
+        );
+        const { request } = yield* bridgeRouter(upstream);
+        const url = "https://t3.test/api/jtao-bridge/bugs/config?project=web";
 
-      const body = '{"botEnabled":false}';
-      const response = await handler(
-        new Request(url, {
+        expect((yield* request(url)).status).toBe(401);
+        expect((yield* request(url, { method: "GET", as: "operate" })).status).toBe(403);
+        expect((yield* request(url, { method: "POST", as: "read" })).status).toBe(403);
+        expect(upstream).not.toHaveBeenCalled();
+
+        const read = yield* request(url, { as: "read" });
+        expect(read.status).toBe(201);
+        yield* Effect.promise(() => read.text());
+
+        const body = '{"botEnabled":false}';
+        const response = yield* request(url, {
           method: "POST",
+          as: "operate",
           body,
           headers: {
             accept: "application/json",
-            authorization: "Bearer operate",
             cookie: "session=secret",
             "content-type": "application/json",
           },
-        }),
-      );
-      expect(response.status).toBe(201);
-      expect(await response.json()).toEqual({ body });
-      expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
-        [`${origin}/api/bugs/config?project=web`, "GET"],
-        [`${origin}/api/bugs/config?project=web`, "POST"],
-      ]);
-      const headers = new Headers(upstream.mock.calls[1]?.[1]?.headers);
-      expect(headers.get("authorization")).toBeNull();
-      expect(headers.get("cookie")).toBeNull();
-    } finally {
-      await dispose();
-    }
-  });
+        });
+        expect(response.status).toBe(201);
+        expect(yield* Effect.promise(() => response.json())).toEqual({ body });
+        expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+          [`${origin}/api/bugs/config?project=web`, "GET"],
+          [`${origin}/api/bugs/config?project=web`, "POST"],
+        ]);
+        const headers = new Headers(upstream.mock.calls[1]?.[1]?.headers);
+        expect(headers.get("authorization")).toBeNull();
+        expect(headers.get("cookie")).toBeNull();
+      }),
+  );
 
-  it.each([
+  it.effect.each([
     {
       path: "/bugs/detail?bugId=42",
       method: "GET",
@@ -322,105 +279,83 @@ describe("JtaoBridgeHttp", () => {
     ].map((path) => ({
       path,
       method: "POST",
-      allowed: "operate",
-      denied: "read",
+      allowed: "operate" as const,
+      denied: "read" as const,
       responseStatus: 200,
     })),
-  ])(
+  ] as const)(
     "authorizes and proxies $method $path",
-    async ({ path, method, allowed, denied, responseStatus }) => {
-      const payload = { path };
-      const upstream = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json(payload, { status: responseStatus }),
-      );
-      const { handler, dispose } = bridgeRouter(upstream);
-      const url = `https://t3.test/api/jtao-bridge${path}`;
-      try {
-        expect((await handler(new Request(url, { method }))).status).toBe(401);
-        expect(
-          (
-            await handler(
-              new Request(url, { method, headers: { authorization: `Bearer ${denied}` } }),
-            )
-          ).status,
-        ).toBe(403);
-        expect(
-          (await handler(new Request(url, { method: method === "GET" ? "POST" : "GET" }))).status,
-        ).toBe(405);
+    ({ path, method, allowed, denied, responseStatus }) =>
+      Effect.gen(function* () {
+        const payload = { path };
+        const upstream = vi.fn<typeof globalThis.fetch>(async () =>
+          Response.json(payload, { status: responseStatus }),
+        );
+        const { request } = yield* bridgeRouter(upstream);
+        const url = `https://t3.test/api/jtao-bridge${path}`;
+        expect((yield* request(url, { method })).status).toBe(401);
+        expect((yield* request(url, { method, as: denied })).status).toBe(403);
+        expect((yield* request(url, { method: method === "GET" ? "POST" : "GET" })).status).toBe(
+          405,
+        );
         expect(upstream).not.toHaveBeenCalled();
 
-        const response = await handler(
-          new Request(url, {
-            method,
-            headers: { authorization: `Bearer ${allowed}` },
-            ...(method === "POST" ? { body: "{}" } : {}),
-          }),
-        );
+        const response = yield* request(url, {
+          method,
+          as: allowed,
+          ...(method === "POST" ? { body: "{}" } : {}),
+        });
         expect(response.status).toBe(responseStatus);
-        expect(await response.json()).toEqual(payload);
+        expect(yield* Effect.promise(() => response.json())).toEqual(payload);
         expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
           [`${origin}/api${path}`, method],
         ]);
-      } finally {
-        await dispose();
-      }
-    },
+      }),
   );
 
-  it("streams the requested bug image unchanged to a read-scoped session", async () => {
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
-    const upstream = vi.fn<typeof globalThis.fetch>(
-      async () => new Response(png, { headers: { "content-type": "image/png" } }),
-    );
-    const { handler, dispose } = bridgeRouter(upstream);
-    const path = "/bugs/image?bugId=42&index=0";
-    const url = `https://t3.test/api/jtao-bridge${path}`;
-    try {
-      expect((await handler(new Request(url))).status).toBe(401);
-      expect((await handler(new Request(url, { method: "POST" }))).status).toBe(405);
+  it.effect("streams the requested bug image unchanged to a read-scoped session", () =>
+    Effect.gen(function* () {
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
+      const upstream = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(png, { headers: { "content-type": "image/png" } }),
+      );
+      const { request } = yield* bridgeRouter(upstream);
+      const path = "/bugs/image?bugId=42&index=0";
+      const url = `https://t3.test/api/jtao-bridge${path}`;
+      expect((yield* request(url)).status).toBe(401);
+      expect((yield* request(url, { method: "POST" })).status).toBe(405);
       expect(upstream).not.toHaveBeenCalled();
 
-      const response = await handler(
-        new Request(url, { headers: { authorization: "Bearer read" } }),
-      );
+      const response = yield* request(url, { as: "read" });
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/png");
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(png);
+      expect(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(png);
       expect(String(upstream.mock.calls[0]![0])).toBe(`${origin}/api${path}`);
-    } finally {
-      await dispose();
-    }
-  });
+    }),
+  );
 
-  it("closes an event stream and releases the upstream request on session invalidation", async () => {
-    const invalidation = Promise.withResolvers<void>();
-    const event = new TextEncoder().encode("event: snapshot\ndata: {}\n\n");
-    const upstream = vi.fn<typeof globalThis.fetch>(
-      async () =>
-        new Response(new ReadableStream({ start: (controller) => controller.enqueue(event) }), {
-          headers: { "content-type": "text/event-stream", "set-cookie": "upstream=secret" },
-        }),
-    );
-    const { handler, dispose } = bridgeRouter(
-      upstream,
-      Effect.promise(() => invalidation.promise),
-    );
-    try {
-      const response = await handler(
-        new Request("https://t3.test/api/jtao-bridge/bugs/events", {
-          headers: { authorization: "Bearer read" },
-        }),
-      );
-      expect(response.headers.get("content-type")).toBe("text/event-stream");
-      expect(response.headers.get("set-cookie")).toBeNull();
-      const reader = response.body!.getReader();
-      expect(await reader.read()).toEqual({ value: event, done: false });
-      invalidation.resolve();
-      expect((await reader.read()).done).toBe(true);
-      expect(upstream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-    } finally {
-      invalidation.resolve();
-      await dispose();
-    }
-  });
+  it.effect(
+    "closes an event stream and releases the upstream request on session invalidation",
+    () =>
+      Effect.gen(function* () {
+        const event = new TextEncoder().encode("event: snapshot\ndata: {}\n\n");
+        const upstream = vi.fn<typeof globalThis.fetch>(
+          async () =>
+            new Response(new ReadableStream({ start: (controller) => controller.enqueue(event) }), {
+              headers: { "content-type": "text/event-stream", "set-cookie": "upstream=secret" },
+            }),
+        );
+        const { request, revokeRead } = yield* bridgeRouter(upstream);
+        const response = yield* request("https://t3.test/api/jtao-bridge/bugs/events", {
+          as: "read",
+        });
+        expect(response.headers.get("content-type")).toBe("text/event-stream");
+        expect(response.headers.get("set-cookie")).toBeNull();
+        const reader = response.body!.getReader();
+        expect(yield* Effect.promise(() => reader.read())).toEqual({ value: event, done: false });
+        expect(yield* revokeRead).toBe(true);
+        expect((yield* Effect.promise(() => reader.read())).done).toBe(true);
+        expect(upstream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      }),
+  );
 });

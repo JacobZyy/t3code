@@ -1,3 +1,5 @@
+import { useGT } from "gt-react";
+
 import { cn } from "~/lib/utils";
 import type { NodeProgress, WorkItemProgress } from "./types";
 
@@ -25,18 +27,17 @@ export function JtaoStepProgressBar(props: {
   readonly className?: string;
   readonly maxSegments?: number;
 }) {
+  const gt = useGT();
   const { item, className, maxSegments = 12 } = props;
   if (item.totalNodes <= 0) return null;
 
+  const label = gt`Node progress ${{ done: item.doneNodes }}/${{ total: item.totalNodes }}`;
   const useSegments = item.nodes.length > 0 && item.nodes.length <= maxSegments;
   const pct = Math.round((item.doneNodes / item.totalNodes) * 100);
 
   if (useSegments) {
     return (
-      <span
-        aria-label={`节点进度 ${item.doneNodes}/${item.totalNodes}`}
-        className={cn("flex h-1 shrink-0 items-center gap-0.5", className)}
-      >
+      <span aria-label={label} className={cn("flex h-1 shrink-0 items-center gap-0.5", className)}>
         {item.nodes.map((node) => (
           <span
             key={node.id}
@@ -49,7 +50,7 @@ export function JtaoStepProgressBar(props: {
 
   return (
     <span
-      aria-label={`节点进度 ${item.doneNodes}/${item.totalNodes}`}
+      aria-label={label}
       className={cn("h-1 shrink-0 overflow-hidden rounded-full bg-sidebar-border", className)}
     >
       <span

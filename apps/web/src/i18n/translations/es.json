@@ -24046,18 +24046,17 @@
     ]
   ],
   "fc023205082116ef": "Bandeja de entrada global",
-  "1d52d8825fc0b1a2": ["Continuar en «", ["title"], "»"],
-  "73da626be2799cb0": "Iniciar una nueva tarea",
-  "318aad3129ad371f": "Enviar un mensaje al asistente",
   "7cd0902eedc454fd": "Proyecto archivado",
   "c1e6e79f0dd65d6c": "¿En qué quieres trabajar?",
-  "012529ded06d0449": "Cada mensaje inicia un hilo local independiente. Mientras se ejecuta la tarea, puedes enviar otra o continuar en el mismo hilo.",
-  "abf09e3c4fc82464": "Continuar",
   "fe18c7c1f6f1574e": ["Sesiones locales en «", ["project"], "»"],
   "672758dcf5fb4a88": "Bandeja de entrada global",
   "3fb832aa8cfefc0b": "Proyectos activos",
   "9e0e71048f2e77ca": "Archivados",
   "31a015355ca74dc7": "Hilo no disponible",
   "37e78c8f5fa86b87": "Sesión local",
-  "c8d76fdda437ff71": ["Iteración ", ["current"], "/", ["total"]]
+  "c8d76fdda437ff71": ["Iteración ", ["current"], "/", ["total"]],
+  "f1a3fb2267288378": "No hay nodos que mostrar",
+  "4fa8d35a431950c5": "Ajustar al lienzo",
+  "82e27ee7fd149f97": "Restablecer al 100 %",
+  "7c0e774261e1e1a8": ["Progreso de los nodos ", ["done"], "/", ["total"]]
 }

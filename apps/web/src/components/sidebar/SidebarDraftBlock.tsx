@@ -25,6 +25,7 @@ import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import {
   composerDraftHasUserContent,
   DraftId,
+  isUnsentChatDraft,
   useComposerDraftStore,
   type ComposerThreadDraftState,
   type DraftSessionState,
@@ -85,7 +86,7 @@ export function useDraftTerminalLabels(): ReadonlyMap<string, string> {
   const draftRefsKey = useComposerDraftStore((store) => {
     const refs: Array<[EnvironmentId, ThreadId]> = [];
     for (const session of Object.values(store.draftThreadsByThreadKey)) {
-      if (session.promotedTo == null) refs.push([session.environmentId, session.threadId]);
+      if (isUnsentChatDraft(session)) refs.push([session.environmentId, session.threadId]);
     }
     if (refs.length === 0) return "";
     refs.sort((left, right) =>
@@ -290,7 +291,7 @@ function listedDraftComposer(draftId: string | null): ComposerThreadDraftState |
   const store = useComposerDraftStore.getState();
   const session = store.draftThreadsByThreadKey[draftId];
   const composer = store.draftsByThreadKey[draftId];
-  return session && session.promotedTo == null && composer && composerDraftHasUserContent(composer)
+  return isUnsentChatDraft(session) && composer && composerDraftHasUserContent(composer)
     ? composer
     : null;
 }
@@ -317,7 +318,7 @@ export function useSidebarDrafts(
     useShallow((store) => {
       const listed: [string, DraftSessionState][] = [];
       for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
-        if (session.promotedTo != null) continue;
+        if (!isUnsentChatDraft(session)) continue;
         if (
           scopedProjectKeys !== null &&
           !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)

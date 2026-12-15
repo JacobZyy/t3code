@@ -20,7 +20,11 @@ import {
   parseThreadKey,
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  isAssistantCoordinatorThreadId,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -129,11 +133,18 @@ export function useHiddenThreadKeys(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
 }
 
-/** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
+function chatListAtom(source: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) {
+  return Atom.map(source, (shells) =>
+    shells.filter((shell) => !isAssistantCoordinatorThreadId(shell.id)),
+  ).pipe(Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>));
+}
+
+const visibleChatShellsAtom = chatListAtom(environmentThreadShells.visibleThreadShellsAtom);
+const quietChatShellsAtom = chatListAtom(environmentThreadShells.quietThreadShellsAtom);
+
+/** Regular chat lists and pickers omit hidden tags and Assistant coordinators. */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
+  return useAtomValue(enabled ? visibleChatShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {
@@ -172,13 +183,9 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
   );
 }
 
-/** Every thread shell, held through streaming ticks and recorded opens unless `live` is set. */
+/** Visible regular chats, held through streaming ticks and recorded opens unless `live` is set. */
 export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    live
-      ? environmentThreadShells.visibleThreadShellsAtom
-      : environmentThreadShells.quietThreadShellsAtom,
-  );
+  return useAtomValue(live ? visibleChatShellsAtom : quietChatShellsAtom);
 }
 
 export function useChildThreadInputs(ref: ScopedThreadRef | null) {

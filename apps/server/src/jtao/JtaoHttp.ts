@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Workspace discovery checks local workflow database paths synchronously before requesting scans.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

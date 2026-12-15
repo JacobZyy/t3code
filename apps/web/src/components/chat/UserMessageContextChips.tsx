@@ -8,7 +8,7 @@ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { readThreadShell } from "~/state/entities";
-import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
+import { COMPOSER_CONTEXT_KINDS, type ScopedThreadRef } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { fileQuotePreview } from "@t3tools/client-runtime/user-message";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -345,6 +345,7 @@ function UserMessageElementDetails({
 }
 
 interface UserMessageContextRenderContext {
+  panelRef: ScopedThreadRef | null;
   reference: ChatMarkdownContextReference;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
@@ -398,7 +399,11 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       canRender: (record) => record.kind === "thread",
       render: (record, context) =>
         record.kind === "thread" ? (
-          <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
+          <ThreadContextChip
+            record={record}
+            panelRef={context.panelRef}
+            copyMarkdown={context.copyMarkdown}
+          />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),
@@ -613,6 +618,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
 });
 
 export function UserMessageContextReferenceChip(props: {
+  panelRef: ScopedThreadRef | null;
   reference: ChatMarkdownContextReference;
   record: KnownComposerContextRecord | undefined;
   annotationImage: ChatImageAttachment | null;
@@ -629,6 +635,7 @@ export function UserMessageContextReferenceChip(props: {
     label: props.reference.label,
   });
   return userMessageContextPresentationRegistry.render(props.reference.kind, props.record, {
+    panelRef: props.panelRef,
     reference: props.reference,
     annotationImage: props.annotationImage,
     attachment: props.attachment,

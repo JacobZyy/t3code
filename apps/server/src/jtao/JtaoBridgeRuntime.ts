@@ -152,7 +152,7 @@ const make = Effect.gen(function* () {
         managed = { ...backend, scope };
         return backend.origin;
       }),
-      Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void)),
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
   });
 

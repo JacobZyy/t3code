@@ -852,6 +852,7 @@ function UserTimelineRow({
     return (
       <span data-thread-find-ignore>
         <UserMessageContextReferenceChip
+          panelRef={ctx.threadRef ?? null}
           reference={reference}
           record={record}
           annotationImage={annotationImage}

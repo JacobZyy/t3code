@@ -24055,18 +24055,17 @@
     ]
   ],
   "fc023205082116ef": "Caixa de entrada global",
-  "1d52d8825fc0b1a2": ["Continuando em “", ["title"], "”"],
-  "73da626be2799cb0": "Iniciar uma nova tarefa",
-  "318aad3129ad371f": "Enviar mensagem ao assistente",
   "7cd0902eedc454fd": "Projeto arquivado",
   "c1e6e79f0dd65d6c": "Em que você quer trabalhar?",
-  "012529ded06d0449": "Cada mensagem inicia uma thread local separada. Enquanto a tarefa é executada, você pode enviar outra ou continuar na mesma thread.",
-  "abf09e3c4fc82464": "Continuar",
   "fe18c7c1f6f1574e": ["Sessões locais em “", ["project"], "”"],
   "672758dcf5fb4a88": "Caixa de entrada global",
   "3fb832aa8cfefc0b": "Projetos ativos",
   "9e0e71048f2e77ca": "Arquivados",
   "31a015355ca74dc7": "Thread indisponível",
   "37e78c8f5fa86b87": "Sessão local",
-  "c8d76fdda437ff71": ["Iteração ", ["current"], "/", ["total"]]
+  "c8d76fdda437ff71": ["Iteração ", ["current"], "/", ["total"]],
+  "f1a3fb2267288378": "Nenhum nó para exibir",
+  "4fa8d35a431950c5": "Ajustar à tela",
+  "82e27ee7fd149f97": "Redefinir para 100%",
+  "7c0e774261e1e1a8": ["Progresso dos nós ", ["done"], "/", ["total"]]
 }

@@ -111,9 +111,9 @@ export function AssistantSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const search = useLocation({ select: (location) => parseAssistantRouteSearch(location.search) });
   const projects = useProjects();
-  const shells = useQuietThreadShells();
+  const localSessions = useQuietThreadShells();
   const threads = new Map<string, EnvironmentThreadShell[]>();
-  for (const shell of shells) {
+  for (const shell of localSessions) {
     if (shell.archivedAt !== null || shell.deletedAt !== null) continue;
     const key = scopedProjectKey(shell);
     const group = threads.get(key);

@@ -24120,18 +24120,17 @@
     ]
   ],
   "fc023205082116ef": "Globaler Posteingang",
-  "1d52d8825fc0b1a2": ["Rückfrage zu „", ["title"], "“"],
-  "73da626be2799cb0": "Neue Aufgabe starten",
-  "318aad3129ad371f": "Nachricht an den Assistenten",
   "7cd0902eedc454fd": "Projekt archiviert",
   "c1e6e79f0dd65d6c": "Woran möchtest du arbeiten?",
-  "012529ded06d0449": "Jede Nachricht startet einen eigenen lokalen Thread. Während er läuft, kannst du eine weitere Aufgabe senden oder im selben Thread nachfragen.",
-  "abf09e3c4fc82464": "Nachfragen",
   "fe18c7c1f6f1574e": ["Lokale Sitzungen in „", ["project"], "“"],
   "672758dcf5fb4a88": "Globaler Posteingang",
   "3fb832aa8cfefc0b": "Aktive Projekte",
   "9e0e71048f2e77ca": "Archiviert",
   "31a015355ca74dc7": "Thread nicht verfügbar",
   "37e78c8f5fa86b87": "Lokale Sitzung",
-  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]]
+  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]],
+  "f1a3fb2267288378": "Keine Knoten zum Anzeigen",
+  "4fa8d35a431950c5": "An Zeichenfläche anpassen",
+  "82e27ee7fd149f97": "Auf 100 % zurücksetzen",
+  "7c0e774261e1e1a8": ["Knotenfortschritt ", ["done"], "/", ["total"]]
 }

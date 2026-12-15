@@ -1,5 +1,6 @@
 export interface AssistantRouteSearch {
   readonly project?: string;
+  readonly inboxProject?: string;
   readonly thread?: string;
   readonly env?: string;
 }
@@ -10,10 +11,12 @@ function cleanString(value: unknown) {
 
 export function parseAssistantRouteSearch(raw: Record<string, unknown>): AssistantRouteSearch {
   const project = cleanString(raw.project);
+  const inboxProject = cleanString(raw.inboxProject);
   const thread = cleanString(raw.thread);
   const env = cleanString(raw.env);
   return {
     ...(project && { project }),
+    ...(!project && inboxProject && { inboxProject }),
     ...(thread && { thread }),
     ...(env && { env }),
   };

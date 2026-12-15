@@ -144,6 +144,10 @@ export const linkOriginIsFenced = (origin: OrchestrationV2LinkOrigin) =>
 /** Whether a thread arrived here through a move from a linked environment. */
 export const isMovedThreadId = (threadId: string) => threadId.startsWith("thread:import:");
 
+export const ASSISTANT_COORDINATOR_THREAD_PREFIX = "thread:assistant:";
+export const isAssistantCoordinatorThreadId = (threadId: string) =>
+  threadId.startsWith(ASSISTANT_COORDINATOR_THREAD_PREFIX);
+
 /**
  * The thread in a linked environment that delegated this one, when it did:
  * this thread is that parent's subagent, run here instead of there.

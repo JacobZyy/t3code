@@ -1,18 +1,19 @@
+import { useGT } from "gt-react";
 import { Maximize2Icon, MinusIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
 import {
   memo,
-  useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type DagTone = "done" | "active" | "waiting" | "blocked" | "warning" | "pending";
 
@@ -88,7 +89,9 @@ function segmentHitsNode(
   const yAtRight = y1 + ((rightX - x1) / dx) * (y2 - y1);
   const segMinY = Math.min(yAtLeft, yAtRight);
   const segMaxY = Math.max(yAtLeft, yAtRight);
-  return segMaxY >= node.y - OBSTACLE_PADDING_Y && segMinY <= node.y + nodeHeight + OBSTACLE_PADDING_Y;
+  return (
+    segMaxY >= node.y - OBSTACLE_PADDING_Y && segMinY <= node.y + nodeHeight + OBSTACLE_PADDING_Y
+  );
 }
 
 function allocateCorridorLane(
@@ -274,7 +277,8 @@ export function computeDagLayout(
     if (!fromNode || !toNode || edge.from === edge.to) return;
     const targetTone = toNode.item.tone;
     const tone =
-      edge.tone ?? (targetTone === "done" && fromNode.item.tone !== "done" ? "pending" : targetTone);
+      edge.tone ??
+      (targetTone === "done" && fromNode.item.tone !== "done" ? "pending" : targetTone);
     const fromCy = fromNode.y + nodeHeight / 2;
     const toCy = toNode.y + nodeHeight / 2;
 
@@ -288,7 +292,15 @@ export function computeDagLayout(
         for (const n of nodesByLayer.get(l) ?? []) intermediates.push(n);
       }
       const hasCollision = intermediates.some((mid) =>
-        segmentHitsNode(fromNode.x + nodeWidth, fromCy, toNode.x - 2, toCy, mid, nodeWidth, nodeHeight),
+        segmentHitsNode(
+          fromNode.x + nodeWidth,
+          fromCy,
+          toNode.x - 2,
+          toCy,
+          mid,
+          nodeWidth,
+          nodeHeight,
+        ),
       );
       if (hasCollision && intermediates.length > 0) {
         let minTop = Number.POSITIVE_INFINITY;
@@ -530,12 +542,13 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
   selectedId,
   nodeWidth = 192,
   nodeHeight = 80,
-  emptyText = "暂无图节点",
+  emptyText,
   highlightConnectedOnHover = true,
   pannable = false,
   className,
   onSelect,
 }: JtaoDagCanvasProps) {
+  const gt = useGT();
   const markerPrefix = useId().replace(/:/g, "");
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
@@ -550,17 +563,12 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
 
-  const layout = useMemo(
-    () => computeDagLayout(nodes, edges, nodeWidth, nodeHeight),
-    [nodes, edges, nodeWidth, nodeHeight],
-  );
+  const layout = computeDagLayout(nodes, edges, nodeWidth, nodeHeight);
+  const highlightSet = highlightConnectedOnHover
+    ? computeConnectedHighlightSet(hoveredId, edges)
+    : null;
 
-  const highlightSet = useMemo(
-    () => (highlightConnectedOnHover ? computeConnectedHighlightSet(hoveredId, edges) : null),
-    [edges, highlightConnectedOnHover, hoveredId],
-  );
-
-  const fitToViewport = useCallback(() => {
+  const fitToViewport = useStableCallback(() => {
     const el = viewportRef.current;
     if (!el || !pannable) {
       setZoom(1);
@@ -577,12 +585,13 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
     const nextY = Math.round((vh - layout.height * nextZoom) / 2);
     setZoom(Number(nextZoom.toFixed(2)));
     setPan({ x: nextX, y: Math.max(16, nextY) });
-  }, [layout.height, layout.width, pannable]);
+  });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Measure the mounted viewport when graph dimensions change, preserving manual pan and zoom between fits.
   useEffect(() => {
     if (!pannable) return;
     fitToViewport();
-  }, [fitToViewport, pannable]);
+  }, [fitToViewport, pannable, layout.width, layout.height]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!pannable || event.button !== 0) return;
@@ -639,7 +648,7 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
           className,
         )}
       >
-        {emptyText}
+        {emptyText ?? gt`No nodes to display`}
       </div>
     );
   }
@@ -730,46 +739,50 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
         const clickable = item.interactive !== false && Boolean(onSelect);
 
         return (
-          <button
+          <SharedTooltipTrigger
             key={item.id}
-            type="button"
-            disabled={!clickable}
-            style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}
-            onMouseEnter={() => setHoveredId(item.id)}
-            onMouseLeave={() => setHoveredId((curr) => (curr === item.id ? null : curr))}
-            onFocus={() => setHoveredId(item.id)}
-            onBlur={() => setHoveredId((curr) => (curr === item.id ? null : curr))}
-            onClick={() => {
-              if (clickable) onSelect?.(item.id);
-            }}
-            className={cn(
-              "absolute flex flex-col justify-between overflow-hidden rounded-lg border py-2 pr-2.5 pl-3 text-left shadow-2xs transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              clickable ? "cursor-pointer" : "cursor-default border-dashed opacity-75",
-              style.card,
-              isSelected && "ring-2 ring-primary ring-offset-2 ring-offset-background",
-              dimmed && "opacity-30",
-            )}
+            label={item.title}
+            disabled={false}
+            render={
+              <button
+                type="button"
+                disabled={!clickable}
+                style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}
+                onMouseEnter={() => setHoveredId(item.id)}
+                onMouseLeave={() => setHoveredId((curr) => (curr === item.id ? null : curr))}
+                onFocus={() => setHoveredId(item.id)}
+                onBlur={() => setHoveredId((curr) => (curr === item.id ? null : curr))}
+                onClick={() => {
+                  if (clickable) onSelect?.(item.id);
+                }}
+                className={cn(
+                  "absolute flex flex-col justify-between overflow-hidden rounded-lg border py-2 pr-2.5 pl-3 text-left shadow-2xs transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  clickable ? "cursor-pointer" : "cursor-default border-dashed opacity-75",
+                  style.card,
+                  isSelected && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+                  dimmed && "opacity-30",
+                )}
+              />
+            }
           >
             <span
               className={cn("absolute inset-y-0 left-0 w-1", style.accentBar)}
               aria-hidden="true"
             />
             <div className="flex w-full items-center justify-between gap-1.5">
-              <span className={cn("truncate font-mono text-[11px] font-semibold", style.eyebrow)}>
+              <span className={cn("truncate font-mono text-2xs font-semibold", style.eyebrow)}>
                 {item.eyebrow}
               </span>
               {item.tag ? (
-                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                <span className="shrink-0 font-mono text-3xs text-muted-foreground">
                   {item.tag}
                 </span>
               ) : null}
             </div>
 
-            <div className="w-full truncate text-xs font-medium text-foreground" title={item.title}>
-              {item.title}
-            </div>
+            <div className="w-full truncate text-xs font-medium text-foreground">{item.title}</div>
 
-            <div className="flex w-full items-center justify-between gap-1.5 text-[11px]">
+            <div className="flex w-full items-center justify-between gap-1.5 text-2xs">
               <span className="flex min-w-0 items-center gap-1.5 font-mono text-muted-foreground">
                 <span className="relative inline-flex size-1.5 shrink-0 items-center justify-center">
                   {item.pulse ? (
@@ -785,29 +798,30 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
                 <span className="truncate">{item.meta ?? item.tone}</span>
               </span>
               {item.badge ? (
-                <span className="shrink-0 rounded bg-warning/15 px-1 py-0.5 font-mono text-[10px] leading-none font-medium text-warning-foreground">
+                <span className="shrink-0 rounded bg-warning/15 px-1 py-0.5 font-mono text-3xs leading-none font-medium text-warning-foreground">
                   {item.badge}
                 </span>
               ) : null}
             </div>
 
             {item.progressRatio !== undefined ? (
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-0.5 bg-border/60"
-              >
+              <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-border/60">
                 <span
                   className={cn("block h-full transition-[width]", style.accentBar)}
-                  style={{ width: `${Math.max(0, Math.min(100, Math.round(item.progressRatio * 100)))}%` }}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, Math.round(item.progressRatio * 100)))}%`,
+                  }}
                 />
               </span>
             ) : null}
-          </button>
+          </SharedTooltipTrigger>
         );
       })}
     </div>
   );
 
+  const fitLabel = gt`Fit to canvas`;
+  const resetLabel = gt`Reset to 100%`;
   return (
     <div
       ref={viewportRef}
@@ -837,51 +851,55 @@ export const JtaoDagCanvas = memo(function JtaoDagCanvas({
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label="缩小"
-            onClick={() =>
-              setZoom((prev) => Number(Math.max(MIN_ZOOM, prev - 0.15).toFixed(2)))
-            }
+            aria-label={gt`Zoom out`}
+            onClick={() => setZoom((prev) => Number(Math.max(MIN_ZOOM, prev - 0.15).toFixed(2)))}
           >
             <MinusIcon className="size-3.5" />
           </Button>
-          <span className="min-w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span className="min-w-10 text-center font-mono text-2xs tabular-nums text-muted-foreground">
             {Math.round(zoom * 100)}%
           </span>
           <Button
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label="放大"
-            onClick={() =>
-              setZoom((prev) => Number(Math.min(MAX_ZOOM, prev + 0.15).toFixed(2)))
-            }
+            aria-label={gt`Zoom in`}
+            onClick={() => setZoom((prev) => Number(Math.min(MAX_ZOOM, prev + 0.15).toFixed(2)))}
           >
             <PlusIcon className="size-3.5" />
           </Button>
           <div className="mx-0.5 h-3.5 w-px bg-border" />
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label="自适应画布"
-            title="自适应画布"
-            onClick={fitToViewport}
+          <SharedTooltipTrigger
+            label={fitLabel}
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={fitLabel}
+                onClick={fitToViewport}
+              />
+            }
           >
             <Maximize2Icon className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            aria-label="重置 100%"
-            title="重置 100%"
-            onClick={() => {
-              setZoom(1);
-              setPan({ x: 24, y: 24 });
-            }}
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={resetLabel}
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={resetLabel}
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 24, y: 24 });
+                }}
+              />
+            }
           >
             <RotateCcwIcon className="size-3" />
-          </Button>
+          </SharedTooltipTrigger>
         </div>
       ) : null}
     </div>

@@ -277,6 +277,7 @@ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
+  isUnsentChatDraft,
   DraftId,
   useComposerDraftStore,
   usePromotingDraftThreadKeys,
@@ -2349,7 +2350,7 @@ export default function Sidebar({
       canShowEmptyState &&
       !Object.entries(store.draftThreadsByThreadKey).some(
         ([draftKey, session]) =>
-          session.promotedTo == null &&
+          isUnsentChatDraft(session) &&
           (scopedProjectKeys === null ||
             scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
           (draftTerminalLabel(session, draftTerminalLabels) !== null ||

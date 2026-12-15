@@ -25733,18 +25733,17 @@
     ]
   ],
   "fc023205082116ef": "Globalna skrzynka odbiorcza",
-  "1d52d8825fc0b1a2": ["Kontynuacja wątku „", ["title"], "”"],
-  "73da626be2799cb0": "Rozpocznij nowe zadanie",
-  "318aad3129ad371f": "Napisz do asystenta",
   "7cd0902eedc454fd": "Projekt zarchiwizowany",
   "c1e6e79f0dd65d6c": "Nad czym chcesz popracować?",
-  "012529ded06d0449": "Każda wiadomość rozpoczyna osobny wątek lokalny. W trakcie pracy możesz zlecić kolejne zadanie lub kontynuować rozmowę w tym samym wątku.",
-  "abf09e3c4fc82464": "Kontynuuj",
   "fe18c7c1f6f1574e": ["Sesje lokalne w projekcie „", ["project"], "”"],
   "672758dcf5fb4a88": "Globalna skrzynka odbiorcza",
   "3fb832aa8cfefc0b": "Aktywne projekty",
   "9e0e71048f2e77ca": "Zarchiwizowane",
   "31a015355ca74dc7": "Wątek niedostępny",
   "37e78c8f5fa86b87": "Sesja lokalna",
-  "c8d76fdda437ff71": ["Iteracja ", ["current"], "/", ["total"]]
+  "c8d76fdda437ff71": ["Iteracja ", ["current"], "/", ["total"]],
+  "f1a3fb2267288378": "Brak węzłów do wyświetlenia",
+  "4fa8d35a431950c5": "Dopasuj do obszaru roboczego",
+  "82e27ee7fd149f97": "Przywróć powiększenie 100%",
+  "7c0e774261e1e1a8": ["Postęp węzłów ", ["done"], "/", ["total"]]
 }

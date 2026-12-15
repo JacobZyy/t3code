@@ -23745,18 +23745,17 @@
     ]
   ],
   "fc023205082116ef": "Global Inbox",
-  "1d52d8825fc0b1a2": ["Following up on ", ["title"]],
-  "73da626be2799cb0": "Start a new task",
-  "318aad3129ad371f": "Message Assistant",
   "7cd0902eedc454fd": "Project archived",
   "c1e6e79f0dd65d6c": "What would you like to work on?",
-  "012529ded06d0449": "Each message starts a separate local thread. Send another task while it runs, or follow up in the same thread.",
-  "abf09e3c4fc82464": "Follow up",
   "fe18c7c1f6f1574e": ["Local sessions in ", ["project"]],
   "672758dcf5fb4a88": "Global Inbox",
   "3fb832aa8cfefc0b": "Active Projects",
   "9e0e71048f2e77ca": "Archived",
   "31a015355ca74dc7": "Thread unavailable",
   "37e78c8f5fa86b87": "Local session",
-  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]]
+  "c8d76fdda437ff71": ["Iteration ", ["current"], "/", ["total"]],
+  "f1a3fb2267288378": "No nodes to display",
+  "4fa8d35a431950c5": "Fit to canvas",
+  "82e27ee7fd149f97": "Reset to 100%",
+  "7c0e774261e1e1a8": ["Node progress ", ["done"], "/", ["total"]]
 }

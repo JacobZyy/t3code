@@ -17,6 +17,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   EnvironmentId,
+  isAssistantCoordinatorThreadId,
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -1886,6 +1887,16 @@ function isDraftThreadPromoting(draftThread: DraftThreadState | null | undefined
   return draftThread?.promotedTo !== null && draftThread?.promotedTo !== undefined;
 }
 
+export function isUnsentChatDraft(
+  draft: DraftSessionState | undefined,
+): draft is DraftSessionState {
+  return (
+    draft !== undefined &&
+    draft.promotedTo == null &&
+    !isAssistantCoordinatorThreadId(draft.threadId)
+  );
+}
+
 function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThreadState): boolean {
   return (
     !!left &&
@@ -2955,7 +2966,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return null;
           }
           const draftThread = get().draftThreadsByThreadKey[draftId];
-          if (!draftThread || isDraftThreadPromoting(draftThread)) {
+          if (!isUnsentChatDraft(draftThread)) {
             return null;
           }
           return toProjectDraftSession(DraftId.make(draftId), draftThread);
@@ -2969,7 +2980,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             state.logicalProjectDraftThreadKeyByLogicalProjectKey,
           )) {
             const draftThread = state.draftThreadsByThreadKey[draftId];
-            if (!draftThread || isDraftThreadPromoting(draftThread)) {
+            if (!isUnsentChatDraft(draftThread)) {
               continue;
             }
             if (
@@ -2980,7 +2991,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
           }
           for (const [draftId, draftThread] of Object.entries(state.draftThreadsByThreadKey)) {
-            if (isDraftThreadPromoting(draftThread)) {
+            if (!isUnsentChatDraft(draftThread)) {
               continue;
             }
             if (

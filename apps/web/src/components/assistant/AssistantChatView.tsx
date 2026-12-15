@@ -1,256 +1,241 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { threadFollowsConnection } from "@t3tools/client-runtime/state/models";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { part, plural, T, useGT } from "gt-react";
-import { ArrowUpIcon, BotIcon, ReplyIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
-
-import { isElectron } from "~/env";
-import { cn } from "~/lib/utils";
-import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import { useProjects, useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
-import { useEnvironmentScope } from "~/state/session";
-import { useOpenThreadFamily } from "../ThreadRouteView";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { Button } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Textarea } from "../ui/textarea";
-import { AssistantSessionChip } from "./AssistantSessionChip";
-import { useAssistantScope } from "./assistantStore";
 import {
-  ASSISTANT_INBOX_SCOPE,
-  type AssistantScopeKey,
-  type AssistantThreadLink,
-} from "./assistantTypes";
-import { useSendAssistantMessage } from "./useAssistantActions";
-import { useAssistantThreadSync } from "./useAssistantThreadSync";
+  threadFollowsConnection,
+  type EnvironmentProject,
+} from "@t3tools/client-runtime/state/models";
+import {
+  AuthOrchestrationOperateScope,
+  isAssistantCoordinatorThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { useNavigate } from "@tanstack/react-router";
+import { part, plural, T, useGT } from "gt-react";
+import { useEffect } from "react";
 
-function SessionCounts({ scopeKey, repos }: { scopeKey: AssistantScopeKey; repos: number }) {
-  const gt = useGT();
-  const shells = useQuietThreadShells();
-  const { radar } = useAssistantScope(scopeKey);
-  const active = new Set(
-    radar.filter((link) => link.status !== "done" && link.status !== "error").map(threadKey),
-  );
-  for (const shell of shells) {
-    if (scopeKey !== ASSISTANT_INBOX_SCOPE && scopedProjectKey(shell) !== scopeKey) continue;
-    if (
-      shell.archivedAt === null &&
-      shell.deletedAt === null &&
-      (threadFollowsConnection(shell) || shell.remoteWorking)
-    ) {
-      active.add(threadKey({ environmentId: shell.environmentId, threadId: shell.id }));
-    }
-  }
-  const count = active.size;
-  return (
-    <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
-      <span>{gt`${plural({ repos }, { one: part`${{ repos }} repo`, other: part`${{ repos }} repos` })}`}</span>
-      <span aria-hidden>·</span>
-      <span>{gt`${plural({ count }, { one: part`${{ count }} active session`, other: part`${{ count }} active sessions` })}`}</span>
-    </div>
-  );
-}
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { isElectron } from "~/env";
+import { seedDraftModelSelection } from "~/lib/seedDraftModelSelection";
+import { cn, newAssistantCoordinatorThreadId, newDraftId } from "~/lib/utils";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { useHiddenThreadKeys, useProjects, useQuietThreadShells } from "~/state/entities";
+import { readEnvironment } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentShellStatus } from "~/state/shell";
+import { environmentThreadShells } from "~/state/threads";
+import { useThreadPopout } from "~/threadPopoutStore";
+import { isThreadRouteSnapshotAuthoritative } from "~/threadRoutes";
+import ChatView from "../ChatView";
+import { PoppedOutThreadState } from "../ThreadPopoutHost";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { Empty, EmptyTitle } from "../ui/empty";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { AssistantThreadDrawer } from "./AssistantThreadDrawer";
 
-function Conversation({
-  scopeKey,
-  followUp,
-}: {
-  scopeKey: AssistantScopeKey;
-  followUp: (link: AssistantThreadLink) => void;
-}) {
-  const { messages } = useAssistantScope(scopeKey);
-  if (!messages.length) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia>
-            <BotIcon className="size-7 text-muted-foreground" strokeWidth={1.5} />
-          </EmptyMedia>
-          <EmptyTitle>
-            <T>What would you like to work on?</T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              Each message starts a separate local thread. Send another task while it runs, or
-              follow up in the same thread.
-            </T>
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
-  return (
-    <div className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain">
-      <div
-        role="log"
-        className="mx-auto flex min-h-full w-full max-w-3xl shrink-0 flex-col gap-6 px-5 py-6 text-sm leading-relaxed"
-      >
-        {messages.map((message) =>
-          message.role === "user" ? (
-            <p
-              key={message.id}
-              className="max-w-[85%] self-end rounded-2xl bg-message text-message-foreground px-4 py-2 whitespace-pre-wrap wrap-anywhere"
-            >
-              {message.text}
-            </p>
-          ) : (
-            <div key={message.id} className="space-y-1.5">
-              <p className="whitespace-pre-wrap wrap-anywhere">{message.text}</p>
-              {message.linkedThreads?.map((link) => (
-                <AssistantSessionChip key={threadKey(link)} link={link} followUp={followUp} />
-              ))}
-            </div>
-          ),
-        )}
-      </div>
-    </div>
+function useCoordinator(project: EnvironmentProject | undefined) {
+  const environmentId = project?.environmentId ?? null;
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const ready = isThreadRouteSnapshotAuthoritative(useEnvironmentShellStatus(environmentId));
+  const projectRef = project ? scopeProjectRef(project.environmentId, project.id) : null;
+  // A hidden coordinator still owns this project. Never replace it with a new draft.
+  const serverId = useAtomValue(
+    environmentThreadShells.threadShellsForProjectRefsAtom(projectRef ? [projectRef] : []),
+    (shells) => {
+      let latest = null;
+      for (const shell of shells) {
+        if (
+          isAssistantCoordinatorThreadId(shell.id) &&
+          shell.archivedAt === null &&
+          shell.deletedAt === null &&
+          (!latest || shell.updatedAt > latest.updatedAt)
+        )
+          latest = shell;
+      }
+      return latest?.id ?? null;
+    },
   );
+  const hiddenKeys = useHiddenThreadKeys();
+  const key = projectRef && `assistant:${scopedProjectKey(projectRef)}`;
+  const draftKey = useComposerDraftStore((store) =>
+    key ? store.logicalProjectDraftThreadKeyByLogicalProjectKey[key] : null,
+  );
+  const draftId = draftKey ? DraftId.make(draftKey) : null;
+  const draft = useComposerDraftStore((store) => draftId && store.getDraftSession(draftId));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reserve a native draft in the composer store only after the live shell confirms no coordinator exists.
+  useEffect(() => {
+    if (!ready || !canOperate || serverId || draft || !project || !projectRef || !key) return;
+    const store = useComposerDraftStore.getState();
+    const existing = store.logicalProjectDraftThreadKeyByLogicalProjectKey[key];
+    if (existing && store.getDraftSession(DraftId.make(existing))) return;
+    const settings =
+      readEnvironment(project.environmentId)?.serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS;
+    const id = newDraftId();
+    store.setLogicalProjectDraftThreadId(key, projectRef, id, {
+      threadId: newAssistantCoordinatorThreadId(),
+      runtimeMode: resolveProjectSettings(settings, project.id, project).settings
+        .defaultRuntimeMode,
+      environmentSelection: "manual",
+    });
+    seedDraftModelSelection(id, projectRef);
+  }, [ready, canOperate, serverId, draft, project, key, projectRef]);
+
+  // Keep the draft target until native promotion moves the composer to the server.
+  const threadId = serverId ?? draft?.threadId;
+  const threadRef = environmentId && threadId ? scopeThreadRef(environmentId, threadId) : null;
+  const hidden = threadRef !== null && hiddenKeys.has(threadKey(threadRef));
+  return {
+    threadRef: hidden ? null : threadRef,
+    draftId: draft?.threadId === threadId ? draftId : null,
+    unavailable: hidden || (ready && !canOperate),
+  };
 }
 
 export function AssistantChatView({
-  scopeKey,
-  drawerOpen,
+  projectKey,
+  inboxProject,
+  drawerRef,
 }: {
-  scopeKey: AssistantScopeKey;
-  drawerOpen: boolean;
+  projectKey: string | undefined;
+  inboxProject: string | undefined;
+  drawerRef: ScopedThreadRef | null;
 }) {
   const gt = useGT();
+  const navigate = useNavigate({ from: "/assistant" });
   const projects = useProjects();
-  const send = useSendAssistantMessage();
-  useAssistantThreadSync(scopeKey);
-  const [text, setText] = useState("");
-  const [target, setTarget] = useState<AssistantThreadLink | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const inbox = scopeKey === ASSISTANT_INBOX_SCOPE;
+  const shells = useQuietThreadShells();
+  const inbox = !projectKey;
   const options = projects.map((project) => ({
     project,
     key: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
   }));
   const active = options.filter(({ project }) => project.archivedAt == null);
-  const projectKey = inbox
-    ? target
-      ? scopedProjectKey(target)
-      : (chosen ?? (active.length === 1 ? active[0]?.key : null))
-    : scopeKey;
-  const project = (inbox ? active : options).find(({ key }) => key === projectKey)?.project;
-  const projectRef =
-    project && project.archivedAt == null
-      ? scopeProjectRef(project.environmentId, project.id)
-      : null;
-  const canOperate = useEnvironmentScope(
-    projectRef?.environmentId ?? null,
-    AuthOrchestrationOperateScope,
-  );
-  const targetRef = target && scopeThreadRef(target.environmentId, target.threadId);
-  const targetShell = useQuietThreadShell(targetRef);
-  useOpenThreadFamily(targetRef, targetRef !== null && !targetShell);
-  const canSend = canOperate && (!target || targetShell !== null) && !!text.trim();
+  const selected = inbox
+    ? (active.find(({ key }) => key === inboxProject) ??
+      (active.length === 1 ? active[0] : undefined))
+    : options.find(({ key }) => key === projectKey);
+  const project = selected?.project;
   const repos = inbox
     ? active.reduce((total, item) => total + (item.project.trackedFolders?.length ?? 0), 0)
     : (project?.trackedFolders?.length ?? 0);
-
-  function followUp(link: AssistantThreadLink | null) {
-    setTarget(link);
-    composer.current?.focus();
+  let count = 0;
+  for (const shell of shells) {
+    if (
+      shell.archivedAt === null &&
+      shell.deletedAt === null &&
+      (inbox || scopedProjectKey(shell) === projectKey) &&
+      (threadFollowsConnection(shell) || shell.remoteWorking)
+    ) {
+      count++;
+    }
   }
 
-  function submit() {
-    if (!canSend) return;
-    void send({ scopeKey, projectRef, text, targetThreadRef: targetRef });
-    setText("");
-    followUp(null);
-  }
-
-  return (
-    <div
-      {...workspaceAreaProps("assistant", 1)}
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col",
-        drawerOpen && "@max-[46rem]/assistant:hidden",
-      )}
+  const { threadRef, draftId, unavailable } = useCoordinator(
+    project?.archivedAt == null ? project : undefined,
+  );
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
+  const picker = inbox && active.length > 0 && (
+    <Select
+      value={selected?.key ?? null}
+      onValueChange={(key) => {
+        if (key) void navigate({ search: { inboxProject: key }, replace: true });
+      }}
     >
-      <WorkspacePageHeader electron={isElectron} reserveNativeControls={isElectron && !drawerOpen}>
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {inbox ? gt`Global Inbox` : (project?.title ?? gt`Project unavailable`)}
-        </h1>
-        <SessionCounts scopeKey={scopeKey} repos={repos} />
-      </WorkspacePageHeader>
-      <Conversation scopeKey={scopeKey} followUp={followUp} />
-      <div className="mx-auto w-full max-w-3xl space-y-2 px-5 pt-2 pb-5">
-        {target ? (
-          <div className="flex w-fit max-w-full items-center gap-1.5 rounded-full bg-muted py-0.5 pr-0.5 pl-3 text-xs text-muted-foreground">
-            <ReplyIcon aria-hidden className="size-3 shrink-0" />
-            <span className="truncate">
-              {targetShell
-                ? gt`Following up on ${{ title: targetShell.title }}`
-                : gt`Thread unavailable`}
-            </span>
-            <Button
-              size="icon-xs-pill"
-              variant="ghost-muted"
-              aria-label={gt`Start a new task`}
-              onClick={() => followUp(null)}
-            >
-              <XIcon aria-hidden />
-            </Button>
-          </div>
-        ) : (
-          inbox && (
-            <Select
-              value={project ? projectKey : null}
-              onValueChange={setChosen}
-              disabled={!active.length}
-            >
-              <SelectTrigger variant="ghost" size="compact" aria-label={gt`Choose a project`}>
-                <SelectValue placeholder={gt`Choose a project`}>{project?.title}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {active.map(({ project, key }) => (
-                  <SelectItem key={key} value={key}>
-                    {project.title}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          )
-        )}
-        <div className="flex items-end gap-2">
-          <Textarea
-            rows={1}
-            ref={composer}
-            value={text}
-            aria-label={gt`Message Assistant`}
-            placeholder={
-              !inbox && project?.archivedAt != null ? gt`Project archived` : gt`Message Assistant`
-            }
-            data-workspace-focus-default=""
-            disabled={!inbox && !canOperate}
-            onChange={(event) => setText(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              submit();
-            }}
-          />
-          <Button
-            size="icon-sm-pill"
-            aria-label={gt`Send message`}
-            disabled={!canSend}
-            onClick={submit}
-          >
-            <ArrowUpIcon aria-hidden />
-          </Button>
-        </div>
+      <SelectTrigger
+        variant={selected ? "ghost" : "default"}
+        size={selected ? "compact" : "default"}
+        aria-label={gt`Choose a project`}
+      >
+        <SelectValue placeholder={gt`Choose a project`}>{project?.title}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup matchTriggerWidth={false}>
+        {active.map(({ project, key }) => (
+          <SelectItem key={key} value={key}>
+            {project.title}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+  const header = (
+    <div className="@container/header flex min-w-0 flex-1 items-center gap-2">
+      <h1 className="truncate text-sm font-semibold">
+        {inbox ? gt`Global Inbox` : (project?.title ?? gt`Project unavailable`)}
+      </h1>
+      {picker && selected && (
+        <div className="flex min-w-0 max-w-1/2 [-webkit-app-region:no-drag]">{picker}</div>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums @max-[28rem]/header:hidden">
+        <span>{gt`${plural({ repos }, { one: part`${{ repos }} repo`, other: part`${{ repos }} repos` })}`}</span>
+        <span aria-hidden>·</span>
+        <span>{gt`${plural({ count }, { one: part`${{ count }} active session`, other: part`${{ count }} active sessions` })}`}</span>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <div
+        {...workspaceAreaProps("assistant", 1)}
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          // Keep ChatView's fixed title bar controls inside its own column beside the drawer.
+          drawerRef && "contain-layout @max-[46rem]/assistant:hidden",
+        )}
+      >
+        {threadRef && !poppedOut ? (
+          <ChatView
+            key={selected?.key}
+            {...threadRef}
+            {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
+            assistantHeader={header}
+            reserveTitleBarControlInset={!drawerRef}
+            forceExpandedMobileComposer
+          />
+        ) : (
+          <>
+            <WorkspacePageHeader
+              electron={isElectron}
+              reserveNativeControls={isElectron && !drawerRef}
+            >
+              {header}
+            </WorkspacePageHeader>
+            {threadRef ? (
+              <PoppedOutThreadState threadRef={threadRef} />
+            ) : picker && !selected ? (
+              <Empty size="hero">
+                <EmptyTitle>
+                  <T>What would you like to work on?</T>
+                </EmptyTitle>
+                <div className="w-64 max-w-full">{picker}</div>
+              </Empty>
+            ) : (
+              <p role="status" className="m-auto text-sm text-muted-foreground">
+                {!project
+                  ? gt`Project unavailable`
+                  : project.archivedAt != null
+                    ? gt`Project archived`
+                    : unavailable
+                      ? gt`Thread unavailable`
+                      : gt`Loading the thread…`}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {drawerRef && (
+        <AssistantThreadDrawer
+          threadRef={drawerRef}
+          coordinatorRef={poppedOut ? null : threadRef}
+        />
+      )}
+    </>
   );
 }
