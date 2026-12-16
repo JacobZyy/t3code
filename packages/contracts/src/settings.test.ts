@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  AvatarImageDataUrl,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -343,7 +344,14 @@ it.each(["chatgpt", "openai"])(
 );
 
 it("defaults legacy bubble settings and round-trips customized roles", () => {
+  const avatars = {
+    visibility: "bubbles",
+    shape: "circle",
+    user: { kind: "default" },
+    assistant: { kind: "provider" },
+  };
   expect(decodeClientSettings({}).chatBubbleSkin).toEqual({
+    avatars,
     preset: "default",
     enableAssistantBubblesInChat: false,
   });
@@ -363,6 +371,46 @@ it("defaults legacy bubble settings and round-trips customized roles", () => {
   expect(
     decodeClientSettings(encodeClientSettings(decodeClientSettings({ chatBubbleSkin })))
       .chatBubbleSkin,
-  ).toEqual(chatBubbleSkin);
+  ).toEqual({ ...chatBubbleSkin, avatars });
   expect(() => decodeClientSettings({ chatBubbleSkin: { preset: "unknown" } })).toThrow();
+});
+
+it("defaults missing avatar options and round-trips custom avatars", () => {
+  const avatars = {
+    user: { kind: "preset", preset: "fox" },
+    assistant: { kind: "image", dataUrl: "data:image/png;base64,iVBORw0KGgo=" },
+  };
+  const settings = decodeClientSettings({ chatBubbleSkin: { avatars } });
+  expect(decodeClientSettings(encodeClientSettings(settings)).chatBubbleSkin.avatars).toEqual({
+    ...avatars,
+    shape: "circle",
+    visibility: "bubbles",
+  });
+});
+
+it("accepts only bounded raster base64 avatar URLs", () => {
+  const valid = Schema.is(AvatarImageDataUrl);
+  for (const mime of ["webp", "jpeg", "png"]) {
+    expect(valid("data:image/" + mime + ";base64,AAAA")).toBe(true);
+  }
+  const prefix = "data:image/png;base64,";
+  const payload = "AAAA".repeat(8186);
+  expect(valid(prefix + payload)).toBe(true);
+  for (const dataUrl of [
+    "https://example.org/avatar.png",
+    "data:image/svg+xml;base64,PHN2Zy8+",
+    "data:image/gif;base64,AAAA",
+    "data:image/png,abcd",
+    prefix,
+    prefix + "A===",
+    prefix + "AA A",
+    prefix + "abc",
+    prefix + payload + "AAAA",
+  ]) {
+    expect(() =>
+      decodeClientSettings({
+        chatBubbleSkin: { avatars: { user: { kind: "image", dataUrl } } },
+      }),
+    ).toThrow();
+  }
 });

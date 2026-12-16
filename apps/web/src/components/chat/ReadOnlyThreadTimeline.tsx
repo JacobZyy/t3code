@@ -96,6 +96,7 @@ export function ReadOnlyThreadTimeline(props: {
       <div className="relative min-h-0 flex-1">
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
+            readOnly
             listRef={listRef}
             timelineEntries={entries}
             isWorking={isWorking}

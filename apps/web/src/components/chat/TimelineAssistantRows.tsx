@@ -22,6 +22,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { AssistantChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
 import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { AssistantBubbleHeader } from "./AssistantBubbleHeader";
 import { AssistantCitationSource } from "./AssistantCitationSource";
@@ -55,6 +56,34 @@ function renderAssistantContent(
   );
 }
 
+function AssistantAvatarRow({
+  row,
+  children,
+}: {
+  row: Extract<TimelineRow, { kind: "message" | "sent-message" }>;
+  children: ReactNode;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const runId = row.kind === "message" ? row.message.runId : row.runId;
+  return (
+    <ChatMessageAvatarRow
+      speaker="assistant"
+      avatar={
+        ctx.showAssistantAvatar ? (
+          <AssistantChatAvatar
+            environmentId={ctx.activeThreadEnvironmentId}
+            providerInstanceId={runId ? ctx.providerByRun.get(runId) : undefined}
+          />
+        ) : null
+      }
+      groupedWithPrevious={row.groupedWithPrevious}
+      startsWithBubble={ctx.assistantBubbleMode}
+    >
+      {children}
+    </ChatMessageAvatarRow>
+  );
+}
+
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -71,8 +100,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       : text;
 
   return (
-    <>
-      <div className="relative min-w-0 px-1 py-0.5">
+    <div className="relative min-w-0 px-1 py-0.5">
+      <AssistantAvatarRow row={row}>
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         {renderAssistantContent(
           ctx.assistantBubbleMode,
@@ -134,8 +163,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             copyStreaming={row.assistantCopyStreaming}
           />
         ) : null}
-      </div>
-    </>
+      </AssistantAvatarRow>
+    </div>
   );
 }
 
@@ -149,32 +178,34 @@ export function SentMessageTimelineRow({
 
   return (
     <div className="min-w-0 px-1 py-0.5">
-      <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-      {renderAssistantContent(
-        ctx.assistantBubbleMode,
-        row.replyReference,
-        // Sent messages have no message id; citations name their turn item instead.
-        <AssistantCitationSource
-          messageId={MessageId.make(row.id)}
-          {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-          itemKey={row.id}
-          request={ctx.citationRequest}
-          listRef={ctx.listRef}
-        >
-          <ChatMarkdown
-            text={row.text}
-            previewMarkdownFences
-            cwd={ctx.markdownCwd}
-            threadRef={ctx.threadRef ?? undefined}
-            lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
-            skills={ctx.skills}
-            headingLevelOffset={MESSAGE_HEADING_LEVEL}
-            onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-            onRunShellCommand={ctx.onRunShellCommand}
-            onImageExpand={ctx.onImageExpand}
-          />
-        </AssistantCitationSource>,
-      )}
+      <AssistantAvatarRow row={row}>
+        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {renderAssistantContent(
+          ctx.assistantBubbleMode,
+          row.replyReference,
+          // Sent messages have no message id; citations name their turn item instead.
+          <AssistantCitationSource
+            messageId={MessageId.make(row.id)}
+            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+            itemKey={row.id}
+            request={ctx.citationRequest}
+            listRef={ctx.listRef}
+          >
+            <ChatMarkdown
+              text={row.text}
+              previewMarkdownFences
+              cwd={ctx.markdownCwd}
+              threadRef={ctx.threadRef ?? undefined}
+              lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
+              skills={ctx.skills}
+              headingLevelOffset={MESSAGE_HEADING_LEVEL}
+              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+              onRunShellCommand={ctx.onRunShellCommand}
+              onImageExpand={ctx.onImageExpand}
+            />
+          </AssistantCitationSource>,
+        )}
+      </AssistantAvatarRow>
     </div>
   );
 }
@@ -234,10 +265,11 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const ctx = use(TimelineRowCtx);
   return (
     <div className="px-1">
       <AssistantMessageMeta
-        className="mt-0.5"
+        className={cn("mt-0.5", ctx.showAssistantAvatar && "ps-10")}
         projectedItem={row.projectedItem}
         message={row.message}
         showCopyButton={row.showAssistantCopyButton}

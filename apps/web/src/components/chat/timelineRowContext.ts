@@ -2,6 +2,7 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
+  ProviderInstanceId,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -57,6 +58,10 @@ export interface TimelineRowSharedState {
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
   assistantBubbleMode: boolean;
+  readOnly: boolean;
+  showUserAvatar: boolean;
+  showAssistantAvatar: boolean;
+  providerByRun: ReadonlyMap<RunId, ProviderInstanceId>;
   onScrollToMessage: ((messageId: MessageId) => void) | undefined;
   listRef: React.RefObject<LegendListRef | null>;
   timestampFormat: TimestampFormat;

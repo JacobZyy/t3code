@@ -71,6 +71,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
   type RuntimeRequestId,
+  type ProviderInstanceId,
   RunId,
   type ThreadId,
   type TurnItemId,
@@ -706,9 +707,9 @@ type MessagesTimelineRowContent =
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
-      /** Another of your messages follows directly, so the two sit closer together. */
+      /** A message from the same sender follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
-      /** Another of your messages sits directly above, so the joined corners tighten. */
+      /** A message from the same sender sits directly above, so the joined corners tighten. */
       groupedWithPrevious?: boolean;
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
@@ -745,6 +746,9 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "sent-message";
+      runId: RunId | null;
+      groupedWithPrevious?: boolean;
+      groupedWithNext?: boolean;
       id: string;
       createdAt: string;
       text: string;
@@ -1900,6 +1904,7 @@ export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
     timelineEntries: ReadonlyArray<TimelineEntry>;
+    providerByRun?: ReadonlyMap<RunId, ProviderInstanceId>;
     deriveReplyReferences?: boolean;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
@@ -2648,6 +2653,7 @@ export function deriveMessagesTimelineRows(
     if (timelineEntry.kind === "sent-message") {
       nextRows.push({
         kind: "sent-message",
+        runId: timelineEntry.runId,
         id: timelineEntry.id,
         historyEndOrdinal: timelineEntry.historyOrdinal,
         createdAt: timelineEntry.createdAt,
@@ -2876,6 +2882,45 @@ export function deriveMessagesTimelineRows(
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
+    }
+    if (
+      row.kind === "sent-message" ||
+      (row.kind === "message" && row.message.role === "assistant")
+    ) {
+      const runId = row.kind === "sent-message" ? row.runId : row.message.runId;
+      const provider = runId && input.providerByRun?.get(runId);
+      const matches = (other: MessagesTimelineRow | undefined) => {
+        const otherRun =
+          other?.kind === "sent-message"
+            ? other.runId
+            : other?.kind === "message" && other.message.role === "assistant"
+              ? other.message.runId
+              : undefined;
+        return (
+          otherRun === runId ||
+          Boolean(provider && otherRun && input.providerByRun?.get(otherRun) === provider)
+        );
+      };
+      const groupedWithPrevious = matches(result[index - 1]);
+      const groupedWithNext = matches(result[index + 1]);
+      return groupedWithPrevious || groupedWithNext
+        ? { ...row, groupedWithPrevious, groupedWithNext }
+        : row;
+    }
+    if (row.kind === "message" && row.message.role === "user" && row.message.context?.guest) {
+      const guest = row.message.context.guest;
+      const matches = (other: MessagesTimelineRow | undefined) => {
+        const sender =
+          other?.kind === "message" && other.message.role === "user"
+            ? other.message.context?.guest
+            : undefined;
+        return sender?.name === guest.name && sender.shareId === guest.shareId;
+      };
+      return {
+        ...row,
+        groupedWithPrevious: matches(result[index - 1]),
+        groupedWithNext: matches(result[index + 1]),
+      };
     }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
@@ -3387,6 +3432,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bs = b as typeof a;
       return (
         a.createdAt === bs.createdAt &&
+        a.runId === bs.runId &&
+        a.groupedWithPrevious === bs.groupedWithPrevious &&
+        a.groupedWithNext === bs.groupedWithNext &&
         a.text === bs.text &&
         shallow(a.replyReference, bs.replyReference)
       );

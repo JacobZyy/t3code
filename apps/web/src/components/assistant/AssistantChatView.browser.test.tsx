@@ -647,6 +647,16 @@ it("previews bubble skins for both roles in Appearance and resets them", async (
   });
   await page.getByRole("button", { name: "Chalkboard pup" }).click();
   const preview = document.querySelector("[data-bubble-preview]")!;
+  const user = page.getByRole("group", { name: "User", exact: true });
+  const assistant = page.getByRole("group", { name: "Assistant", exact: true });
+  const avatars = () => preview.querySelectorAll("[data-chat-avatar]");
+  expect(avatars()).toHaveLength(2);
+  await user.getByRole("textbox", { name: "Emoji or initials" }).fill("👩‍💻");
+  await assistant.getByRole("button", { name: "Hide" }).click();
+  await vi.waitFor(() => {
+    expect(avatars()).toHaveLength(1);
+    expect(preview.querySelector("[data-chat-avatar=user]")?.textContent).toBe("👩‍💻");
+  });
   const skins = () =>
     Array.from(preview.querySelectorAll("[data-chat-bubble-skin]"), (el) =>
       el.getAttribute("data-chat-bubble-skin"),
@@ -673,4 +683,6 @@ it("previews bubble skins for both roles in Appearance and resets them", async (
   await page.getByRole("button", { name: "Reset to default", exact: true }).first().click();
   await vi.waitFor(() => expect(skins()).toEqual(["default", "default"]));
   await expect.element(standard).not.toBeChecked();
+  expect(avatars()).toHaveLength(2);
+  expect(preview.textContent).not.toContain("👩‍💻");
 });

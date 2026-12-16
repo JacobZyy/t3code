@@ -1,11 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useGT } from "gt-react";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type ChatAvatarPreset,
+  type ChatBubbleAvatars,
   type ChatBubbleRoleOverrides,
   type ChatBubbleSkin,
   type ChatBubbleSkinPreset,
 } from "@t3tools/contracts/settings";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { encodeAvatarDataUrl } from "~/lib/avatarImage";
+import { ChatAvatar, ChatMessageAvatarRow } from "../chat/ChatAvatar";
+import { ChatAvatarPresetIcon } from "../chat/chatAvatarPresets";
 import { ChatBubbleSkinFrame } from "../chat/ChatBubbleSkinFrame";
 import type { ChatBubbleRole } from "../chat/chatBubbleSkins";
 import { Button } from "../ui/button";
@@ -47,6 +53,146 @@ function Choice<K extends string>({
         </SelectPopup>
       </Select>
     </div>
+  );
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+type CustomAvatar = Extract<ChatBubbleAvatars["user"], ChatBubbleAvatars["assistant"]>;
+
+function AvatarPicker({
+  role,
+  source,
+  change,
+}: {
+  role: ChatBubbleRole;
+  source: ChatBubbleAvatars[ChatBubbleRole];
+  change: (next: CustomAvatar | null) => void;
+}) {
+  const gt = useGT();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const request = useRef(0);
+  const [failed, setFailed] = useState(false);
+  const apply = useStableCallback(change);
+  const names: Record<ChatAvatarPreset, string> = {
+    cat: gt`Cat`,
+    dog: gt`Dog`,
+    fox: gt`Fox`,
+    bunny: gt`Bunny`,
+    bear: gt`Bear`,
+    panda: gt`Panda`,
+    astronaut: gt`Astronaut`,
+    robot: gt`Robot`,
+    sparkle: gt`Sparkle`,
+    ghost: gt`Ghost`,
+  };
+  function select(next: CustomAvatar | null) {
+    request.current++;
+    setFailed(false);
+    apply(next);
+  }
+  async function upload(file: File) {
+    const id = ++request.current;
+    setFailed(false);
+    const dataUrl = await encodeAvatarDataUrl(file).catch(() => null);
+    if (id !== request.current || !fileInput.current) return;
+    if (dataUrl) apply({ kind: "image", dataUrl });
+    else setFailed(true);
+  }
+  const original = source.kind === "default" || source.kind === "provider";
+  const label = role === "user" ? gt`User` : gt`Assistant`;
+  const textLabel = gt`Emoji or initials`;
+  return (
+    <fieldset
+      className="min-w-0 space-y-2 rounded-lg border p-3 focus-within:border-primary"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        const file = event.dataTransfer.files[0];
+        if (file) void upload(file);
+      }}
+      onPaste={(event) => {
+        const file = event.clipboardData.files[0];
+        if (!file) return;
+        event.preventDefault();
+        void upload(file);
+      }}
+    >
+      <legend className="px-1 text-xs font-medium">{label}</legend>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          size="xs"
+          variant={original ? "default" : "outline"}
+          aria-pressed={original}
+          onClick={() => select(null)}
+        >
+          {role === "user" ? gt`Default` : gt`Provider`}
+        </Button>
+        <Button
+          size="xs"
+          variant={source.kind === "hidden" ? "default" : "outline"}
+          aria-pressed={source.kind === "hidden"}
+          onClick={() => select({ kind: "hidden" })}
+        >{gt`Hide`}</Button>
+        <Button size="xs" variant="ghost" onClick={() => select(null)}>
+          {source.kind === "image" ? gt`Clear` : gt`Reset`}
+        </Button>
+      </div>
+      <div className="grid grid-cols-5 gap-1">
+        {(Object.keys(names) as ChatAvatarPreset[]).map((preset) => (
+          <button
+            type="button"
+            key={preset}
+            aria-label={names[preset]}
+            aria-pressed={source.kind === "preset" && source.preset === preset}
+            className="grid place-items-center rounded-md border border-transparent py-1 hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5"
+            onClick={() => select({ kind: "preset", preset })}
+          >
+            <ChatAvatarPresetIcon preset={preset} className="size-7" />
+          </button>
+        ))}
+      </div>
+      <Input
+        aria-label={textLabel}
+        placeholder={textLabel}
+        maxLength={32}
+        value={source.kind === "text" ? source.text : ""}
+        onChange={(event) => {
+          const text = Array.from(
+            graphemes.segment(event.target.value.trim()),
+            (part) => part.segment,
+          )
+            .slice(0, 2)
+            .join("");
+          select(text ? { kind: "text", text } : null);
+        }}
+      />
+      <input
+        ref={fileInput}
+        hidden
+        type="file"
+        accept="image/*,.heic,.heif"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void upload(file);
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => fileInput.current?.click()}
+        >{gt`Upload`}</Button>
+        {gt`Drop or paste an image`}
+      </div>
+      {failed && (
+        <p
+          role="alert"
+          className="text-xs text-destructive"
+        >{gt`Could not load this image. Try a smaller PNG or JPEG.`}</p>
+      )}
+    </fieldset>
   );
 }
 
@@ -164,6 +310,17 @@ export function ChatBubbleSkinSettings({
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const [role, setRole] = useState<ChatBubbleRole>("user");
+  const [resetVersion, setResetVersion] = useState(0);
+  const { avatars } = skin;
+  function updateAvatars(patch: Partial<ChatBubbleAvatars>) {
+    onChange({ ...skin, avatars: { ...avatars, ...patch } });
+  }
+  function avatar(speaker: ChatBubbleRole) {
+    const source = avatars[speaker];
+    return avatars.visibility === "never" || source.kind === "hidden" ? null : (
+      <ChatAvatar source={source} />
+    );
+  }
   const defaults = DEFAULT_CLIENT_SETTINGS.chatBubbleSkin;
   const key = skin.separateRoleMode ? role : "shared";
   const options = skin[key] ?? skin.shared ?? {};
@@ -189,6 +346,7 @@ export function ChatBubbleSkinSettings({
           size="sm"
           onClick={() => {
             setRole("user");
+            setResetVersion((version) => version + 1);
             onChange(defaults);
           }}
         >{gt`Reset to default`}</Button>
@@ -199,18 +357,63 @@ export function ChatBubbleSkinSettings({
           className="flex flex-col gap-2 rounded-xl bg-muted/40 p-4 text-sm"
           data-bubble-preview=""
         >
-          <ChatBubbleSkinFrame
+          <ChatMessageAvatarRow
             preview={skin}
             speaker="user"
-            className="ml-auto rounded-2xl bg-message p-3 text-message-foreground"
-          >{gt`How do I run the tests?`}</ChatBubbleSkinFrame>
-          <ChatBubbleSkinFrame
+            avatar={avatar("user")}
+            startsWithBubble
+          >
+            {" "}
+            <ChatBubbleSkinFrame
+              preview={skin}
+              speaker="user"
+              className="ml-auto rounded-2xl bg-message p-3 text-message-foreground"
+            >{gt`How do I run the tests?`}</ChatBubbleSkinFrame>
+          </ChatMessageAvatarRow>
+          <ChatMessageAvatarRow
             preview={skin}
             speaker="assistant"
-            className="mr-auto rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
+            avatar={avatar("assistant")}
+            startsWithBubble
           >
-            {gt`Try this command:`} <code className="rounded bg-current/10 px-1">vp test</code>
-          </ChatBubbleSkinFrame>
+            {" "}
+            <ChatBubbleSkinFrame
+              preview={skin}
+              speaker="assistant"
+              className="mr-auto rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
+            >
+              {gt`Try this command:`} <code className="rounded bg-current/10 px-1">vp test</code>
+            </ChatBubbleSkinFrame>
+          </ChatMessageAvatarRow>
+        </div>
+        <div className="space-y-3">
+          <h3 className="text-sm font-medium">{gt`Avatars`}</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <Choice
+              label={gt`Visibility`}
+              value={avatars.visibility}
+              options={{ bubbles: gt`Bubble chats`, always: gt`All chats`, never: gt`Off` }}
+              change={(visibility) => updateAvatars({ visibility })}
+            />
+            <Choice
+              label={gt`Shape`}
+              value={avatars.shape}
+              options={{ circle: gt`Circle`, rounded: gt`Rounded`, square: gt`Square` }}
+              change={(shape) => updateAvatars({ shape })}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2" key={resetVersion}>
+            <AvatarPicker
+              role="user"
+              source={avatars.user}
+              change={(next) => updateAvatars({ user: next ?? defaults.avatars.user })}
+            />
+            <AvatarPicker
+              role="assistant"
+              source={avatars.assistant}
+              change={(next) => updateAvatars({ assistant: next ?? defaults.avatars.assistant })}
+            />
+          </div>
         </div>
         <div className="flex items-center justify-between gap-3 text-sm">
           {separate}

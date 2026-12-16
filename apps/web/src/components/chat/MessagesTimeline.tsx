@@ -275,6 +275,7 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  readOnly?: boolean;
   assistantBubbleMode?: boolean;
   onScrollToMessage?: TimelineRowSharedState["onScrollToMessage"];
   isWorking: boolean;
@@ -417,6 +418,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
+  readOnly = false,
   assistantBubbleMode = false,
   onScrollToMessage,
   isWorking,
@@ -756,8 +758,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const pendingApprovalRequestIds = new Set(
     pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
   );
+  // Run status/timestamps change per stream event; keep them out of shared row context.
+  const runs = useStableHandoffRuns(runsProp);
+  const providerByRun = new Map(runs.map((run) => [run.id, run.providerInstanceId] as const));
+  const avatars = useClientSettings((settings) => settings.chatBubbleSkin.avatars);
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
+    providerByRun,
     deriveReplyReferences: assistantBubbleMode,
     pendingApprovalRequestIds,
     latestRun,
@@ -858,8 +865,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (approval) =>
       isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
   );
-  // Run status/timestamps change per stream event; keep them out of shared row context.
-  const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
@@ -1463,6 +1468,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationRequest: readyCitationRequest,
     onReplyToResponse,
     assistantBubbleMode,
+    providerByRun,
+    readOnly,
+    showUserAvatar: avatars.visibility !== "never" && avatars.user.kind !== "hidden",
+    showAssistantAvatar:
+      avatars.assistant.kind !== "hidden" &&
+      (avatars.visibility === "always" ||
+        (assistantBubbleMode && avatars.visibility === "bubbles")),
     onScrollToMessage,
     listRef,
     timestampFormat,
@@ -2122,7 +2134,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           ? undefined
           : row.kind === "turn-fold" || row.kind === "working"
             ? "pb-1.5"
-            : row.kind === "message" && row.groupedWithNext
+            : (row.kind === "message" || row.kind === "sent-message") && row.groupedWithNext
               ? "pb-1"
               : (row.kind === "message" &&
                     row.message.role === "assistant" &&

@@ -458,7 +458,58 @@ export const ChatBubbleRoleOverrides = Schema.Struct({
 });
 export type ChatBubbleRoleOverrides = typeof ChatBubbleRoleOverrides.Type;
 
+export const MAX_AVATAR_DATA_URL_CHARS = 32_768;
+export const AvatarImageDataUrl = Schema.String.check(
+  Schema.isMaxLength(MAX_AVATAR_DATA_URL_CHARS),
+  Schema.isPattern(
+    /^data:image\/(?:webp|jpeg|png);base64,(?=[A-Za-z0-9+/])(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
+  ),
+);
+export type AvatarImageDataUrl = typeof AvatarImageDataUrl.Type;
+
+export const ChatAvatarPreset = Schema.Literals([
+  "cat",
+  "dog",
+  "fox",
+  "bunny",
+  "bear",
+  "panda",
+  "astronaut",
+  "robot",
+  "sparkle",
+  "ghost",
+]);
+export type ChatAvatarPreset = typeof ChatAvatarPreset.Type;
+
+const customAvatars = [
+  Schema.Struct({ kind: Schema.Literal("hidden") }),
+  Schema.Struct({
+    kind: Schema.Literal("text"),
+    text: Schema.String.check(Schema.isMaxLength(32)),
+  }),
+  Schema.Struct({ kind: Schema.Literal("preset"), preset: ChatAvatarPreset }),
+  Schema.Struct({ kind: Schema.Literal("image"), dataUrl: AvatarImageDataUrl }),
+] as const;
+
+export const ChatBubbleAvatars = Schema.Struct({
+  visibility: Schema.Literals(["bubbles", "always", "never"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("bubbles" as const)),
+  ),
+  shape: Schema.Literals(["circle", "rounded", "square"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("circle" as const)),
+  ),
+  user: Schema.Union([Schema.Struct({ kind: Schema.Literal("default") }), ...customAvatars]).pipe(
+    Schema.withDecodingDefault(Effect.succeed({ kind: "default" } as const)),
+  ),
+  assistant: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("provider") }),
+    ...customAvatars,
+  ]).pipe(Schema.withDecodingDefault(Effect.succeed({ kind: "provider" } as const))),
+});
+export type ChatBubbleAvatars = typeof ChatBubbleAvatars.Type;
+
 export const ChatBubbleSkin = Schema.Struct({
+  avatars: ChatBubbleAvatars.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   preset: ChatBubbleSkinPreset.pipe(Schema.withDecodingDefault(Effect.succeed("default" as const))),
   shared: Schema.optionalKey(ChatBubbleRoleOverrides),
   separateRoleMode: Schema.optionalKey(Schema.Boolean),

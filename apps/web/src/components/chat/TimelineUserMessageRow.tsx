@@ -66,6 +66,7 @@ import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
+import { ChatMessageAvatarRow, UserChatAvatar } from "./ChatAvatar";
 import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
@@ -1061,7 +1062,10 @@ function UserTimelineRow({
         {messageActions}
       </div>
     ) : null;
-  return (
+  const intent = row.message.inputIntent;
+  const showIntent =
+    (intent === "steer" || intent === "promoted_queued_to_steer") && !row.continuesSteer;
+  const content = (
     <div
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
@@ -1080,11 +1084,9 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      {(row.message.inputIntent === "steer" ||
-        row.message.inputIntent === "promoted_queued_to_steer") &&
-      !row.continuesSteer ? (
+      {showIntent ? (
         <UserMessageIntentMarker
-          intent={row.message.inputIntent}
+          intent={intent}
           unread={row.projectedItem?.item.status === "pending"}
         />
       ) : null}
@@ -1311,6 +1313,27 @@ function UserTimelineRow({
         footerActions
       )}
     </div>
+  );
+  const showAvatar =
+    ctx.showUserAvatar &&
+    (userMessage.attribution === "guest" || (!ctx.readOnly && userMessage.attribution === null));
+  return (
+    <ChatMessageAvatarRow
+      speaker="user"
+      avatar={showAvatar ? <UserChatAvatar guestName={userMessage.guestName} /> : null}
+      groupedWithPrevious={row.groupedWithPrevious}
+      startsWithBubble={
+        userMessage.attribution === null &&
+        !showIntent &&
+        !mediaAboveText &&
+        !filesAboveText &&
+        !mediaOnly &&
+        !fileCardsOnly &&
+        !audioOnly
+      }
+    >
+      {content}
+    </ChatMessageAvatarRow>
   );
 }
 
