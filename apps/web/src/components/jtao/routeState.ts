@@ -1,5 +1,6 @@
 import { defaultParseSearch } from "@tanstack/react-router";
 
+import { isAssistantPath } from "../assistant/routeState";
 import type { JtaoFilterKey } from "./types";
 
 const VALID_FILTERS = new Set<JtaoFilterKey>([
@@ -68,13 +69,14 @@ export function parseJtaoRouteSearch(raw: Record<string, unknown>): JtaoRouteSea
   };
 }
 
-let lastHomeHref = "/";
+let lastHomeHref = "/home";
 let lastJtaoHref = "/jtao";
 let lastBugsHref = "/jtao?mode=bugs";
 let lastJtaoSessionProjectKey: string | null = null;
 
 export function rememberHomeHref(href: string): void {
-  if (href && !isJtaoPath(parseAppHref(href).pathname)) {
+  const { pathname } = parseAppHref(href);
+  if (pathname && pathname !== "/" && !isAssistantPath(pathname) && !isJtaoPath(pathname)) {
     lastHomeHref = href;
   }
 }

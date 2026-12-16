@@ -26,6 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
+  isAssistantCoordinatorThreadId,
   type ContextMenuItem,
   type EnvironmentId,
   type ProjectId,
@@ -1411,7 +1412,7 @@ export function getFallbackThreadIdAfterDelete<
   const { deletedThreadId, deletedThreadIds, sortOrder, now, threads, delegatedUnderParent } =
     input;
   const deletedThread = threads.find((thread) => thread.id === deletedThreadId);
-  if (!deletedThread) {
+  if (!deletedThread || isAssistantCoordinatorThreadId(deletedThreadId)) {
     return null;
   }
 
@@ -1421,6 +1422,7 @@ export function getFallbackThreadIdAfterDelete<
         (thread) =>
           thread.projectId === deletedThread.projectId &&
           thread.id !== deletedThreadId &&
+          !isAssistantCoordinatorThreadId(thread.id) &&
           !deletedThreadIds?.has(thread.id) &&
           thread.settledOverride !== "settled" &&
           !effectiveSnoozed(thread, { now }) &&

@@ -1,7 +1,12 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import {
+  isAssistantCoordinatorThreadId,
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import type { DraftId } from "./composerDraftStore";
 
@@ -22,6 +27,10 @@ type DraftThreadRouteState = {
 };
 
 export type ThreadRouteRenderState = "loading" | "ready" | "missing" | "unreachable" | "failed";
+
+export function threadLandingPath(threadId: ThreadId) {
+  return isAssistantCoordinatorThreadId(threadId) ? "/assistant" : "/home";
+}
 
 export function isThreadRouteSnapshotAuthoritative(
   status: EnvironmentShellStatus | null | undefined,

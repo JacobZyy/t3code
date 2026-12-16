@@ -2,17 +2,21 @@ import {
   parseScopedProjectKey,
   scopedProjectKey,
   scopeProjectRef,
+  scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { readLastUsedProjectKey, useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { readLastUsedProjectKey } from "../../hooks/useHandleNewThread";
 import { reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import { m } from "../../i18n/messages";
 import { newProjectId } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
   readProjects,
@@ -21,7 +25,12 @@ import {
   waitForProject,
 } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { readEnvironmentScope } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ensureAssistantCoordinatorDraft } from "../assistant/assistantCoordinatorDraft";
+import { resolveAssistantCoordinatorThread } from "../assistant/assistantSidebarModel";
+import { readLastAssistantHref } from "../assistant/routeState";
 import { getLastHomeThreadTarget, subscribeLastHomeThreadTarget } from "../sidebar/mainAppLocation";
 import { toastManager } from "../ui/toast";
 import { linkBugThread } from "./bugApi";
@@ -61,6 +70,11 @@ export function useActiveSessionThread() {
   return { serverShell, draftThread, draftId };
 }
 
+function lastAssistantProject() {
+  const search = new URLSearchParams(readLastAssistantHref().split("?", 2)[1]?.split("#", 1)[0]);
+  return parseScopedProjectKey(search.get("project") || search.get("inboxProject") || "");
+}
+
 export function useActiveSessionRepoContext() {
   const projects = useProjects();
   const { serverShell, draftThread } = useActiveSessionThread();
@@ -68,7 +82,7 @@ export function useActiveSessionRepoContext() {
   const thread = serverShell ?? draftThread;
   const ref = thread
     ? scopeProjectRef(thread.environmentId, thread.projectId)
-    : parseScopedProjectKey(readLastUsedProjectKey() ?? "");
+    : (lastAssistantProject() ?? parseScopedProjectKey(readLastUsedProjectKey() ?? ""));
 
   return {
     projects,
@@ -107,10 +121,7 @@ export function useJtaoBoardScope(
   return { projects, repoScope };
 }
 
-type JtaoThreadTarget = Pick<
-  WorkItemProgress,
-  "projectPath" | "workspacePath" | "projectLabel" | "worktreePath" | "primaryBranch" | "commit"
->;
+type JtaoThreadTarget = Pick<WorkItemProgress, "projectPath" | "workspacePath" | "projectLabel">;
 type BugStoryProjectPlan = NonNullable<ReturnType<typeof buildBugStoryProjectPlan>>;
 
 function buildBugStoryProjectUpdate(project: EnvironmentProject, plan: BugStoryProjectPlan) {
@@ -136,7 +147,7 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
   const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
 
   return async (target: JtaoThreadTarget | BugStoryProjectPlan) => {
-    const projects = readProjects();
+    const projects = readProjects().filter((project) => project.archivedAt == null);
     const currentProjects =
       projectScope === "primary"
         ? projects.filter((project) => project.environmentId === primaryEnvironmentId)
@@ -145,10 +156,7 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
     const repoPath = isStory ? target.workspaceRoot : target.projectPath || target.workspacePath;
     const storyRoot = isStory ? normalizeRepoPath(repoPath) : null;
     const matchedProject = isStory
-      ? currentProjects.find(
-          (project) =>
-            project.archivedAt == null && normalizeRepoPath(project.workspaceRoot) === storyRoot,
-        )
+      ? currentProjects.find((project) => normalizeRepoPath(project.workspaceRoot) === storyRoot)
       : findMatchingT3Project(target, currentProjects);
 
     if (isStory && matchedProject) {
@@ -189,7 +197,6 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
       }
       return {
         projectRef: scopeProjectRef(primaryEnvironmentId, projectId),
-        projectRoot: repoPath,
         created: true,
       };
     }
@@ -198,7 +205,6 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
       projectRef: matchedProject
         ? scopeProjectRef(matchedProject.environmentId, matchedProject.id)
         : null,
-      projectRoot: matchedProject?.workspaceRoot ?? repoPath,
       created: false,
     };
   };
@@ -212,14 +218,14 @@ export function useEnsureBugStoryProject() {
   };
 }
 
-function useOpenJtaoThread(projectScope: "all" | "primary") {
-  const handleNewThread = useNewThreadHandler();
+function useOpenAssistantCoordinator(projectScope: "all" | "primary", primaryCanOperate?: boolean) {
+  const navigate = useNavigate();
   const ensureProject = useEnsureJtaoProject(projectScope);
 
   return async (target: JtaoThreadTarget | BugStoryProjectPlan, prompt: string) => {
     const project = await ensureProject(target);
     if (!project) return null;
-    const { projectRef, projectRoot, created } = project;
+    const { projectRef } = project;
     if (!projectRef) {
       toastManager.add({
         type: "error",
@@ -229,32 +235,36 @@ function useOpenJtaoThread(projectScope: "all" | "primary") {
       return null;
     }
 
-    if (created) await waitForProject(projectRef, 3_000).catch(() => null);
-    const opened = await handleNewThread(
-      projectRef,
-      "worktreePath" in target &&
-        target.worktreePath &&
-        normalizeRepoPath(target.worktreePath) !== normalizeRepoPath(projectRoot)
-        ? {
-            prompt,
-            envMode: "worktree",
-            worktreePath: target.worktreePath,
-            branch: target.commit?.branch ?? target.primaryBranch ?? null,
-          }
-        : { prompt, envMode: "local" },
+    if (project.created) await waitForProject(projectRef, 3_000).catch(() => null);
+    const server = resolveAssistantCoordinatorThread(
+      appAtomRegistry.get(environmentThreadShells.threadShellsForProjectRefsAtom([projectRef])),
     );
-    return opened && { ...projectRef, ...opened };
+    const canOperate =
+      primaryCanOperate ??
+      readEnvironmentScope(projectRef.environmentId, AuthOrchestrationOperateScope);
+    const draft = !server && canOperate ? ensureAssistantCoordinatorDraft(projectRef) : null;
+    const threadId = server?.id ?? draft?.threadId;
+    if (threadId && canOperate) {
+      const composer = draft?.draftId ?? scopeThreadRef(projectRef.environmentId, threadId);
+      const store = useComposerDraftStore.getState();
+      const current = store.getComposerDraft(composer)?.prompt ?? "";
+      if (!current.includes(prompt)) {
+        store.setPrompt(composer, current ? `${current}\n\n${prompt}` : prompt);
+      }
+    }
+    await navigate({ to: "/assistant", search: { project: scopedProjectKey(projectRef) } });
+    return threadId && canOperate ? { ...projectRef, threadId } : null;
   };
 }
 
 export function useStartWorkItemThread() {
-  const openThread = useOpenJtaoThread("all");
+  const openThread = useOpenAssistantCoordinator("all");
   return async (item: WorkItemProgress, focusNode?: NodeProgress | null) => {
     const opened = await openThread(item, buildWorkItemSessionPrompt(item, focusNode));
     if (opened) {
       toastManager.add({
         type: "info",
-        title: m(msg("Opened a thread draft with work item context")),
+        title: m(msg("Opened Assistant with work item context")),
         description: item.title,
       });
     }
@@ -284,7 +294,7 @@ export function updateBugLinks(request: Promise<BugCard>) {
 }
 
 export function useStartBugThread(canOperate: boolean) {
-  const openThread = useOpenJtaoThread("primary");
+  const openThread = useOpenAssistantCoordinator("primary", canOperate);
   const { snapshot } = useJtaoOverview();
 
   return async (card: BugCard, projects: readonly BugProjectConfig[]) => {
@@ -298,21 +308,26 @@ export function useStartBugThread(canOperate: boolean) {
         item.id === link?.workItemId &&
         normalizeRepoPath(item.workspacePath) === normalizeRepoPath(link.workspacePath),
     );
-    const hasActiveWorktree =
+    const activeWorktreePath =
       activeLink &&
       workItem?.worktreePath?.trim() &&
       !workItem.archived &&
       workItem.state !== "done" &&
       workItem.state !== "cancelled" &&
       normalizeRepoPath(workItem.worktreePath) !==
-        normalizeRepoPath(workItem.projectPath || workItem.workspacePath);
-    const storyPlan = hasActiveWorktree ? null : resolveBugStoryProjectPlan(card, projects);
+        normalizeRepoPath(workItem.projectPath || workItem.workspacePath)
+        ? workItem.worktreePath
+        : null;
+    const storyPlan = activeWorktreePath ? null : resolveBugStoryProjectPlan(card, projects);
 
+    const branch = workItem?.commit?.branch || workItem?.primaryBranch || activeLink?.branch;
     const prompt = [
       `Investigate bug: ${card.meegleWorkItemId ? `#${card.meegleWorkItemId} ` : ""}${card.title}`,
       card.meegleUrl && `Feishu issue: ${card.meegleUrl}`,
       // oxlint-disable-next-line t3code/no-em-dash-copy -- Keep the specified separator between the card ID and the CLI command.
       `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
+      activeWorktreePath &&
+        `Active worktree: ${activeWorktreePath}${branch ? ` (branch: ${branch})` : ""}`,
       storyPlan &&
         `Story repos & branches: see \`STORY_REPOS.md\` or run \`jtao-bridge bug show ${card.id}\`.`,
     ]

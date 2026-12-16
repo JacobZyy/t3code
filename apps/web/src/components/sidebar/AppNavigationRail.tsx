@@ -52,7 +52,7 @@ export function useAppSidebarMode(): AppSidebarMode {
   });
   const isModal = isAppModalPage(pathname);
   const activeLocation = isModal
-    ? parseAppHref(getAppModalReturnHref() ?? "/")
+    ? parseAppHref(getAppModalReturnHref() ?? "/assistant")
     : { pathname, searchStr };
   const mode = resolveSidebarMode(activeLocation.pathname, activeLocation.searchStr);
 
@@ -225,14 +225,6 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
     >
       <div className="flex flex-col items-center gap-1.5">
         <RailButton
-          item="home"
-          label={gt`Sessions (Home)`}
-          active={props.mode === "home"}
-          icon={HomeIcon}
-          onClick={handleSelectHome}
-        />
-
-        <RailButton
           item="assistant"
           label={gt`Assistant`}
           active={props.mode === "assistant"}
@@ -294,6 +286,13 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
       </div>
 
       <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+        <RailButton
+          item="home"
+          label={gt`Sessions (Home)`}
+          active={props.mode === "home"}
+          icon={HomeIcon}
+          onClick={handleSelectHome}
+        />
         <SharedTooltipTrigger
           side="right"
           label={connectionLabel}

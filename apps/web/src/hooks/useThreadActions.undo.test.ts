@@ -46,11 +46,6 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => router }));
 vi.mock("./useSettings", () => ({ useClientSettings: () => false }));
-vi.mock("./useHandleNewThread", () => ({
-  useNewThreadHandler: () => async () => {
-    router.state.location.href = "/draft/project";
-  },
-}));
 vi.mock("../composerDraftStore", () => ({ useComposerDraftStore: () => vi.fn() }));
 vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.fn() }));
 vi.mock("../terminalUiStateStore", () => ({ useTerminalUiStateStore: () => vi.fn() }));
@@ -176,6 +171,8 @@ describe("archive Undo", () => {
       };
       const actions = useThreadActions();
       await actions.archiveThread(target);
+      expect(router.navigate).toHaveBeenCalledWith({ to: "/home", replace: true });
+      router.navigate.mockClear();
       expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
       expect(add).not.toHaveBeenCalled();
       // The unarchive reply arrives before the shell stream lists the thread again.
@@ -210,29 +207,29 @@ describe("archive Undo", () => {
 });
 
 describe("archive navigation", () => {
-  it.each([{ type: "REPLACE", destination: "/", expected: "/draft/project" }])(
-    "ends at $expected after a $type to $destination while archiving",
-    async (route) => {
-      router.state.location.href = "/undo-env/thread";
-      router.state.matches[0]!.params = {
-        environmentId: target.environmentId,
-        threadId: target.threadId,
-      };
-      let finishArchive!: () => void;
-      commands.archive.mockReturnValue(
-        new Promise((resolve) => {
-          finishArchive = () => resolve({ _tag: "Success", value: undefined });
-        }),
-      );
-      const archived = useThreadActions().archiveThread(target);
-      router.state.location.href = route.destination;
-      for (const listener of router.history.listeners) listener({ action: { type: route.type } });
-      finishArchive();
-      expect((await archived)._tag).toBe("Success");
-      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived" });
-      expect(router.state.location.href).toBe(route.expected);
-    },
-  );
+  it.each([
+    { threadId: target.threadId, expected: "/home" },
+    { threadId: ThreadId.make("thread:assistant:project"), expected: "/assistant" },
+  ])("ends at $expected after a missing-thread redirect while archiving", async (route) => {
+    router.state.location.href = "/undo-env/thread";
+    router.state.matches[0]!.params = {
+      environmentId: target.environmentId,
+      threadId: route.threadId,
+    };
+    let finishArchive!: () => void;
+    commands.archive.mockReturnValue(
+      new Promise((resolve) => {
+        finishArchive = () => resolve({ _tag: "Success", value: undefined });
+      }),
+    );
+    const archived = useThreadActions().archiveThread({ ...target, threadId: route.threadId });
+    router.state.location.href = route.expected;
+    for (const listener of router.history.listeners) listener({ action: { type: "REPLACE" } });
+    finishArchive();
+    expect((await archived)._tag).toBe("Success");
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived" });
+    expect(router.navigate).toHaveBeenCalledWith({ to: route.expected, replace: true });
+  });
 });
 
 describe("delete navigation", () => {
@@ -249,6 +246,7 @@ describe("delete navigation", () => {
       });
       expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
       expect(router.navigate).toHaveBeenCalledTimes(fallsBack ? 1 : 0);
+      if (fallsBack) expect(router.navigate).toHaveBeenCalledWith({ to: "/home", replace: true });
       expect(router.history.listeners.size).toBe(0);
     },
   );

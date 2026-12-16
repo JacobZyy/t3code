@@ -1,4 +1,8 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -94,7 +98,12 @@ function LinkedThread({ link, canManage }: { link: BugThreadLink; canManage: boo
       unlinkLabel={gt`Unlink thread ${{ title }}`}
       onUnlink={canManage ? () => unlinkBugThread({ bugId, environmentId, threadId }) : null}
     >
-      <ThreadLinkButton title={title} threadRef={live ? ref : null} draftId={draftId} />
+      <ThreadLinkButton
+        projectRef={live ? scopeProjectRef(environmentId, shell.projectId) : null}
+        title={title}
+        threadRef={live ? ref : null}
+        draftId={draftId}
+      />
     </BugLinkRow>
   );
 }

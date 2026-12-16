@@ -443,7 +443,7 @@ it("a draft opened with a pull request chip starts with the caret after the chip
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/home"] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
@@ -982,7 +982,7 @@ it("leaves a deleted thread's link when the environment has no other threads", a
     router: false,
   });
 
-  expect(await leftDeletedThread).toBe("/");
+  expect(await leftDeletedThread).toBe("/home");
 });
 
 it("a delegated thread names its source by the environment's current name in both places", async () => {

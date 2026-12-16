@@ -11,33 +11,35 @@ import {
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
 
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
-import { seedDraftModelSelection } from "~/lib/seedDraftModelSelection";
-import { cn, newAssistantCoordinatorThreadId, newDraftId } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import {
   useAllEnvironmentShellsBootstrapped,
   useHiddenThreadKeys,
   useProjects,
 } from "~/state/entities";
-import { readEnvironment } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { environmentThreadShells } from "~/state/threads";
 import { useThreadPopout } from "~/threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative } from "~/threadRoutes";
 import ChatView from "../ChatView";
+import { NoProjectsHero } from "../NoProjectsHero";
+import { SidebarInset } from "../ui/sidebar";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { AssistantThreadDrawer } from "./AssistantThreadDrawer";
+import {
+  assistantCoordinatorLogicalKey,
+  ensureAssistantCoordinatorDraft,
+} from "./assistantCoordinatorDraft";
 import {
   resolveAssistantCoordinatorThread,
   resolveDefaultAssistantProject,
@@ -54,7 +56,7 @@ function useCoordinator(project: EnvironmentProject | undefined) {
     (shells) => resolveAssistantCoordinatorThread(shells)?.id ?? null,
   );
   const hiddenKeys = useHiddenThreadKeys();
-  const key = projectRef && `assistant:${scopedProjectKey(projectRef)}`;
+  const key = projectRef && assistantCoordinatorLogicalKey(projectRef);
   const draftKey = useComposerDraftStore((store) =>
     key ? store.logicalProjectDraftThreadKeyByLogicalProjectKey[key] : null,
   );
@@ -63,21 +65,9 @@ function useCoordinator(project: EnvironmentProject | undefined) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reserve a native draft in the composer store only after the live shell confirms no coordinator exists.
   useEffect(() => {
-    if (!ready || !canOperate || serverId || draft || !project || !projectRef || !key) return;
-    const store = useComposerDraftStore.getState();
-    const existing = store.logicalProjectDraftThreadKeyByLogicalProjectKey[key];
-    if (existing && store.getDraftSession(DraftId.make(existing))) return;
-    const settings =
-      readEnvironment(project.environmentId)?.serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS;
-    const id = newDraftId();
-    store.setLogicalProjectDraftThreadId(key, projectRef, id, {
-      threadId: newAssistantCoordinatorThreadId(),
-      runtimeMode: resolveProjectSettings(settings, project.id, project).settings
-        .defaultRuntimeMode,
-      environmentSelection: "manual",
-    });
-    seedDraftModelSelection(id, projectRef);
-  }, [ready, canOperate, serverId, draft, project, key, projectRef]);
+    if (!ready || !canOperate || serverId || draft || !projectRef) return;
+    ensureAssistantCoordinatorDraft(projectRef);
+  }, [ready, canOperate, serverId, draft, projectRef]);
 
   // Keep the draft target until native promotion moves the composer to the server.
   const threadId = serverId ?? draft?.threadId;
@@ -126,66 +116,70 @@ export function AssistantChatView({
   );
   const poppedOut = useThreadPopout(threadRef) !== undefined;
 
+  if (!projectKey && !project) return bootstrapped ? <NoProjectsHero /> : null;
+
   return (
-    <>
-      {/* Pin the Inbox choice so activity in another project cannot switch the open composer. */}
-      {bootstrapped && !projectKey && selectedKey && selectedKey !== inboxProject && (
-        <Navigate
-          from="/assistant"
-          to="/assistant"
-          search={(prev) => ({ ...prev, inboxProject: selectedKey })}
-          replace
-        />
-      )}
-      <div
-        {...workspaceAreaProps("assistant", 1)}
-        className={cn(
-          "flex min-h-0 min-w-0 flex-1 flex-col",
-          // Keep ChatView's fixed title bar controls inside its own column beside the drawer.
-          drawerRef && "contain-layout @max-[46rem]/assistant:hidden",
-        )}
-      >
-        {threadRef && !poppedOut ? (
-          <ChatView
-            key={selectedKey}
-            {...threadRef}
-            {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
-            onSelectProject={selectProject}
-            reserveTitleBarControlInset={!drawerRef}
-            forceExpandedMobileComposer
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+      <div className="@container/assistant flex min-h-0 flex-1">
+        {/* Pin the Inbox choice so activity in another project cannot switch the open composer. */}
+        {bootstrapped && !projectKey && selectedKey && selectedKey !== inboxProject && (
+          <Navigate
+            from="/assistant"
+            to="/assistant"
+            search={(prev) => ({ ...prev, inboxProject: selectedKey })}
+            replace
           />
-        ) : (
-          <>
-            <WorkspacePageHeader
-              electron={isElectron}
-              reserveNativeControls={isElectron && !drawerRef}
-            >
-              <h1 className="truncate text-sm font-semibold">
-                {project?.title ?? gt`Project unavailable`}
-              </h1>
-            </WorkspacePageHeader>
-            {threadRef ? (
-              <PoppedOutThreadState threadRef={threadRef} />
-            ) : (
-              <p role="status" className="m-auto text-sm text-muted-foreground">
-                {!project
-                  ? gt`Project unavailable`
-                  : project.archivedAt != null
-                    ? gt`Project archived`
-                    : unavailable
-                      ? gt`Thread unavailable`
-                      : gt`Loading the thread…`}
-              </p>
-            )}
-          </>
+        )}
+        <div
+          {...workspaceAreaProps("assistant", 1)}
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col",
+            // Keep ChatView's fixed title bar controls inside its own column beside the drawer.
+            drawerRef && "contain-layout @max-[46rem]/assistant:hidden",
+          )}
+        >
+          {threadRef && !poppedOut ? (
+            <ChatView
+              key={selectedKey}
+              {...threadRef}
+              {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
+              onSelectProject={selectProject}
+              reserveTitleBarControlInset={!drawerRef}
+              forceExpandedMobileComposer
+            />
+          ) : (
+            <>
+              <WorkspacePageHeader
+                electron={isElectron}
+                reserveNativeControls={isElectron && !drawerRef}
+              >
+                <h1 className="truncate text-sm font-semibold">
+                  {project?.title ?? gt`Project unavailable`}
+                </h1>
+              </WorkspacePageHeader>
+              {threadRef ? (
+                <PoppedOutThreadState threadRef={threadRef} />
+              ) : (
+                <p role="status" className="m-auto text-sm text-muted-foreground">
+                  {!project
+                    ? gt`Project unavailable`
+                    : project.archivedAt != null
+                      ? gt`Project archived`
+                      : unavailable
+                        ? gt`Thread unavailable`
+                        : gt`Loading the thread…`}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        {drawerRef && (
+          <AssistantThreadDrawer
+            threadRef={drawerRef}
+            coordinatorRef={poppedOut ? null : threadRef}
+          />
         )}
       </div>
-      {drawerRef && (
-        <AssistantThreadDrawer
-          threadRef={drawerRef}
-          coordinatorRef={poppedOut ? null : threadRef}
-        />
-      )}
-    </>
+    </SidebarInset>
   );
 }

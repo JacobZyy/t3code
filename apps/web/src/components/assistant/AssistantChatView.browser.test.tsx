@@ -20,6 +20,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { EMPTY_OVERVIEW_COUNTS } from "~/components/jtao/format";
 import { refreshJtaoOverview } from "~/components/jtao/jtaoStore";
+import { readLastHomeHref, rememberHomeHref } from "~/components/jtao/routeState";
 import type { WorkItemProgress } from "~/components/jtao/types";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
@@ -88,6 +89,40 @@ function expectThreadCard(row: Element, projectName: string, title: string) {
   expect(lines[2]!.textContent).toContain("Render scenarios");
   expect(lines[2]!.querySelectorAll("svg")).toHaveLength(2);
 }
+
+it("replaces cold entry with Assistant and returns there in one Back from a Home draft", async () => {
+  const coordinator = threadWithHistory("thread:assistant:landing", 1);
+  using _environment = installFakeEnvironment([coordinator]);
+  const router = await assistantRouter("/");
+  const previousHome = readLastHomeHref();
+  using _home = { [Symbol.dispose]: () => rememberHomeHref(previousHome) };
+  rememberHomeHref("/home");
+  await using screen = await render(<AppRoot router={router} />, {
+    // AppRoot owns the router and translation provider.
+    router: false,
+    locale: false,
+  });
+  await expectCoordinatorPrompt(coordinator.id);
+  expect(router.state.location.pathname).toBe("/assistant");
+  expect(router.history.canGoBack()).toBe(false);
+
+  const paths: string[] = [];
+  const unsubscribe = router.history.subscribe(({ location }) => paths.push(location.pathname));
+  using _subscription = { [Symbol.dispose]: unsubscribe };
+  await screen.getByTestId("nav-rail-home").click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/draft\//));
+  await expect.element(screen.getByTestId("nav-rail-home")).toHaveAttribute("aria-pressed", "true");
+  expect(paths[0]).toBe("/home");
+  const store = useComposerDraftStore.getState();
+  const draft = store.getDraftSessionByProjectRef(projectRef)!;
+  using _draft = { [Symbol.dispose]: () => store.clearDraftThread(draft.draftId) };
+  expect(router.state.location.pathname).toBe(`/draft/${draft.draftId}`);
+
+  router.history.back();
+  await expectCoordinatorPrompt(coordinator.id);
+  expect(router.state.location.pathname).toBe("/assistant");
+  expect(router.history.canGoBack()).toBe(false);
+});
 
 it("hydrates even an unselected coordinator's outline by default and keeps the parent behind its drawer", async () => {
   const coordinator = threadWithHistory("thread:assistant:family", 1);

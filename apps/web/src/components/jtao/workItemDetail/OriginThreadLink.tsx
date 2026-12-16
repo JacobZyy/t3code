@@ -1,14 +1,20 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { DraftId, useComposerDraftStore } from "../../../composerDraftStore";
-import { useVisibleThreadShells } from "../../../state/entities";
+import { environmentThreadShells } from "../../../state/threads";
 import { ThreadLinkButton, useDraftTitle } from "../ThreadLinkButton";
 import type { WorkItemProgress } from "../types";
 
+const emptyShells = Atom.make<readonly EnvironmentThreadShell[]>([]);
+
 function useOriginThreadShell(threadId: string | undefined) {
-  const threads = useVisibleThreadShells(Boolean(threadId));
+  const threads = useAtomValue(
+    threadId ? environmentThreadShells.visibleThreadShellsAtom : emptyShells,
+  );
   let archived: EnvironmentThreadShell | null = null;
   for (const thread of threads) {
     if (thread.id !== threadId || thread.deletedAt) continue;
@@ -47,6 +53,7 @@ export function OriginThreadLink({
       <span className="grid min-w-0 max-w-full">
         <ThreadLinkButton
           title={draftTitle || shell?.title.trim() || threadId.slice(0, 8)}
+          projectRef={live ? scopeProjectRef(shell.environmentId, shell.projectId) : null}
           threadRef={live ? scopeThreadRef(shell.environmentId, shell.id) : null}
           draftId={draftId}
         />

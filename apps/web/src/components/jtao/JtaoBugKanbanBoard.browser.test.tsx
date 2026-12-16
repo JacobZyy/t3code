@@ -19,7 +19,7 @@ import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
-import { useComposerDraftStore } from "../../composerDraftStore";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { Route as JtaoRoute } from "../../routes/_chat.jtao";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -27,6 +27,10 @@ import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
+import {
+  assistantCoordinatorLogicalKey,
+  ensureAssistantCoordinatorDraft,
+} from "../assistant/assistantCoordinatorDraft";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -181,15 +185,19 @@ function LocalBugBoard({ canOperate = true }: { canOperate?: boolean }) {
 
 function readBugDraft(projectId: ProjectId) {
   const drafts = useComposerDraftStore.getState();
-  const draft = drafts.getDraftSessionByProjectRef({
+  const key = assistantCoordinatorLogicalKey({
     environmentId: LOCAL_PROJECT.environmentId,
     projectId,
   });
-  if (!draft) throw new Error(`No draft for project ${projectId}`);
+  const id = drafts.logicalProjectDraftThreadKeyByLogicalProjectKey[key];
+  const draftId = id && DraftId.make(id);
+  const draft = draftId && drafts.getDraftSession(draftId);
+  if (!draftId || !draft) throw new Error(`No draft for project ${projectId}`);
   return {
     ...draft,
-    prompt: drafts.getComposerDraft(draft.draftId)?.prompt,
-    [Symbol.dispose]: () => drafts.clearDraftThread(draft.draftId),
+    draftId,
+    prompt: drafts.getComposerDraft(draftId)?.prompt,
+    [Symbol.dispose]: () => drafts.clearDraftThread(draftId),
   };
 }
 
@@ -321,6 +329,7 @@ it.each([
       projectId,
       title: card.title,
     });
+    expect(draft.threadId).toMatch(/^thread:assistant:/);
     expect(draft.envMode).toBe("local");
     expect(draft.prompt).not.toContain(card.description);
     expect(draft.prompt?.split("\n")).toEqual([
@@ -329,11 +338,47 @@ it.each([
       `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
     ]);
     const router = screen.router!;
+    expect(router.state.location.pathname).toBe("/assistant");
+    expect(router.state.location.search).toEqual({ project: "local:commerce" });
     await act(() => router.navigate({ to: "/jtao", search: { mode: "bugs" } }));
     await linkedDraft.click();
-    expect(router.state.location.pathname).toBe(`/draft/${draft.draftId}`);
+    expect(router.state.location).toMatchObject({
+      pathname: "/assistant",
+      search: { project: "local:commerce" },
+    });
   },
 );
+
+it("appends bug context once to the existing coordinator without losing unsent text", async () => {
+  const { environmentId, id: projectId } = LOCAL_PROJECT;
+  const threadId = ThreadId.make("thread:assistant:commerce");
+  const ref = { environmentId, threadId };
+  const projectRef = { environmentId, projectId };
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
+  using _threads = seedAtom(environmentThreadShells.threadShellsForProjectRefsAtom([projectRef]), [
+    makeThreadFixture({ environmentId, projectId, id: threadId }),
+  ]);
+  const link = vi.fn((_request: Request) => Response.json(BUG));
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/threads/link": link,
+  });
+  const store = useComposerDraftStore.getState();
+  store.setPrompt(ref, "Unsent notes  ");
+  using _cleanup = { [Symbol.dispose]: () => store.setPrompt(ref, "") };
+  await using screen = await render(<LocalBugBoard />);
+  const intervene = screen.getByRole("button", { name: "Intervene in a T3 thread" });
+  await intervene.click();
+  const prompt = store.getComposerDraft(ref)?.prompt;
+  expect(prompt).toMatch(/^Unsent notes  \n\nInvestigate bug:/);
+  await intervene.click();
+  expect(store.getComposerDraft(ref)?.prompt).toBe(prompt);
+  expect(screen.router!.state.location).toMatchObject({
+    pathname: "/assistant",
+    search: { project: "local:commerce" },
+  });
+  expect(await link.mock.calls[0]![0].json()).toMatchObject({ environmentId, projectId, threadId });
+});
 
 it("creates a local story project with each bound checkout once and opens its draft", async () => {
   const { environmentId } = LOCAL_PROJECT;
@@ -386,11 +431,15 @@ it("creates a local story project with each bound checkout once and opens its dr
     },
   });
   const ref = { environmentId, projectId };
-  expect(useComposerDraftStore.getState().getDraftSessionByProjectRef(ref)).toBeNull();
+  expect(
+    useComposerDraftStore.getState().logicalProjectDraftThreadKeyByLogicalProjectKey[
+      assistantCoordinatorLogicalKey(ref)
+    ],
+  ).toBeUndefined();
   const created = { ...project, id: projectId };
   projects.set([LOCAL_PROJECT, created]);
   using _created = seedAtom(environmentProjects.projectAtom(ref), created);
-  await vi.waitFor(() => expect(screen.router!.state.location.pathname).toMatch(/^\/draft\//));
+  await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/assistant"));
   using draft = readBugDraft(projectId);
   expect(draft.envMode).toBe("local");
   expect(draft.prompt?.split("\n").at(-1)).toBe(
@@ -443,11 +492,13 @@ function linkedWorkItem(link: typeof ACTIVE_LINK) {
   };
 }
 
-it("keeps the active worktree draft and branch open even when linking fails", async () => {
+it("keeps active worktree and branch context in Assistant even when linking fails", async () => {
   const { environmentId, id: projectId } = LOCAL_PROJECT;
   const worktreePath = "/worktrees/fix-checkout";
   using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
   using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
+  const existing = ensureAssistantCoordinatorDraft({ environmentId, projectId });
+  useComposerDraftStore.getState().setPrompt(existing.draftId, "Unsent worktree notes");
   const link = Promise.withResolvers<Response>();
   using _fetch = stubBugRequests(
     () => ({
@@ -472,12 +523,17 @@ it("keeps the active worktree draft and branch open even when linking fails", as
   await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
 
   using draft = readBugDraft(projectId);
-  expect(draft).toMatchObject({ envMode: "worktree", worktreePath, branch: ACTIVE_LINK.branch });
+  expect(draft).toMatchObject(existing);
+  expect(draft.prompt).toMatch(/^Unsent worktree notes\n\nInvestigate bug:/);
+  expect(draft.envMode).toBe("local");
+  expect(draft.prompt).toContain(
+    `Active worktree: ${worktreePath} (branch: ${ACTIVE_LINK.branch})`,
+  );
   expect(draft.prompt).not.toContain("STORY_REPOS.md");
-  expect(screen.router!.state.location.pathname).toBe(`/draft/${draft.draftId}`);
+  expect(screen.router!.state.location.pathname).toBe("/assistant");
   link.resolve(Response.json({ error: "Bridge offline" }, { status: 503 }));
   await expect.element(page.getByText("Bridge offline")).toBeVisible();
-  expect(screen.router!.state.location.pathname).toBe(`/draft/${draft.draftId}`);
+  expect(screen.router!.state.location.pathname).toBe("/assistant");
 });
 
 it("links, opens and unlinks threads and work items by environment and workspace", async () => {
@@ -507,6 +563,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
   const item = { ...ACTIVE_LINK, workspacePath: "/repos/api", title: "Check API response" };
   let card: BugCard = { ...BUG, linkedThreads: [thread], linkedWorkItems: [ACTIVE_LINK] };
   await using _target = await visitHomeThread(current);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
   using _shells = seedThreads(recent, current, live, {
     ...recent,
     id: ThreadId.make("archived"),
@@ -571,6 +628,11 @@ it("links, opens and unlinks threads and work items by environment and workspace
   await dialog.getByRole("button", { name: "Close" }).click();
   await expectLinks(article);
   await expect.element(article.getByRole("button", { name: /Unlink/ })).not.toBeInTheDocument();
+  await article.getByRole("button", { name: current.title, exact: true }).click();
+  expect(screen.router!.state.location).toMatchObject({
+    pathname: "/assistant",
+    search: { project: "local:commerce", env: environmentId, thread: threadId },
+  });
   await article.getByRole("button", { name: live.title, exact: true }).click();
   expect(screen.router!.state.location.pathname).toBe("/remote/checkout");
   await article.getByRole("link", { name: item.title }).click();

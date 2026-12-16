@@ -43,7 +43,12 @@ describe("board navigation", () => {
   it("keeps the rail in place and preserves the Home sidebar's width and collapse state", async () => {
     await page.viewport(1280, 800);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    await using screen = await render(<NavigationLayout />);
+    await using screen = await render(<NavigationLayout />, { router: "/home" });
+    expect(
+      Array.from(screen.container.querySelectorAll("[data-testid^='nav-rail-']"), (item) =>
+        item.getAttribute("data-testid"),
+      ),
+    ).toEqual(["nav-rail-assistant", "nav-rail-jtao", "nav-rail-bugs", "nav-rail-home"]);
     const home = screen.getByTestId("nav-rail-home");
     const workItems = screen.getByTestId("nav-rail-jtao");
     const bugs = screen.getByTestId("nav-rail-bugs");
@@ -105,7 +110,7 @@ describe("board navigation", () => {
     for (const [mode, href] of [
       ["bugs", "/jtao?mode=bugs"],
       ["jtao", "/jtao"],
-      ["home", "/"],
+      ["home", "/home"],
     ]) {
       await expect.element(toggle).toBeVisible();
       expect(title.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(

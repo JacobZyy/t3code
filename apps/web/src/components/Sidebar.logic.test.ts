@@ -312,6 +312,7 @@ describe("getFallbackThreadIdAfterDelete", () => {
   });
 
   it.each([
+    ["assistant coordinator", { id: ThreadId.make("thread:assistant:project") }],
     ["settled", { settledOverride: "settled", settledAt: "2026-03-09T10:06:00.000Z" }],
     [
       "subagent",

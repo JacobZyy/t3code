@@ -24,6 +24,7 @@ import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
 import {
   buildThreadRouteParams,
+  threadLandingPath,
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
   type ThreadRouteRenderState,
@@ -182,9 +183,9 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      // A navigation under way, such as archive opening the project's draft, is not replaced.
+      // A navigation under way, such as deletion opening the next thread, is not replaced.
       if (!background && !navigating) {
-        void navigate({ to: "/", replace: true });
+        void navigate({ to: threadLandingPath(target.threadRef.threadId), replace: true });
       }
     }
   }, [background, bootstrapComplete, navigate, navigating, renderState, target]);

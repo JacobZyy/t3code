@@ -3,22 +3,27 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { AssistantChatView } from "../components/assistant/AssistantChatView";
 import { parseAssistantRouteSearch } from "../components/assistant/routeState";
-import { SidebarInset } from "../components/ui/sidebar";
+import { HostedEmptyState } from "../components/HostedEmptyState";
+import { useEnvironments } from "../state/environments";
 import { resolveThreadRouteRef } from "../threadRoutes";
 
 function AssistantPage() {
   const { project, inboxProject, env, thread } = Route.useSearch();
+  const { authGateState } = Route.useRouteContext();
+  const { environments, isReady } = useEnvironments();
+
+  if (authGateState.status === "hosted-static") {
+    if (!isReady) return null;
+    if (environments.length === 0) return <HostedEmptyState />;
+  }
+
   const threadRef =
     thread && isAssistantCoordinatorThreadId(thread)
       ? null
       : resolveThreadRouteRef({ environmentId: env, threadId: thread });
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden">
-      <div className="@container/assistant flex min-h-0 flex-1">
-        <AssistantChatView projectKey={project} inboxProject={inboxProject} drawerRef={threadRef} />
-      </div>
-    </SidebarInset>
+    <AssistantChatView projectKey={project} inboxProject={inboxProject} drawerRef={threadRef} />
   );
 }
 
