@@ -25,6 +25,13 @@ export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );
 
+export const MCP_DIRECT_TOOLS = [
+  "orchestrator_capabilities",
+  "delegate_task",
+  "t3_confirm_action",
+  "task_status",
+] as const;
+
 export type McpToolExposureMode = "deferred" | "deferred-proxy";
 
 export function parseMcpToolExposureMode(

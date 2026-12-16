@@ -247,6 +247,18 @@ const projection: OrchestrationV2ThreadProjection = {
 };
 
 describe("pending v2 questions", () => {
+  it("drops a dismissed confirmation even while its message card is still in history", () => {
+    const { userInputs } = derivePendingThreadRequests({
+      turnItems: projection.turnItems,
+      runtimeRequests: projection.runtimeRequests.map((request) => ({
+        ...request,
+        status: "resolved" as const,
+        resolvedAt: v2Now,
+      })),
+    });
+    expect(userInputs).toEqual([]);
+  });
+
   it("only submits immediately for an answerable single-choice message", () => {
     const [request] = derivePendingThreadRequests(projection).userInputs;
     if (!request) throw new Error("Expected a message request");

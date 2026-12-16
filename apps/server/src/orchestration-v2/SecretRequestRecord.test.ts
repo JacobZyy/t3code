@@ -522,7 +522,8 @@ it.effect.each(["answer", "new message", "queued start"] as const)(
           creationSource: "web",
         });
       if (action === "queued start") yield* send("queue_after_active");
-      const requestId = RuntimeRequestId.make("confirmation");
+      const requestId = RuntimeRequestId.make("confirm:ask");
+      const ordinaryId = RuntimeRequestId.make("question:ordinary");
       const questions = [
         {
           id: "choice",
@@ -540,6 +541,14 @@ it.effect.each(["answer", "new message", "queued start"] as const)(
         threadId,
         runId,
         requestId,
+        questions,
+      });
+      yield* orchestrator.dispatch({
+        type: "user_input_request.create",
+        commandId: CommandId.make("ordinary"),
+        threadId,
+        runId,
+        requestId: ordinaryId,
         questions,
       });
       const pending = yield* orchestrator.getThreadProjection(threadId);
@@ -579,6 +588,7 @@ it.effect.each(["answer", "new message", "queued start"] as const)(
       }
       const after = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(after.runtimeRequests.find((r) => r.id === requestId)?.status, "resolved");
+      assert.equal(after.runtimeRequests.find((r) => r.id === ordinaryId)?.status, "pending");
       const status = action === "answer" ? "completed" : "cancelled";
       assert.equal(after.nodes.find((n) => n.id === request.nodeId)?.status, status);
       assert.equal(after.turnItems.find((i) => i.id === card?.id)?.status, status);

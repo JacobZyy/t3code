@@ -3592,10 +3592,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
-      // A question may have arrived after the user queued this message.
+      // A confirmation may have arrived after the user queued this message.
       const dismissals = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-      if (shouldDismissMessageQuestions(queuedMessage)) {
-        yield* dismissMessageQuestions(
+      if (shouldDismissConfirmations(queuedMessage)) {
+        yield* dismissConfirmations(
           { commandId, threadId },
           projection,
           dismissals,
@@ -8336,12 +8336,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     (message.creationSource === "web" || message.creationSource === "mobile") &&
     message.scheduledTaskId === undefined;
 
-  const shouldDismissMessageQuestions = (message: Parameters<typeof isClientUserMessage>[0]) =>
+  const shouldDismissConfirmations = (message: Parameters<typeof isClientUserMessage>[0]) =>
     isClientUserMessage(message) &&
     message.notification === undefined &&
     !isNativeMaintenanceCommand(message);
 
-  const dismissMessageQuestions = Effect.fn("Orchestrator.dismissMessageQuestions")(function* (
+  const dismissConfirmations = Effect.fn("Orchestrator.dismissConfirmations")(function* (
     command: { readonly commandId: CommandId; readonly threadId: ThreadId },
     projection: OrchestrationV2ThreadProjection,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -8351,6 +8351,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         request.status === "pending" &&
         request.kind === "user_input" &&
+        request.id.startsWith("confirm:") &&
         request.responseCapability.type === "message"
       ) {
         yield* dispatchRuntimeRequestRespond(
@@ -9134,8 +9135,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const isFollowUp = command.steerFollowUpOfRunId !== undefined;
     const sentByUserFromClient = !isFollowUp && isClientUserMessage(command);
-    if (!isFollowUp && shouldDismissMessageQuestions(command)) {
-      yield* dismissMessageQuestions(command, projection, events, effects);
+    if (!isFollowUp && shouldDismissConfirmations(command)) {
+      yield* dismissConfirmations(command, projection, events, effects);
     }
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {

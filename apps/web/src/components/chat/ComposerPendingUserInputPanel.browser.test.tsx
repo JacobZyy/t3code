@@ -210,7 +210,20 @@ it("confirms a message with one click or digit and only allows dismissal once st
           responseMode: "message",
           responseCapability,
           dismissible: true,
-          questions: [{ ...prompt.questions[0]!, multiSelect: false }],
+          questions: [
+            {
+              ...prompt.questions[0]!,
+              multiSelect: false,
+              options: [
+                ...prompt.questions[0]!.options,
+                ...Array.from({ length: 8 }, (_, i) => ({
+                  label: `Option ${i + 2}`,
+                  value: `value-${i + 2}`,
+                  description: "",
+                })),
+              ],
+            },
+          ],
         },
       ]}
       cwd={undefined}
@@ -228,7 +241,8 @@ it("confirms a message with one click or digit and only allows dismissal once st
   await userEvent.click(choice);
   expect(onToggleOption).toHaveBeenCalledWith("question", "Incremental");
   expect(onAdvance).toHaveBeenCalledTimes(1);
-  await userEvent.keyboard("1");
+  await userEvent.keyboard("09");
+  expect(onToggleOption).toHaveBeenLastCalledWith("question", "value-9");
   expect(onAdvance).toHaveBeenCalledTimes(2);
 
   await expect.element(screen.getByText("1/1")).not.toBeInTheDocument();
