@@ -346,6 +346,15 @@ export interface ThreadPendingUserInput {
   readonly dismissible: boolean;
 }
 
+export function shouldAutoSubmitUserInput(request: ThreadPendingUserInput): boolean {
+  return (
+    request.responseMode === "message" &&
+    request.responseCapability !== "not_resumable" &&
+    request.questions.length === 1 &&
+    request.questions[0]?.multiSelect === false
+  );
+}
+
 export interface PendingThreadRequests {
   readonly approvals: ReadonlyArray<ThreadPendingApproval>;
   readonly userInputs: ReadonlyArray<ThreadPendingUserInput>;

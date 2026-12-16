@@ -72,6 +72,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 };
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
+const decodeConfirmation = Schema.decodeUnknownEffect(Schema.Struct({ requestId: Schema.String }));
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
 
@@ -291,6 +292,70 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
   ),
 );
 
+it.effect("t3_confirm_action returns the pending request on the calling thread", () => {
+  const dispatched: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (options: Array<{ label: string; description?: string }>) =>
+      server
+        .callTool({
+          name: "t3_confirm_action",
+          arguments: { header: "Release", prompt: "Publish?", options },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect(yield* call([{ label: "Only" }]).pipe(Effect.flip)).toMatchObject({
+      _tag: "InvalidParams",
+    });
+    expect(
+      yield* call([
+        { label: "Proceed", description: "Publish" },
+        { label: " proceed ", description: "Save draft" },
+      ]).pipe(Effect.flip),
+    ).toMatchObject({ _tag: "InvalidParams" });
+    const result = yield* call([{ label: "Publish", description: "Go live" }, { label: "Cancel" }]);
+    const response = yield* decodeConfirmation(result.structuredContent);
+    expect(dispatched).toEqual([
+      expect.objectContaining({
+        requestId: response.requestId,
+        type: "user_input_request.create",
+        threadId,
+        runId: "run:mcp-test",
+        questions: [
+          {
+            id: "choice",
+            header: "Release",
+            question: "Publish?",
+            options: [
+              { label: "Publish", description: "Go live" },
+              { label: "Cancel", description: "Cancel" },
+            ],
+          },
+        ],
+      }),
+    ]);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(McpProviderSessions.layer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: 1, storedEvents: [] });
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -326,6 +391,7 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
       McpHttpServer.layerMessageToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(NodeCrypto.layer),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
       ),
     ),

@@ -742,6 +742,34 @@ describe("mobile task permissions", () => {
     },
   );
 
+  it("submits the tapped message option instead of the previously rendered custom answer", async () => {
+    state.grantedEnvironments.add("secondary");
+    const requestId = RuntimeRequestId.make("confirm:language");
+    state.pendingRequests = {
+      approvals: [],
+      userInputs: [
+        {
+          requestId,
+          createdAt: "2026-09-05T00:00:00.000Z",
+          responseCapability: "message",
+          responseMode: "message",
+          dismissible: true,
+          questions: [state.question],
+        },
+      ],
+    };
+    useSelectedThreadRequests().onChangeUserInputCustomAnswer(requestId, state.question.id, "Rust");
+    await useSelectedThreadRequests().onSelectUserInputOption(
+      requestId,
+      state.question,
+      "TypeScript",
+    );
+    expect(state.answer).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "secondary",
+      input: { threadId: "thread", requestId, answers: { language: "TypeScript" } },
+    });
+  });
+
   it("keeps answer drafts editable after revocation while blocking their submission", async () => {
     state.pendingRequests = {
       approvals: [],

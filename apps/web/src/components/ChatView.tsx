@@ -1708,6 +1708,7 @@ export default function ChatView(props: ChatViewProps) {
     activePendingApproval,
     activePendingUserInput,
     activePendingIsResponding,
+    respondingUserInputRequestIds,
     respondingRequestIds,
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
@@ -4556,7 +4557,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
-                                respondingRequestIds={respondingRequestIds}
+                                respondingRequestIds={respondingUserInputRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}

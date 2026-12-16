@@ -1,7 +1,10 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  shouldAutoSubmitUserInput,
+  type ThreadUserInputQuestion,
+} from "@t3tools/client-runtime/state/thread-requests";
 import {
   markdownProseDirection,
   textDirection,
@@ -130,6 +133,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const count = props.pendingUserInput.questions.length;
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
+  const autoSubmit = props.canOperateThread && shouldAutoSubmitUserInput(props.pendingUserInput);
   const responseDisabled = !canRespond || isResponding;
   const setDirection = markdownProseDirection(
     props.pendingUserInput.questions
@@ -287,8 +291,13 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                       className={index > 0 ? "border-t border-border-subtle" : undefined}
                     >
                       <Pressable
-                        accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-                        accessibilityState={{ checked: selected, disabled: responseDisabled }}
+                        accessibilityRole={
+                          autoSubmit ? "button" : question.multiSelect ? "checkbox" : "radio"
+                        }
+                        accessibilityState={{
+                          checked: autoSubmit ? undefined : selected,
+                          disabled: responseDisabled,
+                        }}
                         disabled={responseDisabled}
                         className={cn(
                           "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
@@ -376,13 +385,15 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           onPress={props.onToggleCollapsed}
         />
         <View className="min-w-0 flex-1">
-          <Button
-            label={gt`Submit answers`}
-            fullWidth
-            tone={props.answers ? "primary" : "secondary"}
-            disabled={!props.canOperateThread || responseDisabled || props.answers === null}
-            onPress={() => void props.onSubmit()}
-          />
+          {!autoSubmit || props.answers !== null ? (
+            <Button
+              label={gt`Submit answers`}
+              fullWidth
+              tone={props.answers ? "primary" : "secondary"}
+              disabled={!props.canOperateThread || responseDisabled || props.answers === null}
+              onPress={() => void props.onSubmit()}
+            />
+          ) : null}
         </View>
         {stopButton(false)}
       </View>

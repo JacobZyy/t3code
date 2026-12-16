@@ -39,6 +39,7 @@ import {
   pruneResolvedUserInputDrafts,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
+  shouldAutoSubmitUserInput,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -75,19 +76,21 @@ function setUserInputDraftOption(
   requestKey: string,
   question: ThreadUserInputQuestion,
   value: string,
-): void {
+) {
   const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
+  const answer = togglePendingUserInputOptionSelection(
+    question,
+    seededDraft(current[requestKey], question),
+    value,
+  );
   appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
     ...current,
     [requestKey]: {
       ...current[requestKey],
-      [question.id]: togglePendingUserInputOptionSelection(
-        question,
-        seededDraft(current[requestKey], question),
-        value,
-      ),
+      [question.id]: answer,
     },
   });
+  return answer;
 }
 
 function setUserInputDraftCustomAnswer(
@@ -325,7 +328,17 @@ export function useSelectedThreadRequests() {
         return;
       }
     }
-    setUserInputDraftOption(requestKey, question, value);
+    const answer = setUserInputDraftOption(requestKey, question, value);
+    if (
+      activePendingUserInput?.requestId === requestId &&
+      shouldAutoSubmitUserInput(activePendingUserInput)
+    ) {
+      return submitUserInput(
+        buildPendingUserInputAnswers(activePendingUserInput.questions, {
+          [question.id]: answer,
+        }),
+      );
+    }
   };
 
   const onChangeUserInputCustomAnswer = (
@@ -380,12 +393,12 @@ export function useSelectedThreadRequests() {
     return result;
   };
 
-  const onSubmitUserInput = async () => {
+  const submitUserInput = async (answers: typeof activePendingUserInputAnswers) => {
     if (
       !selectedThreadShell ||
       !activePendingUserInput ||
       activePendingUserInput.responseCapability === "not_resumable" ||
-      !activePendingUserInputAnswers ||
+      !answers ||
       !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
     ) {
       return;
@@ -443,7 +456,7 @@ export function useSelectedThreadRequests() {
       input: {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
-        answers: activePendingUserInputAnswers,
+        answers,
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
           : {}),
@@ -504,7 +517,7 @@ export function useSelectedThreadRequests() {
     onRespondToApproval,
     onSelectUserInputOption,
     onChangeUserInputCustomAnswer,
-    onSubmitUserInput,
+    onSubmitUserInput: () => submitUserInput(activePendingUserInputAnswers),
     onDismissUserInput,
   };
 }

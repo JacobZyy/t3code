@@ -36,10 +36,11 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
-  type NodeId,
+  NodeId,
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
+  OrchestrationV2MessageQuestions,
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
@@ -829,6 +830,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "user_input_request.create":
     case "secret_request.record":
     case "link_request.record":
     case "feedback_request.record":
@@ -841,6 +843,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
 }
 
 // Validate before resolving the request: adapters may otherwise coerce unusable answers.
+const decodeMessageQuestions = Schema.decodeUnknownEffect(OrchestrationV2MessageQuestions);
 const decodeUserInputAnswers = Schema.decodeUnknownEffect(
   Schema.Record(
     Schema.String,
@@ -3589,8 +3592,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      // A question may have arrived after the user queued this message.
+      const dismissals = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+      if (shouldDismissMessageQuestions(queuedMessage)) {
+        yield* dismissMessageQuestions(
+          { commandId, threadId },
+          projection,
+          dismissals,
+          yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]),
+        );
+      }
       yield* writeSystemEvents(
         [
+          ...(yield* Ref.get(dismissals)),
           ...(selectionChanged
             ? [
                 {
@@ -8313,6 +8327,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const isClientUserMessage = (
+    message:
+      | OrchestrationV2ConversationMessage
+      | Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+  ) =>
+    message.createdBy === "user" &&
+    (message.creationSource === "web" || message.creationSource === "mobile") &&
+    message.scheduledTaskId === undefined;
+
+  const shouldDismissMessageQuestions = (message: Parameters<typeof isClientUserMessage>[0]) =>
+    isClientUserMessage(message) &&
+    message.notification === undefined &&
+    !isNativeMaintenanceCommand(message);
+
+  const dismissMessageQuestions = Effect.fn("Orchestrator.dismissMessageQuestions")(function* (
+    command: { readonly commandId: CommandId; readonly threadId: ThreadId },
+    projection: OrchestrationV2ThreadProjection,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ): Effect.fn.Return<void, OrchestratorV2Error> {
+    for (const request of projection.runtimeRequests) {
+      if (
+        request.status === "pending" &&
+        request.kind === "user_input" &&
+        request.responseCapability.type === "message"
+      ) {
+        yield* dispatchRuntimeRequestRespond(
+          {
+            type: "runtime-request.respond",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: request.id,
+            decision: "cancel",
+          },
+          events,
+          effects,
+        );
+      }
+    }
+  });
+
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -9077,6 +9132,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    const isFollowUp = command.steerFollowUpOfRunId !== undefined;
+    const sentByUserFromClient = !isFollowUp && isClientUserMessage(command);
+    if (!isFollowUp && shouldDismissMessageQuestions(command)) {
+      yield* dismissMessageQuestions(command, projection, events, effects);
+    }
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
@@ -9216,11 +9276,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Client messages resume held queues; server continuations and scheduled tasks do not.
     // Provider failure or usage limits re-hold the queue.
     const worktreeSetupUnresolved = worktreeSetupPending(projection);
-    const sentByUserFromClient =
-      command.steerFollowUpOfRunId === undefined &&
-      command.createdBy === "user" &&
-      (command.creationSource === "web" || command.creationSource === "mobile") &&
-      command.scheduledTaskId === undefined;
     const heldRunsToRelease =
       sentByUserFromClient && startsOrQueuesRun && !worktreeSetupUnresolved
         ? projection.runs.filter((run) => run.status === "queued" && run.queueHeld === true)
@@ -12601,6 +12656,97 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: parentRun.providerInstanceId,
         occurredAt: now,
         payload: turnItem,
+      });
+    },
+  );
+
+  const dispatchUserInputRequestCreate = Effect.fn("Orchestrator.dispatchUserInputRequestCreate")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { type: "user_input_request.create" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { threadId, runId, requestId } = command;
+      const questions = yield* decodeMessageQuestions(command.questions).pipe(
+        mapDispatchError(command),
+      );
+      const { run, providerTurn } = yield* projectionStore
+        .getRunningTurnContext(threadId)
+        .pipe(mapDispatchError(command));
+      if (run?.id !== runId || run.rootNodeId === null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The run asking for confirmation is no longer active.",
+        });
+      }
+      const now = yield* DateTime.now;
+      const nodeId = NodeId.make("node:" + requestId);
+      const providerTurnId = providerTurn?.id ?? null;
+      const context = {
+        threadId,
+        runId,
+        nodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      };
+      const waiting = {
+        threadId,
+        runId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId,
+        nativeItemRef: null,
+        status: "waiting" as const,
+        startedAt: now,
+        completedAt: null,
+      };
+      const emitEvent = emit(events, command);
+      yield* emitEvent({
+        ...context,
+        type: "node.updated",
+        payload: {
+          ...waiting,
+          id: nodeId,
+          parentNodeId: run.rootNodeId,
+          rootNodeId: run.rootNodeId,
+          kind: "user_input_request",
+          countsForRun: false,
+          runtimeRequestId: requestId,
+          checkpointScopeId: null,
+        },
+      });
+      yield* emitEvent({
+        ...context,
+        type: "turn-item.updated",
+        payload: {
+          ...waiting,
+          id: TurnItemId.make("turn-item:" + requestId),
+          nodeId,
+          parentItemId: null,
+          ordinal: yield* projectionStore
+            .getNextTurnItemOrdinal(threadId)
+            .pipe(mapDispatchError(command)),
+          title: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId,
+          questions,
+          responseMode: "message",
+        },
+      });
+      yield* emitEvent({
+        ...context,
+        type: "runtime-request.updated",
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
       });
     },
   );
@@ -18841,6 +18987,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
+        break;
+      case "user_input_request.create":
+        yield* dispatchUserInputRequestCreate(command, events);
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);

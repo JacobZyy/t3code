@@ -12,6 +12,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
@@ -498,5 +499,88 @@ it.effect(
         (yield* orchestrator.getThreadShell(interrupted.threadId))?.pendingRuntimeRequest,
       );
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["answer", "new message", "queued start"] as const)(
+  "resolves a non-blocking confirmation on %s",
+  (action) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const { threadId, runId } = yield* seedRunningTurn("confirm");
+      const send = (type: "start_immediately" | "queue_after_active") =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("next"),
+          threadId,
+          messageId: MessageId.make("next"),
+          text: "Check the logs",
+          attachments: [],
+          dispatchMode: { type },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      if (action === "queued start") yield* send("queue_after_active");
+      const requestId = RuntimeRequestId.make("confirmation");
+      const questions = [
+        {
+          id: "choice",
+          header: "Confirm",
+          question: "Publish?",
+          options: [
+            { label: "Publish", description: "Publish now" },
+            { label: "Cancel", description: "Keep draft" },
+          ],
+        },
+      ];
+      yield* orchestrator.dispatch({
+        type: "user_input_request.create",
+        commandId: CommandId.make("ask"),
+        threadId,
+        runId,
+        requestId,
+        questions,
+      });
+      const pending = yield* orchestrator.getThreadProjection(threadId);
+      const request = pending.runtimeRequests.find((r) => r.id === requestId)!;
+      assert.include(request, { kind: "user_input", status: "pending" });
+      assert.deepEqual(request.responseCapability, { type: "message" });
+      assert.include(
+        pending.nodes.find((n) => n.id === request.nodeId)!,
+        { kind: "user_input_request", countsForRun: false, status: "waiting" },
+      );
+      const card = pending.turnItems.find((i) => i.nodeId === request.nodeId);
+      assert.isTrue(card?.type === "user_input_request" && card.responseMode === "message");
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("finish"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...pending.runs.find((r) => r.id === runId)!,
+          status: "completed",
+          completedAt: now,
+        },
+      });
+      if (action === "answer") {
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("answer"),
+          threadId,
+          requestId,
+          answers: { choice: "Publish" },
+        });
+      } else if (action === "queued start") {
+        yield* orchestrator.resumeQueuedRuns;
+      } else {
+        yield* send("start_immediately");
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runtimeRequests.find((r) => r.id === requestId)?.status, "resolved");
+      const status = action === "answer" ? "completed" : "cancelled";
+      assert.equal(after.nodes.find((n) => n.id === request.nodeId)?.status, status);
+      assert.equal(after.turnItems.find((i) => i.id === card?.id)?.status, status);
     }).pipe(Effect.provide(layerTest)),
 );

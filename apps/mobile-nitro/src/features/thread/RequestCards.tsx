@@ -6,6 +6,7 @@ import {
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
+  shouldAutoSubmitUserInput,
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -328,6 +329,7 @@ export function PendingUserInputCard(props: {
   const answers = buildPendingUserInputAnswers(request.questions, drafts);
   const canRespond = request.responseCapability !== "not_resumable";
   const disabled = !canRespond || responding;
+  const autoSubmit = props.canOperate && shouldAutoSubmitUserInput(request);
   const stop = props.onStop ? (
     <View
       layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
@@ -424,9 +426,11 @@ export function PendingUserInputCard(props: {
                     const description =
                       option.description !== option.label ? option.description : undefined;
                     const title = [option.label, description].filter(Boolean).join(", ");
-                    const selection = selected
-                      ? m(msg`${{ title }} (selected)`)
-                      : m(msg`${{ title }} (not selected)`);
+                    const selection = autoSubmit
+                      ? title
+                      : selected
+                        ? m(msg`${{ title }} (selected)`)
+                        : m(msg`${{ title }} (not selected)`);
                     return (
                       <View key={value}>
                         <View
@@ -467,9 +471,12 @@ export function PendingUserInputCard(props: {
                               items={[]}
                               onSelect={NOOP_SELECT}
                               accessibilityTitle={hint ? [selection, hint].join(". ") : selection}
-                              onPress={() =>
-                                selectUserInputOption(props.threadRef, request, question, value)
-                              }
+                              onPress={() => {
+                                selectUserInputOption(props.threadRef, request, question, value);
+                                if (autoSubmit) {
+                                  void submitUserInput(props.threadRef, request);
+                                }
+                              }}
                             />
                           )}
                         </View>
@@ -526,13 +533,15 @@ export function PendingUserInputCard(props: {
           />
         </View>
         <View layout={{ flex: 1 }}>
-          <Button
-            label={m(msg("Submit answers"))}
-            fullWidth
-            tone={answers ? "primary" : "secondary"}
-            disabled={!props.canOperate || disabled || answers === null}
-            onPress={() => void submitUserInput(props.threadRef, request)}
-          />
+          {!autoSubmit || answers !== null ? (
+            <Button
+              label={m(msg("Submit answers"))}
+              fullWidth
+              tone={answers ? "primary" : "secondary"}
+              disabled={!props.canOperate || disabled || answers === null}
+              onPress={() => void submitUserInput(props.threadRef, request)}
+            />
+          ) : null}
         </View>
         {stop}
       </View>

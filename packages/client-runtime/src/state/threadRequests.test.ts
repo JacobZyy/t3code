@@ -29,6 +29,7 @@ import {
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
   seedUserInputDraftAnswers,
+  shouldAutoSubmitUserInput,
   userInputDraftKey,
   type ApprovalResponder,
   type ThreadRequestsResolved,
@@ -246,6 +247,30 @@ const projection: OrchestrationV2ThreadProjection = {
 };
 
 describe("pending v2 questions", () => {
+  it("only submits immediately for an answerable single-choice message", () => {
+    const [request] = derivePendingThreadRequests(projection).userInputs;
+    if (!request) throw new Error("Expected a message request");
+    expect(shouldAutoSubmitUserInput(request)).toBe(true);
+    expect(shouldAutoSubmitUserInput({ ...request, responseCapability: "not_resumable" })).toBe(
+      false,
+    );
+    expect(
+      shouldAutoSubmitUserInput({
+        ...request,
+        questions: [...request.questions, ...request.questions],
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoSubmitUserInput({
+        ...request,
+        questions: request.questions.map((q) => ({ ...q, multiSelect: true })),
+      }),
+    ).toBe(false);
+    const { responseMode, ...live } = request;
+    expect(responseMode).toBe("message");
+    expect(shouldAutoSubmitUserInput({ ...live, responseCapability: "live" })).toBe(false);
+  });
+
   it("keeps message responses available after the originating runtime exits", () => {
     expect(projection.providerSessions).toEqual([]);
     expect(derivePendingThreadRequests(projection).userInputs).toEqual([

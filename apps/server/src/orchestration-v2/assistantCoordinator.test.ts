@@ -56,9 +56,19 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   assert.include(prompt, "delegate_task");
   assert.include(prompt, 'mode: "async"');
   assert.match(prompt, /L2 .*L1 read-only child.*before asking/);
-  assert.match(prompt, /Ask-First.*at most one critical decision.*concrete recommendation/);
-  assert.match(prompt, /reversible, low-impact defaults/);
-  assert.match(prompt, /explicit confirmation before making or delegating/);
+  assert.match(
+    prompt,
+    /clear, low-risk.*reversible defaults.*directly to workflow_work_create without waiting/,
+  );
+  assert.match(
+    prompt,
+    /Pause only.*high-impact ambiguity.*architectural fork.*external effects.*superseding active work/,
+  );
+  assert.match(
+    prompt,
+    /t3_confirm_action before ending.*2–4.*clickable options, recommended option first/,
+  );
+  assert.notInclude(prompt, "wait for their explicit confirmation");
   assert.match(prompt, /Before workflow_work_create.*acceptance criteria.*non-goals.*verify_spec/);
   assert.match(prompt, /coding nodes.*Stop Hook.*repo-wide checks.*final verify node/);
   assert.match(prompt, /review node.*opt-in/);

@@ -197,3 +197,50 @@ it("lets active option digits answer the question before type-to-focus types int
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a", "1"]);
 });
+
+it("confirms a message with one click or digit and only allows dismissal once stale", async () => {
+  const onToggleOption = vi.fn(() => true);
+  const onAdvance = vi.fn();
+  const onDismiss = vi.fn();
+  const confirmation = (responseCapability: "message" | "not_resumable", responding = false) => (
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[
+        {
+          ...prompt,
+          responseMode: "message",
+          responseCapability,
+          dismissible: true,
+          questions: [{ ...prompt.questions[0]!, multiSelect: false }],
+        },
+      ]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={responding ? [prompt.requestId] : []}
+      answers={{}}
+      questionIndex={0}
+      onToggleOption={onToggleOption}
+      onAdvance={onAdvance}
+      onDismiss={onDismiss}
+    />
+  );
+  await using screen = await render(confirmation("message"));
+  const choice = screen.getByRole("button", { name: /Incremental/ });
+  await userEvent.click(choice);
+  expect(onToggleOption).toHaveBeenCalledWith("question", "Incremental");
+  expect(onAdvance).toHaveBeenCalledTimes(1);
+  await userEvent.keyboard("1");
+  expect(onAdvance).toHaveBeenCalledTimes(2);
+
+  await expect.element(screen.getByText("1/1")).not.toBeInTheDocument();
+  await screen.rerender(confirmation("message", true));
+  await expect.element(choice).toBeDisabled();
+  await userEvent.keyboard("1");
+  expect(onAdvance).toHaveBeenCalledTimes(2);
+
+  await screen.rerender(confirmation("not_resumable"));
+  await expect.element(choice).toBeDisabled();
+  await userEvent.keyboard("1");
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss question without answering" }));
+  expect(onDismiss).toHaveBeenCalledWith(prompt.requestId);
+  expect(onAdvance).toHaveBeenCalledTimes(2);
+});

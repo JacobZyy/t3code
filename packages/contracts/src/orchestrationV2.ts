@@ -1754,6 +1754,13 @@ export const OrchestrationV2UserInputQuestion = Schema.Struct({
 });
 export type OrchestrationV2UserInputQuestion = typeof OrchestrationV2UserInputQuestion.Type;
 
+export const OrchestrationV2MessageQuestions = Schema.Array(
+  OrchestrationV2UserInputQuestion.mapFields((fields) => ({
+    ...fields,
+    options: fields.options.check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+  })),
+).check(Schema.isMinLength(1));
+
 const OrchestrationV2PlanArtifactBaseFields = {
   id: PlanId,
   threadId: ThreadId,
@@ -4351,6 +4358,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("user_input_request.create"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    requestId: RuntimeRequestId,
+    questions: OrchestrationV2MessageQuestions,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
