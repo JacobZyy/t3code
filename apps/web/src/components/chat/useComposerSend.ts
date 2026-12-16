@@ -2,7 +2,11 @@ import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import {
+  parseForgetComposerCommand,
+  isClearComposerCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -274,6 +278,8 @@ interface ComposerSendInput {
   readonly panelAnimationDurationMs: number;
   readonly keepFullHistory: boolean;
   /** `/clear` can arm a fresh session on this thread. */
+  readonly clearContext?: (() => void) | undefined;
+  readonly forgetTopic?: ((topic: string) => void) | undefined;
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
@@ -373,6 +379,8 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
+    clearContext,
+    forgetTopic,
     freshSessionAvailable,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -976,8 +984,17 @@ export function useComposerSend(input: ComposerSendInput) {
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null;
-    if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
-      armFreshSession(routeThreadKey);
+    const forget =
+      composerHoldsOnlyText && forgetTopic ? parseForgetComposerCommand(trimmed) : null;
+    if (
+      forget ||
+      (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed))
+    ) {
+      if (forget) {
+        if (!forget.topic) return;
+        forgetTopic?.(forget.topic);
+      } else if (clearContext) clearContext();
+      else armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";

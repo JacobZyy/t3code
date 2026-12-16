@@ -6,6 +6,7 @@ import {
   pendingGuestMessageCount,
   ProviderRequestKind,
 } from "@t3tools/contracts";
+import { preserveThreadContextFields } from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1286,6 +1287,9 @@ function preserveRunRecordedFields(
       ? { explicitQueue: current.explicitQueue }
       : {}),
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
+    ...(current.excludedFromContext === undefined
+      ? {}
+      : { excludedFromContext: current.excludedFromContext }),
     ...(current.output !== undefined ? { output: current.output } : {}),
   };
 }
@@ -1367,10 +1371,12 @@ export function applyToProjection(
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
+    case "thread.context-cleared":
+    case "thread.context-revision-updated":
     case "thread.guest-share-updated":
       return {
         ...base,
-        thread: event.payload,
+        thread: preserveThreadContextFields(projection.thread, event.payload),
       };
     // Reordering and PR refreshes preserve the orchestrator's activity timestamp.
     case "thread.active-reordered":
@@ -1380,14 +1386,14 @@ export function applyToProjection(
     case "thread.issue-synced":
       return {
         ...base,
-        thread: event.payload,
+        thread: preserveThreadContextFields(projection.thread, event.payload),
         updatedAt: event.payload.updatedAt,
       };
     case "thread.visited":
     case "thread.marked-unread":
       return {
         ...projection,
-        thread: event.payload,
+        thread: preserveThreadContextFields(projection.thread, event.payload),
       };
     case "thread.visit-recorded":
       return {
@@ -1418,6 +1424,15 @@ export function applyToProjection(
             : run,
         ),
       };
+    case "run.context-exclusion-updated": {
+      const runIds = new Set(event.payload.runIds);
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          runIds.has(run.id) ? { ...run, excludedFromContext: event.payload.excluded } : run,
+        ),
+      };
+    }
     case "run.output-submitted":
       return {
         ...base,
@@ -1571,6 +1586,7 @@ type ShellThreadRow = {
   readonly inherits_history: number;
   readonly worktree_path: string | null;
   readonly latest_run_id: string | null;
+  readonly latest_run_ordinal: number | null;
   readonly latest_run_status: string | null;
   readonly latest_run_requested_at: string | null;
   readonly latest_run_started_at: string | null;
@@ -1587,6 +1603,7 @@ type ShellThreadRow = {
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
+  readonly blocking_run_ordinal: number | null;
   readonly blocking_run_requested_at: string | null;
   readonly blocking_run_started_at: string | null;
   readonly blocking_run_completed_at: string | null;
@@ -2325,6 +2342,9 @@ export function threadShellFromProjection(
       : { activeOrderAt: projection.thread.activeOrderAt ?? null }),
     lineage: projection.thread.lineage,
     forkedFrom: projection.thread.forkedFrom,
+    ...(projection.thread.contextClearedAfterRunOrdinal === undefined
+      ? {}
+      : { contextClearedAfterRunOrdinal: projection.thread.contextClearedAfterRunOrdinal }),
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     ...(projection.thread.historyOrigin === undefined
       ? {}
@@ -2340,6 +2360,7 @@ export function threadShellFromProjection(
       : { workflowRun: projection.thread.workflowRun }),
     ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
     latestRunId: latestRun?.id ?? null,
+    ...(latestRun == null ? {} : { latestRunOrdinal: latestRun.ordinal }),
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
     latestRunCompletedAt: latestRun?.completedAt ?? null,
@@ -2549,6 +2570,7 @@ function isActivityRunForShell(
 type ShellThreadState = {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
+  readonly latestRunOrdinal: number | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
   readonly latestRunRequestedAt: DateTime.Utc | null;
   readonly latestRunStartedAt: DateTime.Utc | null;
@@ -2628,6 +2650,9 @@ function shellFromState(input: {
       : { activeOrderAt: input.state.thread.activeOrderAt ?? null }),
     lineage: input.state.thread.lineage,
     forkedFrom: input.state.thread.forkedFrom,
+    ...(input.state.thread.contextClearedAfterRunOrdinal === undefined
+      ? {}
+      : { contextClearedAfterRunOrdinal: input.state.thread.contextClearedAfterRunOrdinal }),
     activeProviderThreadId: input.state.thread.activeProviderThreadId,
     ...(input.state.thread.historyOrigin === undefined
       ? {}
@@ -2643,6 +2668,9 @@ function shellFromState(input: {
       : { workflowRun: input.state.thread.workflowRun }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
     latestRunId: input.state.latestRunId,
+    ...(input.state.latestRunOrdinal == null
+      ? {}
+      : { latestRunOrdinal: input.state.latestRunOrdinal }),
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
     latestRunCompletedAt: input.state.latestRunCompletedAt,
@@ -2803,6 +2831,32 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${payload},
           '$.output',
           json_extract(orchestration_v2_projection_runs.payload_json, '$.output')
+        )
+        ELSE ${payload}
+      END
+    `;
+    const keepMonotonicThreadIntField = (payload: Statement.Fragment, path: string) => sql`
+      CASE
+        WHEN json_type(orchestration_v2_projection_threads.payload_json, ${path}) IN ('integer', 'real')
+          AND (
+            json_extract(excluded.payload_json, ${path}) IS NULL
+            OR json_extract(orchestration_v2_projection_threads.payload_json, ${path}) > json_extract(excluded.payload_json, ${path})
+          )
+        THEN json_set(
+          ${payload},
+          ${path},
+          json_extract(orchestration_v2_projection_threads.payload_json, ${path})
+        )
+        ELSE ${payload}
+      END
+    `;
+    const keepRecordedExclusion = (payload: Statement.Fragment) => sql`
+      CASE
+        WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.excludedFromContext') IS NOT NULL
+        THEN json_set(
+          ${payload},
+          '$.excludedFromContext',
+          orchestration_v2_projection_runs.payload_json -> '$.excludedFromContext'
         )
         ELSE ${payload}
       END
@@ -3007,6 +3061,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.interaction-mode-updated":
             case "thread.model-selection-updated":
             case "thread.provider-switched":
+            case "thread.context-cleared":
+            case "thread.context-revision-updated":
             case "thread.guest-share-updated": {
               const payloadJson = yield* encodeThreadPayload(event.payload);
               const payload = parseEncodedPayload(payloadJson);
@@ -3074,7 +3130,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 updated_at = excluded.updated_at,
                 archived_at = excluded.archived_at,
                 deleted_at = excluded.deleted_at,
-                payload_json = excluded.payload_json
+                payload_json = ${keepMonotonicThreadIntField(
+                  keepMonotonicThreadIntField(
+                    sql`excluded.payload_json`,
+                    "$.contextClearedAfterRunOrdinal",
+                  ),
+                  "$.contextRevision",
+                )}
             `);
               // EventSink applies committed events serially; retries retain the original membership.
               if (event.type === "thread.created" && event.payload.forkedFrom?.type === "run") {
@@ -3135,13 +3197,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 status = excluded.status,
                 requested_at = excluded.requested_at,
                 completed_at = excluded.completed_at,
-                payload_json = ${keepRecordedRunOutput(
-                  keepRecordedRunField(
+                payload_json = ${keepRecordedExclusion(
+                  keepRecordedRunOutput(
                     keepRecordedRunField(
-                      keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
-                      "$.restartCancelledBackgroundWork",
+                      keepRecordedRunField(
+                        keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                        "$.restartCancelledBackgroundWork",
+                      ),
+                      "$.explicitQueue",
                     ),
-                    "$.explicitQueue",
                   ),
                 )}
             `);
@@ -3161,6 +3225,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}
             `);
+              break;
+            }
+            case "run.context-exclusion-updated": {
+              if (event.payload.runIds.length > 0) {
+                writes.push(
+                  sql`
+                  UPDATE orchestration_v2_projection_runs
+                  SET payload_json = json_set(payload_json, '$.excludedFromContext', json(${event.payload.excluded ? "true" : "false"}))
+                  WHERE thread_id = ${event.threadId}
+                    AND run_id IN (SELECT value FROM json_each(${encodeIdList(event.payload.runIds)}))
+                `,
+                );
+              }
               break;
             }
             case "run.output-submitted": {
@@ -3912,6 +3989,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.model-selection-updated" &&
             event.type !== "thread.provider-switched" &&
             event.type !== "thread.guest-share-updated" &&
+            event.type !== "thread.context-cleared" &&
+            event.type !== "thread.context-revision-updated" &&
             event.type !== "provider-session.attached" &&
             event.type !== "provider-session.updated" &&
             event.type !== "provider-session.detached"
@@ -11237,6 +11316,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
+              presented.ordinal AS latest_run_ordinal,
               presented.status AS latest_run_status,
               presented.requested_at AS latest_run_requested_at,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
@@ -11303,6 +11383,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS terminal_failure_payload_json,
               blocked.run_id AS blocking_run_id,
+              blocked.ordinal AS blocking_run_ordinal,
               blocked.requested_at AS blocking_run_requested_at,
               json_extract(blocked.payload_json, '$.startedAt') AS blocking_run_started_at,
               blocked.completed_at AS blocking_run_completed_at,
@@ -12073,6 +12154,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ? null
             : yield* decodeTurnItemPayload(row.terminal_failure_payload_json);
         let latestRunId = row.latest_run_id === null ? null : RunId.make(row.latest_run_id);
+        let latestRunOrdinal = row.latest_run_ordinal;
         let latestRunStatus = shellStatusFromStoredRunStatus(row.latest_run_status);
         let latestRunRequestedAt =
           row.latest_run_requested_at === null
@@ -12101,6 +12183,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (blocksQueue && blockingFailure !== null) {
             terminalFailureItem = blockingFailure;
             latestRunId = RunId.make(row.blocking_run_id);
+            latestRunOrdinal = row.blocking_run_ordinal;
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
             latestRunQuiet = false;
@@ -12148,6 +12231,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         return {
           thread,
           latestRunId,
+          latestRunOrdinal,
           latestRunStatus,
           latestRunRequestedAt,
           latestRunStartedAt,

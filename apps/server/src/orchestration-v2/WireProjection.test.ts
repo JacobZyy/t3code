@@ -61,6 +61,19 @@ const base = {
 };
 
 describe("orchestration V2 wire projection", () => {
+  it("keeps the immediate clear boundary in compact live updates", () => {
+    const payload = { ...base, type: "context_cleared" as const, afterRunOrdinal: 3 };
+    const event = projectDomainEventForWire({
+      id: EventId.make("clear-wire"),
+      type: "turn-item.updated",
+      threadId: base.threadId,
+      occurredAt: base.updatedAt,
+      payload,
+    });
+    expect(compactThreadStreamItemForWire({ kind: "event", sequence: 1, event })).toMatchObject({
+      event: { payload: { type: "context_cleared", afterRunOrdinal: 3 } },
+    });
+  });
   it("keeps copied handoff transcripts out of activity items and live events", () => {
     const item = {
       ...base,

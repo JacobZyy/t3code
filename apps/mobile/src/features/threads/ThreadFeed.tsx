@@ -2446,6 +2446,17 @@ function renderFeedEntry(
     );
   }
 
+  if (
+    entry.type === "activity-group" &&
+    entry.activities[0]?.projectedItem.item.type === "context_cleared"
+  )
+    return (
+      <ThreadContextDivider
+        label={m(msg("Context cleared"))}
+        icon="arrow.clockwise"
+        iconColor={iconSubtleColor}
+      />
+    );
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
     const label = entry.activities[0]!.summary;
     const item = entry.activities[0]!.projectedItem.item;

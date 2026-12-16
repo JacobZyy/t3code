@@ -98,6 +98,8 @@ function shouldPublishAgentAwarenessEvent(
       return true;
     // Unsettling must not re-alert a dismissed result.
     case "thread.unsettled":
+    case "thread.context-cleared":
+    case "thread.context-revision-updated":
     case "thread.guest-share-updated":
     case "thread.snoozed":
     case "thread.unsnoozed":
@@ -114,6 +116,7 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "run.background-work-cancelled":
+    case "run.context-exclusion-updated":
     case "run.output-submitted":
     case "run-attempt.created":
     case "run-attempt.updated":

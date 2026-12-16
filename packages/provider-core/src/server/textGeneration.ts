@@ -64,6 +64,14 @@ export interface BranchNameGenerationResult {
   branch: string;
 }
 
+export interface ContextTopicInput {
+  cwd: string;
+  projectId: ProjectId;
+  modelSelection: ModelSelection;
+  topic: string;
+  candidates: readonly { runId: string; user: string; assistant: string }[];
+}
+
 export interface ThreadTitleGenerationInput {
   linkedContext?: string | undefined;
   cwd: string;
@@ -137,6 +145,13 @@ export interface ProviderTextGeneration {
   readonly generateBranchName: (
     input: BranchNameGenerationInput,
   ) => Effect.Effect<BranchNameGenerationResult, TextGenerationError>;
+
+  readonly matchContextTopic: (
+    input: ContextTopicInput,
+  ) => Effect.Effect<
+    { readonly matches: readonly { runId: string; reason: string }[] },
+    TextGenerationError
+  >;
 
   readonly generateThreadTitle: (
     input: ThreadTitleGenerationInput,

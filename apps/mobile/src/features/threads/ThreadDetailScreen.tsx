@@ -1,4 +1,9 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+  hasUnclearedInheritedContext,
+} from "@t3tools/shared/contextBoundary";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
@@ -1056,14 +1061,27 @@ function ThreadDetailBody(
     selectedThreadKey,
   ]);
   // A queued-run edit, question or approval owns the composer, and its send carries no fresh session.
+  const clearContext = useAtomCommand(threadEnvironment.clearContext);
+  const supportsImmediateClear =
+    props.serverConfig?.environment.capabilities.immediateContextClear === true;
   const freshSessionAvailable =
-    !props.draftMode &&
-    props.canOperateThread &&
     props.queuedRunEdit === null &&
     props.activePendingApproval === null &&
     props.activePendingUserInput === null &&
-    props.selectedThread.latestRun != null &&
-    props.serverConfig?.environment.capabilities.freshContext === true;
+    (supportsImmediateClear
+      ? canClearThreadContext({
+          isServerThread: !props.draftMode,
+          canOperate: props.canOperateThread,
+          supportsImmediateClear: true,
+          isIdle: !props.activeThreadBusy,
+          thread: props.selectedThread,
+          hasEligibleLocalRuns: hasEligibleShellContextRuns(props.selectedThread),
+        })
+      : !props.draftMode &&
+        props.canOperateThread &&
+        props.serverConfig?.environment.capabilities.freshContext === true &&
+        (hasEligibleShellContextRuns(props.selectedThread) ||
+          hasUnclearedInheritedContext(props.selectedThread)));
   const hasCompactableConversation =
     selectedThreadFeed.some(
       (entry) =>
@@ -2134,7 +2152,13 @@ function ThreadDetailBody(
                         }
                         {...(freshSessionAvailable
                           ? {
-                              onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),
+                              onFreshSession: () =>
+                                props.serverConfig?.environment.capabilities.immediateContextClear
+                                  ? void clearContext({
+                                      environmentId: props.environmentId,
+                                      input: { threadId: props.selectedThread.id },
+                                    })
+                                  : setFreshSessionPending(selectedThreadKey, true),
                             }
                           : {})}
                         offersSideChat={

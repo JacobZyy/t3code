@@ -14,6 +14,10 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+} from "@t3tools/shared/contextBoundary";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
@@ -28,6 +32,7 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.sn
 import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
+  isThreadActionAllowedForThread,
   isThreadTriageAction,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
@@ -48,6 +53,7 @@ import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
+  readEnvironmentSupportsImmediateClear,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
@@ -113,6 +119,7 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
+  const clearContext = useOrchestrationCommand(threadEnvironment.clearContext);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -155,8 +162,30 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const supportsImmediateClear = readEnvironmentSupportsImmediateClear(threadRef.environmentId);
+    const canOperate = readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+    const isIdle = threadRuntimeCanArchive(thread.runtime);
+    const hasEligibleLocalRuns = hasEligibleShellContextRuns(thread);
+    const canClearContext = canClearThreadContext({
+      isServerThread: true,
+      canOperate: true,
+      supportsImmediateClear,
+      isIdle: true,
+      thread,
+      hasEligibleLocalRuns,
+    });
+    const canClearContextNow = canClearThreadContext({
+      isServerThread: true,
+      canOperate,
+      supportsImmediateClear,
+      isIdle,
+      thread,
+      hasEligibleLocalRuns,
+    });
     const items = buildThreadActionMenuItems({
-      canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+      threadId: thread.id,
+      canClearContext,
+      canOperate,
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
       // With Labs off, an open window still offers its way back.
@@ -188,6 +217,7 @@ export function useThreadActionMenu(input: {
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
       if (!api) return;
+      if (!isThreadActionAllowedForThread(thread.id, action)) return;
       if (
         threadActionRequiresOperate(action) &&
         !(isThreadTriageAction(action)
@@ -313,6 +343,13 @@ export function useThreadActionMenu(input: {
           return;
         case "rename":
           onStartRename?.();
+          return;
+        case "clear-context":
+          if (canClearContextNow)
+            await clearContext({
+              environmentId: threadRef.environmentId,
+              input: { threadId: thread.id },
+            });
           return;
         case "regenerate-title": {
           if (isRegeneratingTitle) return;

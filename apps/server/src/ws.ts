@@ -221,6 +221,8 @@ import {
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
+import { matchContextTopic } from "./orchestration-v2/ContextTopicMatcher.ts";
+import { TextGeneration } from "./textGeneration/TextGeneration.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
@@ -2197,6 +2199,7 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const textGeneration = yield* Effect.serviceOption(TextGeneration);
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2787,7 +2790,17 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
+                  Effect.map((result) => {
+                    if (command.type !== "thread.context.set-runs-excluded") {
+                      return { sequence: result.sequence };
+                    }
+                    const changedRunIds = result.storedEvents.flatMap(({ event }) =>
+                      event.type === "run.context-exclusion-updated"
+                        ? [...event.payload.runIds]
+                        : [],
+                    );
+                    return { sequence: result.sequence, changedRunIds };
+                  }),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
@@ -2816,6 +2829,27 @@ export const layerWsRpc = (
                 new OrchestrationV2GetThreadProjectionError({
                   threadId: input.threadId,
                   message: "Failed to load turn item",
+                  cause,
+                }),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.matchContextTopic]: (input) =>
+          matchContextTopic(
+            threadManagement.getThreadRecords,
+            input,
+            Option.isSome(textGeneration)
+              ? {
+                  textGeneration: textGeneration.value,
+                  settings: serverSettings.getSettings,
+                  getProject: projectStore.get,
+                }
+              : undefined,
+          ).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetThreadProjectionError({
+                  threadId: input.threadId,
+                  message: "Failed to match context topic",
                   cause,
                 }),
             ),

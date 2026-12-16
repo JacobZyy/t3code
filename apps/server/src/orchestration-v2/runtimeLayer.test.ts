@@ -31,6 +31,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CommandId,
+  ComposerContextId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -100,6 +101,7 @@ import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { matchContextTopic } from "./ContextTopicMatcher.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
@@ -114,6 +116,9 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -4486,7 +4491,1200 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
   );
 });
 
+it.effect(
+  "delivers fresh model context without pre-clear sentinels or stale native resume for milestone and delegated wakes immediately after clear",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("clear-wake-race");
+      let nativeCounter = 0;
+      const resumedNativeIds: string[] = [];
+      const deliveredTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+        instanceId: modelSelection.instanceId,
+        driver,
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: (session) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+            return {
+              instanceId: modelSelection.instanceId,
+              driver,
+              providerSessionId: session.providerSessionId,
+              providerSession: {
+                id: session.providerSessionId,
+                driver,
+                providerInstanceId: modelSelection.instanceId,
+                status: "ready",
+                cwd,
+                model: modelSelection.model,
+                capabilities: CodexProviderCapabilitiesV2,
+                createdAt: now,
+                updatedAt: now,
+                lastError: null,
+              },
+              events: Stream.fromQueue(events),
+              ensureThread: ({ threadId, existingProviderThread }) => {
+                const seq = ++nativeCounter;
+                return Effect.succeed({
+                  id:
+                    existingProviderThread?.id ??
+                    ProviderThreadId.make(`provider-thread:${threadId}:${seq}`),
+                  driver,
+                  providerInstanceId: modelSelection.instanceId,
+                  providerSessionId: session.providerSessionId,
+                  appThreadId: threadId,
+                  ownerNodeId: null,
+                  nativeThreadRef: {
+                    driver,
+                    nativeId: `native-session-${seq}`,
+                    strength: "strong",
+                  },
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: existingProviderThread?.firstRunOrdinal ?? null,
+                  lastRunOrdinal: existingProviderThread?.lastRunOrdinal ?? null,
+                  handoffIds: existingProviderThread?.handoffIds ?? [],
+                  forkedFrom: null,
+                  createdAt: now,
+                  updatedAt: now,
+                });
+              },
+              resumeThread: ({ providerThread }) => {
+                if (providerThread.nativeThreadRef?.nativeId) {
+                  resumedNativeIds.push(providerThread.nativeThreadRef.nativeId);
+                }
+                return Effect.succeed(providerThread);
+              },
+              startTurn: (turn) =>
+                Effect.gen(function* () {
+                  deliveredTurns.push(turn);
+                  const turnNow = yield* DateTime.now;
+                  yield* Queue.offer(events, {
+                    type: "provider_turn.updated",
+                    driver,
+                    providerTurn: {
+                      id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                      providerThreadId: turn.providerThread.id,
+                      nodeId: turn.rootNodeId,
+                      runAttemptId: turn.attemptId,
+                      nativeTurnRef: null,
+                      ordinal: turn.providerTurnOrdinal,
+                      status: "completed",
+                      startedAt: turnNow,
+                      completedAt: turnNow,
+                    },
+                  });
+                }),
+              steerTurn: () => Effect.die("unused"),
+              interruptTurn: () => Effect.void,
+              respondToRuntimeRequest: () => Effect.die("unused"),
+              readThreadSnapshot: () => Effect.die("unused"),
+              rollbackThread: () => Effect.die("unused"),
+              forkThread: () => Effect.die("unused"),
+            };
+          }),
+      };
+
+      const harnessLayer = ProviderReplayHarness.layerWithRegistry(
+        { name: "clear-wake-race" },
+        ProviderAdapterRegistry.layerSingle(adapter),
+        { runEffectWorker: false },
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const projectId = ProjectId.make("wake-race-project");
+
+        const completeLatestRun = Effect.fn(function* (
+          threadId: ThreadId,
+          assistantText: string,
+          delegatedWakeMessageId?: MessageId,
+        ) {
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const run = projection.runs.at(-1)!;
+          const now = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${run.id}:assistant`),
+                type: "turn-item.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`assistant:${run.id}`),
+                  threadId,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  providerThreadId: run.providerThreadId,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: projection.turnItems.length + 1,
+                  type: "assistant_message",
+                  status: "completed",
+                  title: null,
+                  messageId: MessageId.make(`assistant-msg:${run.id}`),
+                  text: assistantText,
+                  streaming: false,
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+              {
+                id: EventId.make(`${run.id}:done`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  ...run,
+                  status: "completed",
+                  completedAt: now,
+                  ...(delegatedWakeMessageId === undefined
+                    ? {}
+                    : {
+                        delegatedCompletion: {
+                          disposition: "open" as const,
+                          nextGeneration: 2,
+                          delivery: {
+                            generation: 1,
+                            messageId: delegatedWakeMessageId,
+                            taskIds: [NodeId.make(`delegated-task:${threadId}`)],
+                          },
+                        },
+                      }),
+                },
+              },
+            ],
+          });
+          return run;
+        });
+
+        // 1) Milestone notification wake immediately after /clear.
+        const milestoneThread = ThreadId.make("wake-race-milestone-thread");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-milestone-create"),
+          threadId: milestoneThread,
+          projectId,
+          title: "Milestone wake race",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-milestone-before"),
+          threadId: milestoneThread,
+          messageId: MessageId.make("wake-race-milestone-before"),
+          text: "PRE_CLEAR_MILESTONE_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 1);
+        const beforeMilestone = yield* completeLatestRun(
+          milestoneThread,
+          "PRE_CLEAR_MILESTONE_ASSISTANT_SENTINEL",
+        );
+        const staleMilestoneNative = deliveredTurns[0]!.providerThread.nativeThreadRef?.nativeId;
+        assert.isDefined(staleMilestoneNative);
+
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          commandId: CommandId.make("wake-race-milestone-clear"),
+          threadId: milestoneThread,
+        });
+        yield* effectWorker.drain();
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make("wake-race-milestone-wake"),
+          threadId: milestoneThread,
+          messageId: MessageId.make("wake-race-milestone-wake"),
+          text: "Background milestone completed",
+          attachments: [],
+          modelSelection,
+          notification: {
+            source: { kind: "subagent", childThreadId: ThreadId.make("milestone-child-1") },
+            summary: "Milestone reached",
+            outcome: "completed",
+          },
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* effectWorker.drain();
+
+        assert.equal(deliveredTurns.length, 2);
+        const milestoneTurn = deliveredTurns[1]!;
+        assert.notEqual(milestoneTurn.providerThread.id, beforeMilestone.providerThreadId);
+        assert.notEqual(
+          milestoneTurn.providerThread.nativeThreadRef?.nativeId,
+          staleMilestoneNative,
+        );
+        assert.notInclude(resumedNativeIds, staleMilestoneNative!);
+        const milestoneDeliveredPayload = JSON.stringify({
+          text: milestoneTurn.message.text,
+          appContext: milestoneTurn.appContext ?? [],
+        });
+        assert.notInclude(milestoneDeliveredPayload, "PRE_CLEAR_MILESTONE_USER_SENTINEL");
+        assert.notInclude(milestoneDeliveredPayload, "PRE_CLEAR_MILESTONE_ASSISTANT_SENTINEL");
+
+        // 2) Delegated completion wake targeting a pre-clear parentRunId immediately after /clear.
+        const delegatedThread = ThreadId.make("wake-race-delegated-thread");
+        const delegatedWakeMsgId = MessageId.make("wake-race-delegated-wake-msg");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-delegated-create"),
+          threadId: delegatedThread,
+          projectId,
+          title: "Delegated wake race",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-delegated-before"),
+          threadId: delegatedThread,
+          messageId: MessageId.make("wake-race-delegated-before"),
+          text: "PRE_CLEAR_DELEGATED_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 3);
+        const beforeDelegated = yield* completeLatestRun(
+          delegatedThread,
+          "PRE_CLEAR_DELEGATED_ASSISTANT_SENTINEL",
+          delegatedWakeMsgId,
+        );
+        const staleDelegatedNative = deliveredTurns[2]!.providerThread.nativeThreadRef?.nativeId;
+        assert.isDefined(staleDelegatedNative);
+
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          commandId: CommandId.make("wake-race-delegated-clear"),
+          threadId: delegatedThread,
+        });
+        yield* effectWorker.drain();
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make("wake-race-delegated-wake"),
+          threadId: delegatedThread,
+          messageId: delegatedWakeMsgId,
+          text: "Delegated child finished",
+          attachments: [],
+          modelSelection,
+          delegatedCompletion: {
+            parentRunId: beforeDelegated.id,
+            generation: 1,
+            taskIds: [NodeId.make(`delegated-task:${delegatedThread}`)],
+          },
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* effectWorker.drain();
+
+        assert.equal(deliveredTurns.length, 4);
+        const delegatedTurn = deliveredTurns[3]!;
+        assert.notEqual(delegatedTurn.providerThread.id, beforeDelegated.providerThreadId);
+        assert.notEqual(
+          delegatedTurn.providerThread.nativeThreadRef?.nativeId,
+          staleDelegatedNative,
+        );
+        assert.notInclude(resumedNativeIds, staleDelegatedNative!);
+        const delegatedDeliveredPayload = JSON.stringify({
+          text: delegatedTurn.message.text,
+          appContext: delegatedTurn.appContext ?? [],
+        });
+        assert.notInclude(delegatedDeliveredPayload, "PRE_CLEAR_DELEGATED_USER_SENTINEL");
+        assert.notInclude(delegatedDeliveredPayload, "PRE_CLEAR_DELEGATED_ASSISTANT_SENTINEL");
+
+        // 3) Pending-detach interleaving: milestone wake dispatched BEFORE draining clear's detach effects.
+        const pendingMilestoneThread = ThreadId.make("wake-race-pending-milestone-thread");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-pending-milestone-create"),
+          threadId: pendingMilestoneThread,
+          projectId,
+          title: "Pending detach milestone wake race",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-pending-milestone-before"),
+          threadId: pendingMilestoneThread,
+          messageId: MessageId.make("wake-race-pending-milestone-before"),
+          text: "PRE_CLEAR_PENDING_MILESTONE_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 5);
+        const beforePendingMilestone = yield* completeLatestRun(
+          pendingMilestoneThread,
+          "PRE_CLEAR_PENDING_MILESTONE_ASSISTANT_SENTINEL",
+        );
+        const stalePendingMilestoneNative =
+          deliveredTurns[4]!.providerThread.nativeThreadRef?.nativeId;
+        assert.isDefined(stalePendingMilestoneNative);
+
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          commandId: CommandId.make("wake-race-pending-milestone-clear"),
+          threadId: pendingMilestoneThread,
+        });
+        // Dispatch wake BEFORE draining the pending detach effect from clear.
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make("wake-race-pending-milestone-wake"),
+          threadId: pendingMilestoneThread,
+          messageId: MessageId.make("wake-race-pending-milestone-wake"),
+          text: "Pending detach milestone completed",
+          attachments: [],
+          modelSelection,
+          notification: {
+            source: { kind: "subagent", childThreadId: ThreadId.make("milestone-child-2") },
+            summary: "Pending milestone reached",
+            outcome: "completed",
+          },
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* effectWorker.drain();
+
+        assert.equal(deliveredTurns.length, 6);
+        const pendingMilestoneTurn = deliveredTurns[5]!;
+        assert.notEqual(
+          pendingMilestoneTurn.providerThread.id,
+          beforePendingMilestone.providerThreadId,
+        );
+        assert.notEqual(
+          pendingMilestoneTurn.providerThread.nativeThreadRef?.nativeId,
+          stalePendingMilestoneNative,
+        );
+        assert.notInclude(resumedNativeIds, stalePendingMilestoneNative!);
+        const pendingMilestonePayload = JSON.stringify({
+          text: pendingMilestoneTurn.message.text,
+          appContext: pendingMilestoneTurn.appContext ?? [],
+        });
+        assert.notInclude(pendingMilestonePayload, "PRE_CLEAR_PENDING_MILESTONE_USER_SENTINEL");
+        assert.notInclude(
+          pendingMilestonePayload,
+          "PRE_CLEAR_PENDING_MILESTONE_ASSISTANT_SENTINEL",
+        );
+
+        // 4) Pending-detach interleaving: delegated wake dispatched BEFORE draining clear's detach effects.
+        const pendingDelegatedThread = ThreadId.make("wake-race-pending-delegated-thread");
+        const pendingDelegatedWakeMsgId = MessageId.make("wake-race-pending-delegated-wake-msg");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-pending-delegated-create"),
+          threadId: pendingDelegatedThread,
+          projectId,
+          title: "Pending detach delegated wake race",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-pending-delegated-before"),
+          threadId: pendingDelegatedThread,
+          messageId: MessageId.make("wake-race-pending-delegated-before"),
+          text: "PRE_CLEAR_PENDING_DELEGATED_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 7);
+        const beforePendingDelegated = yield* completeLatestRun(
+          pendingDelegatedThread,
+          "PRE_CLEAR_PENDING_DELEGATED_ASSISTANT_SENTINEL",
+          pendingDelegatedWakeMsgId,
+        );
+        const stalePendingDelegatedNative =
+          deliveredTurns[6]!.providerThread.nativeThreadRef?.nativeId;
+        assert.isDefined(stalePendingDelegatedNative);
+
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          commandId: CommandId.make("wake-race-pending-delegated-clear"),
+          threadId: pendingDelegatedThread,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make("wake-race-pending-delegated-wake"),
+          threadId: pendingDelegatedThread,
+          messageId: pendingDelegatedWakeMsgId,
+          text: "Pending detach delegated child finished",
+          attachments: [],
+          modelSelection,
+          delegatedCompletion: {
+            parentRunId: beforePendingDelegated.id,
+            generation: 1,
+            taskIds: [NodeId.make(`delegated-task:${pendingDelegatedThread}`)],
+          },
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* effectWorker.drain();
+
+        assert.equal(deliveredTurns.length, 8);
+        const pendingDelegatedTurn = deliveredTurns[7]!;
+        assert.notEqual(
+          pendingDelegatedTurn.providerThread.id,
+          beforePendingDelegated.providerThreadId,
+        );
+        assert.notEqual(
+          pendingDelegatedTurn.providerThread.nativeThreadRef?.nativeId,
+          stalePendingDelegatedNative,
+        );
+        assert.notInclude(resumedNativeIds, stalePendingDelegatedNative!);
+        const pendingDelegatedPayload = JSON.stringify({
+          text: pendingDelegatedTurn.message.text,
+          appContext: pendingDelegatedTurn.appContext ?? [],
+        });
+        assert.notInclude(pendingDelegatedPayload, "PRE_CLEAR_PENDING_DELEGATED_USER_SENTINEL");
+        assert.notInclude(
+          pendingDelegatedPayload,
+          "PRE_CLEAR_PENDING_DELEGATED_ASSISTANT_SENTINEL",
+        );
+
+        // Clearing a newly forked thread before its first local run prevents inherited history
+        // from reaching its first provider turn and supersedes the pending fork transfer.
+        const forkSourceThread = ThreadId.make("wake-race-fork-source");
+        const forkedThread = ThreadId.make("wake-race-forked");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-fork-source-create"),
+          threadId: forkSourceThread,
+          projectId,
+          title: "Fork source before clear",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-fork-source-msg"),
+          threadId: forkSourceThread,
+          messageId: MessageId.make("wake-race-fork-source-msg"),
+          text: "INHERITED_FORK_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 9);
+        const sourceRun = yield* completeLatestRun(
+          forkSourceThread,
+          "INHERITED_FORK_ASSISTANT_SENTINEL",
+        );
+        const sourceNativeId = deliveredTurns[8]!.providerThread.nativeThreadRef?.nativeId;
+        assert.isDefined(sourceNativeId);
+
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-fork-create"),
+          sourceThreadId: forkSourceThread,
+          targetThreadId: forkedThread,
+          sourcePoint: { type: "run", runId: sourceRun.id },
+        });
+        const forkedShellBeforeClear = yield* orchestrator.getThreadShell(forkedThread);
+        assert.isNotNull(forkedShellBeforeClear);
+        assert.isNotNull(forkedShellBeforeClear?.forkedFrom);
+        assert.isUndefined(forkedShellBeforeClear?.contextClearedAfterRunOrdinal);
+
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          commandId: CommandId.make("wake-race-fork-clear"),
+          threadId: forkedThread,
+        });
+        const forkedShellAfterClear = yield* orchestrator.getThreadShell(forkedThread);
+        assert.equal(forkedShellAfterClear?.contextClearedAfterRunOrdinal, 0);
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-fork-first-msg"),
+          threadId: forkedThread,
+          messageId: MessageId.make("wake-race-fork-first-msg"),
+          text: "Fresh start on cleared fork",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+
+        assert.equal(deliveredTurns.length, 10);
+        const forkedTurn = deliveredTurns[9]!;
+        assert.notEqual(forkedTurn.providerThread.id, sourceRun.providerThreadId);
+        assert.isNull(forkedTurn.providerThread.forkedFrom);
+        assert.notEqual(forkedTurn.providerThread.nativeThreadRef?.nativeId, sourceNativeId);
+        assert.notInclude(resumedNativeIds, sourceNativeId!);
+        const forkedPayload = JSON.stringify({
+          text: forkedTurn.message.text,
+          appContext: forkedTurn.appContext ?? [],
+        });
+        assert.notInclude(forkedPayload, "INHERITED_FORK_USER_SENTINEL");
+        assert.notInclude(forkedPayload, "INHERITED_FORK_ASSISTANT_SENTINEL");
+        const forkedProjection = yield* orchestrator.getThreadProjection(forkedThread);
+        const forkTransfer = forkedProjection.contextTransfers.find(
+          (transfer) => transfer.type === "fork" && transfer.targetThreadId === forkedThread,
+        );
+        assert.equal(forkTransfer?.status, "superseded");
+
+        // Side-chat parent history must respect full contextBoundaryOrdinal (including started
+        // non-scheduled freshContext runs) so pre-freshContext sentinels never leak into side chats.
+        const sideChatParent = ThreadId.make("wake-race-side-chat-parent");
+        const sideChatChild = ThreadId.make("wake-race-side-chat-child");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-side-chat-parent-create"),
+          threadId: sideChatParent,
+          projectId,
+          title: "Side chat parent with freshContext",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-side-chat-parent-msg-1"),
+          threadId: sideChatParent,
+          messageId: MessageId.make("wake-race-side-chat-parent-msg-1"),
+          text: "PRE_FRESH_SIDE_CHAT_USER_SENTINEL",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 11);
+
+        // Open side chat while parent's first turn is still running (sourceRun === null).
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-side-chat-create"),
+          sourceThreadId: sideChatParent,
+          targetThreadId: sideChatChild,
+          sourcePoint: { type: "latest_stable" },
+          sideChat: true,
+        });
+        yield* completeLatestRun(sideChatParent, "PRE_FRESH_SIDE_CHAT_ASSISTANT_SENTINEL");
+
+        // Parent starts a non-scheduled freshContext run (no explicit contextClearedAfterRunOrdinal).
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-side-chat-parent-msg-2"),
+          threadId: sideChatParent,
+          messageId: MessageId.make("wake-race-side-chat-parent-msg-2"),
+          text: "POST_FRESH_SIDE_CHAT_USER_VISIBLE",
+          attachments: [],
+          modelSelection,
+          freshContext: true,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 12);
+        yield* completeLatestRun(sideChatParent, "POST_FRESH_SIDE_CHAT_ASSISTANT_VISIBLE");
+
+        // Sending in the side chat must include only post-freshContext parent history.
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("wake-race-side-chat-child-msg"),
+          threadId: sideChatChild,
+          messageId: MessageId.make("wake-race-side-chat-child-msg"),
+          text: "Question from side chat",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* effectWorker.drain();
+        assert.equal(deliveredTurns.length, 13);
+        const sideChatTurn = deliveredTurns[12]!;
+        const sideChatPayload = JSON.stringify({
+          text: sideChatTurn.message.text,
+          appContext: sideChatTurn.appContext ?? [],
+        });
+        assert.notInclude(sideChatPayload, "PRE_FRESH_SIDE_CHAT_USER_SENTINEL");
+        assert.notInclude(sideChatPayload, "PRE_FRESH_SIDE_CHAT_ASSISTANT_SENTINEL");
+        assert.include(sideChatPayload, "POST_FRESH_SIDE_CHAT_USER_VISIBLE");
+      }).pipe(Effect.provide(harnessLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) => {
+  it.effect("clears before a wake and rebuilds after excluding and restoring a run", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+      const projectId = ProjectId.make("context-cycle-project");
+      const threadId = ThreadId.make("context-cycle-thread");
+      yield* projects.create({
+        commandId: CommandId.make("context-cycle-project-create"),
+        projectId,
+        title: "Context cycle project",
+        workspaceRoot: "/tmp/context-cycle-project",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("context-cycle-create"),
+        threadId,
+        projectId,
+        title: "Context cycle",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const send = (
+        key: string,
+
+        wake?: boolean,
+      ) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: wake ? "agent" : "user",
+          creationSource: wake ? "server" : "web",
+          commandId: CommandId.make(`context-cycle-${key}`),
+          threadId,
+          messageId: MessageId.make(`context-cycle-${key}`),
+          text: key,
+          attachments: [],
+          modelSelection,
+
+          ...(wake
+            ? {
+                notification: {
+                  source: { kind: "command" as const },
+                  summary: key,
+                  outcome: "completed" as const,
+                },
+              }
+            : {}),
+          dispatchMode: { type: wake ? "queue_after_active" : "start_immediately" },
+        });
+      const runOf = Effect.fn(function* (key: string) {
+        const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        return runs.find((run) => run.userMessageId === MessageId.make(`context-cycle-${key}`))!;
+      });
+      // The agent ends its turn, to wait for something or because it is done.
+      const complete = Effect.fn(function* (key: string) {
+        const run = yield* runOf(key);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}-${key}-completed`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: run.requestedAt,
+              payload: { ...run, status: "completed", completedAt: run.requestedAt },
+            },
+          ],
+        });
+      });
+
+      yield* send("before");
+      yield* complete("before");
+      yield* threadManagement.clearContext({ threadId, commandId: CommandId.make("cycle-clear") });
+      const cleared = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(cleared.thread.contextClearedAfterRunOrdinal, 1);
+      assert.equal(cleared.turnItems.at(-1)?.type, "context_cleared");
+      const clearedRevision = cleared.thread.contextRevision;
+      const clearDividerCount = cleared.turnItems.filter(
+        (i) => i.type === "context_cleared",
+      ).length;
+      // Redundant clear at the same max ordinal is a strict no-op (no extra divider or revision bump).
+      const redundantClear = yield* threadManagement.clearContext({
+        threadId,
+        commandId: CommandId.make("cycle-clear-redundant"),
+      });
+      assert.lengthOf(redundantClear.storedEvents, 0);
+      const afterRedundantClear = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(afterRedundantClear.thread.contextRevision, clearedRevision);
+      assert.equal(
+        afterRedundantClear.turnItems.filter((i) => i.type === "context_cleared").length,
+        clearDividerCount,
+      );
+      const shellAfterClear = yield* orchestrator.getThreadShell(threadId);
+      assert.equal(shellAfterClear?.latestRunOrdinal, 1);
+      assert.equal(shellAfterClear?.contextClearedAfterRunOrdinal, 1);
+      yield* send("wake", true);
+      assert.notEqual(
+        (yield* runOf("wake")).providerThreadId,
+        (yield* runOf("before")).providerThreadId,
+      );
+      yield* complete("wake");
+      for (const key of ["secret-token", "kept-token"]) {
+        yield* send(key);
+        yield* complete(key);
+      }
+      const secret = yield* runOf("secret-token");
+      const kept = yield* runOf("kept-token");
+      assert.deepEqual(
+        (yield* matchContextTopic(threadManagement.getThreadRecords, {
+          threadId,
+          topic: "SECRET-token",
+        })).runIds,
+        [secret.id],
+      );
+      // Verify partial/concurrent exclusion emits one batched event with only actually changed runs.
+      const batchExclude = yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-batch-both"),
+        runIds: [secret.id, kept.id],
+        excluded: true,
+      });
+      const batchEvents = batchExclude.storedEvents.filter(
+        ({ event }) => event.type === "run.context-exclusion-updated",
+      );
+      assert.lengthOf(batchEvents, 1);
+      assert.deepEqual(
+        batchEvents[0]!.event.type === "run.context-exclusion-updated"
+          ? [...batchEvents[0]!.event.payload.runIds]
+          : [],
+        [secret.id, kept.id],
+      );
+      assert.equal((yield* runOf("secret-token")).excludedFromContext, true);
+      assert.equal((yield* runOf("kept-token")).excludedFromContext, true);
+      yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-batch-reset"),
+        runIds: [secret.id, kept.id],
+        excluded: false,
+      });
+      assert.equal((yield* runOf("secret-token")).excludedFromContext, false);
+      assert.equal((yield* runOf("kept-token")).excludedFromContext, false);
+
+      const firstExclude = yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-partial-1"),
+        runIds: [secret.id],
+        excluded: true,
+      });
+      assert.deepEqual(
+        firstExclude.storedEvents.flatMap(({ event }) =>
+          event.type === "run.context-exclusion-updated" ? [...event.payload.runIds] : [],
+        ),
+        [secret.id],
+      );
+      const concurrentExclude = yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-partial-2"),
+        runIds: [secret.id, kept.id],
+        excluded: true,
+      });
+      assert.deepEqual(
+        concurrentExclude.storedEvents.flatMap(({ event }) =>
+          event.type === "run.context-exclusion-updated" ? [...event.payload.runIds] : [],
+        ),
+        [kept.id],
+      );
+      const noopExclude = yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-partial-noop"),
+        runIds: [secret.id, kept.id],
+        excluded: true,
+      });
+      assert.deepEqual(noopExclude.storedEvents, []);
+      // Undo of concurrentExclude restores ONLY kept.id, preserving secret.id's prior exclusion.
+      yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-partial-undo"),
+        runIds: [kept.id],
+        excluded: false,
+      });
+      assert.equal((yield* runOf("secret-token")).excludedFromContext, true);
+      assert.equal((yield* runOf("kept-token")).excludedFromContext, false);
+      // Reset secret back to included for the full exclude/restore rebuild cycle below.
+      yield* threadManagement.setRunsExcluded({
+        threadId,
+        commandId: CommandId.make("cycle-partial-reset"),
+        runIds: [secret.id],
+        excluded: false,
+      });
+      // Stale thread events omitting or regressing context fields must preserve the monotonic max.
+      const beforeStaleThread = yield* orchestrator.getThreadProjection(threadId);
+      const expectedClearedOrdinal = beforeStaleThread.thread.contextClearedAfterRunOrdinal;
+      const expectedRevision = beforeStaleThread.thread.contextRevision;
+      assert.isDefined(expectedClearedOrdinal);
+      assert.isAbove(expectedRevision ?? 0, 1);
+      const {
+        contextClearedAfterRunOrdinal: _omittedOrdinal,
+        contextRevision: _omittedRevision,
+        ...staleThreadMissing
+      } = beforeStaleThread.thread;
+      const staleMetadataEvent = {
+        id: EventId.make("cycle-stale-thread-missing"),
+        type: "thread.metadata-updated" as const,
+        threadId,
+        occurredAt: beforeStaleThread.thread.updatedAt,
+        payload: { ...staleThreadMissing, title: "Renamed after clear" },
+      };
+      const staleProviderEvent = {
+        id: EventId.make("cycle-stale-thread-older"),
+        type: "thread.provider-switched" as const,
+        threadId,
+        occurredAt: beforeStaleThread.thread.updatedAt,
+        payload: {
+          ...staleThreadMissing,
+          title: "Renamed after clear",
+          contextClearedAfterRunOrdinal: 0,
+          contextRevision: 1,
+        },
+      };
+      const inMemoryAfterMissing = ProjectionStore.applyToProjection(
+        beforeStaleThread,
+        staleMetadataEvent,
+      );
+      assert.equal(
+        inMemoryAfterMissing.thread.contextClearedAfterRunOrdinal,
+        expectedClearedOrdinal,
+      );
+      assert.equal(inMemoryAfterMissing.thread.contextRevision, expectedRevision);
+      const inMemoryAfterOlder = ProjectionStore.applyToProjection(
+        inMemoryAfterMissing,
+        staleProviderEvent,
+      );
+      assert.equal(inMemoryAfterOlder.thread.contextClearedAfterRunOrdinal, expectedClearedOrdinal);
+      assert.equal(inMemoryAfterOlder.thread.contextRevision, expectedRevision);
+      yield* eventSink.write({ events: [staleMetadataEvent, staleProviderEvent] });
+      const persistedAfterStale = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(persistedAfterStale.thread.title, "Renamed after clear");
+      assert.equal(
+        persistedAfterStale.thread.contextClearedAfterRunOrdinal,
+        expectedClearedOrdinal,
+      );
+      assert.equal(persistedAfterStale.thread.contextRevision, expectedRevision);
+      for (const excluded of [true, false]) {
+        const key = excluded ? "omit" : "restore";
+        yield* threadManagement.setRunsExcluded({
+          threadId,
+          commandId: CommandId.make("cycle-" + key),
+          runIds: [secret.id],
+          excluded,
+        });
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("cycle-stale-" + key),
+              type: "run.updated",
+              threadId,
+              runId: secret.id,
+              occurredAt: secret.requestedAt,
+              payload: { ...secret, excludedFromContext: !excluded },
+            },
+          ],
+        });
+        assert.equal((yield* runOf("secret-token")).excludedFromContext, excluded);
+        yield* send(key);
+        const current = yield* orchestrator.getThreadProjection(threadId);
+        const handoff = current.contextHandoffs.at(-1);
+        assert.equal(handoff?.targetRunId, (yield* runOf(key)).id);
+        assert.equal(handoff?.strategy, "full_thread_summary");
+        assert.include(handoff?.summaryText ?? "", "kept-token");
+        assert.equal(handoff?.summaryText?.includes("secret-token"), !excluded);
+        assert.notInclude(handoff?.summaryText ?? "", "before");
+        yield* complete(key);
+      }
+
+      // Server-side reply-chain expansion from a single seed run traverses across excluded bridges
+      // to include linked ancestor runs and returns all changedRunIds in one batched event.
+      const chainThreadId = ThreadId.make("context-chain-expand-thread");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("chain-expand-create"),
+        threadId: chainThreadId,
+        projectId,
+        title: "Reply chain expansion",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const sendChain = (key: string, replyToItemId?: TurnItemId) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`chain-expand-${key}`),
+          threadId: chainThreadId,
+          messageId: MessageId.make(`chain-expand-${key}`),
+          text: key,
+          ...(replyToItemId === undefined
+            ? {}
+            : {
+                context: {
+                  version: 1 as const,
+                  records: [
+                    {
+                      version: 1 as const,
+                      kind: "response" as const,
+                      contextId: ComposerContextId.make(`reply_${key}`),
+                      label: "Reply",
+                      itemId: replyToItemId,
+                      citation: {
+                        version: 1 as const,
+                        environmentId: EnvironmentId.make("env-test"),
+                        threadId: chainThreadId,
+                        messageId: MessageId.make(`chain-expand-${key}`),
+                        text: "cited reply",
+                        start: 0,
+                        end: 11,
+                        prefix: "",
+                        suffix: "",
+                      },
+                    },
+                  ],
+                },
+              }),
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+      const completeChain = Effect.fn(function* (key: string) {
+        const projection = yield* orchestrator.getThreadProjection(chainThreadId);
+        const run = projection.runs.find(
+          (candidate) => candidate.userMessageId === MessageId.make(`chain-expand-${key}`),
+        )!;
+        const assistantItemId = TurnItemId.make(`chain-expand-assistant-${key}`);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${chainThreadId}-${key}-assistant`),
+              type: "turn-item.updated",
+              threadId: chainThreadId,
+              runId: run.id,
+              occurredAt: run.requestedAt,
+              payload: {
+                id: assistantItemId,
+                threadId: chainThreadId,
+                runId: run.id,
+                nodeId: run.rootNodeId,
+                providerThreadId: run.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: run.ordinal * 10,
+                type: "assistant_message",
+                messageId: MessageId.make(`chain-expand-assistant-${key}`),
+                text: `reply-${key}`,
+                streaming: false,
+                status: "completed",
+                title: null,
+                startedAt: run.requestedAt,
+                completedAt: run.requestedAt,
+                updatedAt: run.requestedAt,
+              },
+            },
+            {
+              id: EventId.make(`${chainThreadId}-${key}-completed`),
+              type: "run.updated",
+              threadId: chainThreadId,
+              runId: run.id,
+              occurredAt: run.requestedAt,
+              payload: { ...run, status: "completed", completedAt: run.requestedAt },
+            },
+          ],
+        });
+        return { run, assistantItemId };
+      });
+      yield* sendChain("ancestor");
+      const ancestor = yield* completeChain("ancestor");
+      yield* sendChain("bridge", ancestor.assistantItemId);
+      const bridge = yield* completeChain("bridge");
+      yield* sendChain("leaf", bridge.assistantItemId);
+      const leaf = yield* completeChain("leaf");
+      yield* sendChain("unrelated");
+      const unrelated = yield* completeChain("unrelated");
+
+      // A paged snapshot window omits unloaded ancestor/bridge runs and stays strictly bounded
+      // (no full-transcript chain count scan), while server-side expandReplyChain expands the full chain.
+      const initialPaged = yield* threadManagement.getThreadSnapshotWindow(chainThreadId, {
+        rowLimit: 4,
+      });
+      assert.isFalse(initialPaged.projection.runs.some((r) => r.id === ancestor.run.id));
+      assert.isTrue(initialPaged.projection.runs.some((r) => r.id === leaf.run.id));
+
+      // Pre-exclude the intermediate bridge run so expansion must walk through it to reach ancestor.
+      yield* threadManagement.setRunsExcluded({
+        threadId: chainThreadId,
+        commandId: CommandId.make("chain-expand-pre-exclude-bridge"),
+        runIds: [bridge.run.id],
+        excluded: true,
+      });
+
+      const expandedExclude = yield* threadManagement.setRunsExcluded({
+        threadId: chainThreadId,
+        commandId: CommandId.make("chain-expand-exclude-leaf"),
+        runIds: [leaf.run.id],
+        excluded: true,
+        expandReplyChain: true,
+      });
+      const excludedIds = expandedExclude.storedEvents.flatMap(({ event }) =>
+        event.type === "run.context-exclusion-updated" ? [...event.payload.runIds] : [],
+      );
+      assert.deepEqual(excludedIds, [ancestor.run.id, leaf.run.id]);
+      const afterExpandedExclude = yield* orchestrator.getThreadProjection(chainThreadId);
+      assert.equal(
+        afterExpandedExclude.runs.find((r) => r.id === ancestor.run.id)?.excludedFromContext,
+        true,
+      );
+      assert.equal(
+        afterExpandedExclude.runs.find((r) => r.id === bridge.run.id)?.excludedFromContext,
+        true,
+      );
+      assert.equal(
+        afterExpandedExclude.runs.find((r) => r.id === leaf.run.id)?.excludedFromContext,
+        true,
+      );
+      assert.equal(
+        afterExpandedExclude.runs.find((r) => r.id === unrelated.run.id)?.excludedFromContext ??
+          false,
+        false,
+      );
+
+      // Restoring from a single seed with expandReplyChain: true restores the entire linked chain.
+      const expandedRestore = yield* threadManagement.setRunsExcluded({
+        threadId: chainThreadId,
+        commandId: CommandId.make("chain-expand-restore-leaf"),
+        runIds: [leaf.run.id],
+        excluded: false,
+        expandReplyChain: true,
+      });
+      const restoredIds = expandedRestore.storedEvents.flatMap(({ event }) =>
+        event.type === "run.context-exclusion-updated" ? [...event.payload.runIds] : [],
+      );
+      assert.deepEqual(restoredIds, [ancestor.run.id, bridge.run.id, leaf.run.id]);
+      const afterExpandedRestore = yield* orchestrator.getThreadProjection(chainThreadId);
+      for (const id of [ancestor.run.id, bridge.run.id, leaf.run.id]) {
+        assert.equal(
+          afterExpandedRestore.runs.find((r) => r.id === id)?.excludedFromContext,
+          false,
+        );
+      }
+    }),
+  );
+  it.effect("rejects archive and delete commands on assistant coordinator threads", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("coordinator-guard-project");
+      const threadId = ThreadId.make("thread:assistant:coordinator-guard");
+      yield* projects.create({
+        commandId: CommandId.make("coordinator-guard-project-create"),
+        projectId,
+        title: "Coordinator guard project",
+        workspaceRoot: "/tmp/coordinator-guard-project",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("coordinator-guard-create"),
+        threadId,
+        projectId,
+        title: "Assistant",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const archiveError = yield* orchestrator
+        .dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("coordinator-guard-archive"),
+          threadId,
+        })
+        .pipe(Effect.flip);
+      assert.equal(archiveError._tag, "OrchestratorDispatchError");
+      const deleteError = yield* orchestrator
+        .dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make("coordinator-guard-delete"),
+          threadId,
+        })
+        .pipe(Effect.flip);
+      assert.equal(deleteError._tag, "OrchestratorDispatchError");
+      const current = yield* orchestrator.getThreadProjection(threadId);
+      assert.isNull(current.thread.archivedAt);
+      assert.isNull(current.thread.deletedAt);
+    }),
+  );
   it.effect("takes a result a completed turn still owes from the turn after it", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;

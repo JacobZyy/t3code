@@ -5202,11 +5202,32 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
 
+      const snapshotQueries: Array<string> = [];
       const snapshots = yield* Effect.all(
         Array.from({ length: 4 }, () =>
           projectionStore.getThreadSnapshotWindow(threadId, { rowLimit: 76 }),
         ),
         { concurrency: 4 },
+      ).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) => {
+          const [query] = statement.compile();
+          snapshotQueries.push(query);
+          return Effect.succeed(statement);
+        }),
+      );
+      // Bounded snapshot loading must never issue an unbounded full-transcript scan of runs or turn items.
+      assert.isFalse(
+        snapshotQueries.some(
+          (query) =>
+            query.includes("FROM orchestration_v2_projection_runs") &&
+            query.includes("ordinal >=") &&
+            !query.includes("LIMIT"),
+        ),
+      );
+      assert.isFalse(
+        snapshotQueries.some((query) =>
+          query.includes("type IN ('user_message', 'notification', 'subagent')"),
+        ),
       );
       for (const snapshot of snapshots) {
         assert.lengthOf(snapshot.projection.turnItems, 76);

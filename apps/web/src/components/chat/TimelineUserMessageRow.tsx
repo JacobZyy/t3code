@@ -1,3 +1,4 @@
+import { ContextTurn } from "./ContextTurn";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -349,17 +350,21 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
     ) : null;
   return (
     <>
-      {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
-      {specialRow ? (
-        <>
-          {specialRow}
-          {note ? <div className="flex justify-end pe-1 pt-1">{note}</div> : null}
-        </>
-      ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-        <AutomationMessageRow row={row} note={note} />
-      ) : (
-        <UserTimelineRow row={row} note={note} />
-      )}
+      {item?.type === "user_message" && item.freshContext ? (
+        <FreshSessionRow rowId={row.id} />
+      ) : null}
+      <ContextTurn row={row}>
+        {specialRow ? (
+          <>
+            {specialRow}
+            {note ? <div className="flex justify-end pe-1 pt-1">{note}</div> : null}
+          </>
+        ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
+          <AutomationMessageRow row={row} note={note} />
+        ) : (
+          <UserTimelineRow row={row} note={note} />
+        )}
+      </ContextTurn>
     </>
   );
 }

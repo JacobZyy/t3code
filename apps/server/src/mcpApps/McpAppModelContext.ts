@@ -94,12 +94,32 @@ export const layer = Layer.effect(
 
     const forThread = Effect.fn("McpAppModelContext.forThread")(function* (threadId: ThreadId) {
       // Match by id across fork lineage; later source rollbacks leave the fork's copy intact,
-      // while a started non-scheduled /clear (freshContext) run on this thread clears older notes.
+      // while a started non-scheduled /clear (freshContext) run or context clear watermark on
+      // either this thread or an inherited note's source thread clears older notes.
       return yield* sql<McpAppModelContextEntry>`
-        WITH boundary AS (
-          SELECT COALESCE(MAX(b.ordinal), 0) AS min_ordinal
-          FROM orchestration_v2_projection_runs AS b
-          WHERE b.thread_id = ${threadId}
+        WITH relevant_threads(thread_id) AS (
+          SELECT ${threadId}
+          UNION
+          SELECT DISTINCT COALESCE(run.thread_id, item.thread_id)
+          FROM mcp_app_model_context AS context
+          JOIN orchestration_v2_projection_turn_items AS item
+            ON item.turn_item_id = context.item_id
+          LEFT JOIN orchestration_v2_projection_runs AS run
+            ON run.run_id = item.run_id
+          WHERE context.thread_id = ${threadId}
+        ),
+        boundaries AS (
+          SELECT
+            rt.thread_id,
+            MAX(
+              COALESCE(MAX(b.ordinal), 0),
+              COALESCE(MAX(json_extract(t.payload_json, '$.contextClearedAfterRunOrdinal') + 1), 0)
+            ) AS min_ordinal
+          FROM relevant_threads AS rt
+          LEFT JOIN orchestration_v2_projection_threads AS t
+            ON t.thread_id = rt.thread_id
+          LEFT JOIN orchestration_v2_projection_runs AS b
+            ON b.thread_id = rt.thread_id
             AND json_extract(b.payload_json, '$.freshContext') = 1
             AND b.status <> 'queued'
             AND NOT (
@@ -142,24 +162,34 @@ export const layer = Layer.effect(
                 )
               END
             ) IS NULL
+          GROUP BY rt.thread_id
         )
         SELECT context.item_id AS "itemId", context.server, context.tool, context.text,
           context.updated_at AS "updatedAt"
         FROM mcp_app_model_context AS context
-        CROSS JOIN boundary
+        JOIN boundaries AS dest_boundary
+          ON dest_boundary.thread_id = context.thread_id
         JOIN orchestration_v2_projection_turn_items AS item
           ON item.turn_item_id = context.item_id
         LEFT JOIN orchestration_v2_projection_runs AS run
           ON run.run_id = item.run_id
+        LEFT JOIN boundaries AS source_boundary
+          ON source_boundary.thread_id = COALESCE(run.thread_id, item.thread_id)
         WHERE context.thread_id = ${threadId}
+          AND COALESCE(json_extract(run.payload_json, '$.excludedFromContext'), 0) <> 1
           AND (
             run.status IS NULL
             OR run.status <> 'rolled_back'
             OR run.thread_id <> context.thread_id
           )
           AND (
-            boundary.min_ordinal = 0
-            OR (run.thread_id = context.thread_id AND run.ordinal >= boundary.min_ordinal)
+            dest_boundary.min_ordinal = 0
+            OR (run.thread_id = context.thread_id AND run.ordinal >= dest_boundary.min_ordinal)
+          )
+          AND (
+            COALESCE(run.thread_id, item.thread_id) = context.thread_id
+            OR COALESCE(source_boundary.min_ordinal, 0) = 0
+            OR (run.ordinal IS NOT NULL AND run.ordinal >= source_boundary.min_ordinal)
           )
         ORDER BY context.updated_at, context.item_id
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail));

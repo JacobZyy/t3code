@@ -18,9 +18,20 @@ function deferred<T>() {
 }
 
 const state = vi.hoisted(() => ({
+  threadId: "thread",
   granted: new Set<string>(),
   effects: [] as string[],
-  latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
+  latestRun: null as {
+    readonly status: string;
+    readonly completedAt: string | null;
+    readonly ordinal?: number;
+  } | null,
+  forkedFrom: null as {
+    readonly type: "run";
+    readonly threadId: string;
+    readonly runId: string;
+  } | null,
+  contextClearedAfterRunOrdinal: undefined as number | undefined,
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -58,16 +69,21 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
+  readEnvironmentSupportsImmediateClear: () => true,
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readThreadShell: () => ({
-    id: "thread",
+    id: state.threadId,
     environmentId: "secondary",
     projectId: "project",
     title: "Thread",
     branch: "main",
     worktreePath: null,
-    lineage: { relationshipToParent: null },
+    lineage: { relationshipToParent: state.forkedFrom ? "fork" : null },
+    forkedFrom: state.forkedFrom,
+    ...(state.contextClearedAfterRunOrdinal === undefined
+      ? {}
+      : { contextClearedAfterRunOrdinal: state.contextClearedAfterRunOrdinal }),
     runtime: null,
     latestRun: state.latestRun,
   }),
@@ -82,10 +98,12 @@ vi.mock("../state/threadHandoff", () => ({
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
-vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../state/threads", () => ({
+  threadEnvironment: { clearContext: "clear", updateMetadata: "metadata" },
+}));
 vi.mock("../state/use-atom-command", () => ({
-  useAtomCommand: () => async () => {
-    recordEffect("metadata");
+  useAtomCommand: (command: string) => async () => {
+    recordEffect(command === "clear" ? "clear" : "metadata");
     return AsyncResult.success(undefined);
   },
 }));
@@ -182,14 +200,58 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
   });
 
 beforeEach(() => {
+  state.threadId = "thread";
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.forkedFrom = null;
+  state.contextClearedAfterRunOrdinal = undefined;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
 
 describe("thread menu permissions", () => {
+  it("rejects stale destructive menu selections for a coordinator", async () => {
+    state.granted.add("secondary");
+    state.threadId = "thread:assistant:project";
+    const menu = createMenu().readMenu();
+    expect(menu).not.toBeNull();
+    await menu?.run("archive");
+    await menu?.run("delete");
+    expect(state.effects).toEqual([]);
+  });
+  it("dispatches an immediate clear from the menu and prevents redundant double-clear until a newer run arrives", async () => {
+    state.granted.add("secondary");
+    state.latestRun = { status: "completed", completedAt: "2026-06-01T00:00:00Z", ordinal: 2 };
+    const menu = createMenu().readMenu();
+    expect(menu?.items.some((item) => item.id === "clear-context")).toBe(true);
+    await menu?.run("clear-context");
+    expect(state.effects).toEqual(["clear"]);
+
+    // Once cleared at ordinal 2, menu hides clear-context and suppresses redundant clear calls.
+    state.contextClearedAfterRunOrdinal = 2;
+    const clearedMenu = createMenu().readMenu();
+    expect(clearedMenu?.items.some((item) => item.id === "clear-context")).toBe(false);
+    await clearedMenu?.run("clear-context");
+    expect(state.effects).toEqual(["clear"]);
+
+    // A newer run (ordinal 3 > 2) re-enables clear-context.
+    state.latestRun = { status: "completed", completedAt: "2026-06-01T00:01:00Z", ordinal: 3 };
+    const afterNewRunMenu = createMenu().readMenu();
+    expect(afterNewRunMenu?.items.some((item) => item.id === "clear-context")).toBe(true);
+  });
+  it("offers immediate clear on a freshly forked thread with no local runs until cleared", async () => {
+    state.granted.add("secondary");
+    state.forkedFrom = { type: "run", threadId: "parent-thread", runId: "parent-run" };
+    const menu = createMenu().readMenu();
+    expect(menu?.items.some((item) => item.id === "clear-context")).toBe(true);
+    await menu?.run("clear-context");
+    expect(state.effects).toEqual(["clear"]);
+
+    state.contextClearedAfterRunOrdinal = 0;
+    const clearedMenu = createMenu().readMenu();
+    expect(clearedMenu?.items.some((item) => item.id === "clear-context")).toBe(false);
+  });
   it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();

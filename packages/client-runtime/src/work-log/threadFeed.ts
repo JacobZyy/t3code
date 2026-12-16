@@ -654,6 +654,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "proposed_plan":
     case "todo_list":
       return "check";
+    case "context_cleared":
     case "compaction":
     case "handoff":
     case "fork":
@@ -690,6 +691,7 @@ function itemSummary(
 ): string {
   if (item.type === "notification") return item.summary;
   if (item.type === "system_notice") return item.message;
+  if (item.type === "context_cleared") return resolve(msg("Context cleared"));
   if (item.type === "compaction") return contextCompactionLabel(item, resolve);
   const title =
     (item.type === "dynamic_tool"
@@ -779,6 +781,7 @@ function itemSummary(
 }
 
 function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
+  if (item.type === "context_cleared") return null;
   switch (item.type) {
     case "reasoning":
       return item.text || null;
@@ -1272,6 +1275,7 @@ function groupAdjacentActivities(
     const isStandaloneActivity =
       entry.activity.workEntry.questionAnswer !== undefined ||
       entry.activity.projectedItem.item.type === "compaction" ||
+      entry.activity.projectedItem.item.type === "context_cleared" ||
       entry.activity.projectedItem.item.type === "handoff" ||
       entry.activity.projectedItem.item.type === "notification";
     if (
@@ -1903,6 +1907,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
           activity.prominent ||
           activity.workEntry.questionAnswer !== undefined ||
           activity.projectedItem.item.type === "notification" ||
+          activity.projectedItem.item.type === "context_cleared" ||
           activity.projectedItem.item.type === "handoff" ||
           // A child still working outlives its settled launching run;
           // its group stays visible while any member is live.
@@ -1981,6 +1986,7 @@ function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
     activity.prominent ||
     activity.workEntry.questionAnswer !== undefined ||
     item.type === "compaction" ||
+    item.type === "context_cleared" ||
     item.type === "handoff" ||
     item.type === "notification" ||
     (item.type === "error" && item.status !== "completed")
@@ -2712,6 +2718,7 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
       (row.type === "activity-group" &&
         !isContextCompactionActivityGroup(row) &&
         !isContextHandoffActivityGroup(row) &&
+        row.activities[0]?.projectedItem.item.type !== "context_cleared" &&
         row.activities.every(
           (activity) =>
             !activity.prominent &&
@@ -2819,6 +2826,7 @@ function appendPresentedFeedEntry(
   if (
     isContextCompactionActivityGroup(entry) ||
     isContextHandoffActivityGroup(entry) ||
+    singleActivity?.projectedItem.item.type === "context_cleared" ||
     isUserInputActivityGroup(entry) ||
     entry.activities[0]?.projectedItem.item.type === "subagent" ||
     (singleActivity !== undefined &&

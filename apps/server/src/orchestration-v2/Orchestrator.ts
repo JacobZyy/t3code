@@ -29,6 +29,7 @@ import {
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
+  isAssistantCoordinatorThreadId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isDelegatedAppThread,
@@ -98,9 +99,12 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   contextBoundaryOrdinal,
+  isActiveContextRun,
+  isContextEligibleRun,
   isScheduledFreshRun,
   scheduledRunTaskId,
   turnItemsSinceContextBoundary,
@@ -746,6 +750,8 @@ export function threadHasUnfinishedWork(records: {
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
+    case "thread.context.clear":
+    case "thread.context.set-runs-excluded":
     case "thread.archive":
     case "thread.unarchive":
     case "thread.delete":
@@ -1729,7 +1735,10 @@ function conversationProviderThread(
   if (active === undefined) return active;
   const boundary = contextBoundaryOrdinal(projection);
   // A pre-clear session that is still alive (background work) can become active again on its updates.
-  if (!startedByScheduledFreshRun(active) && !providerThreadPredatesBoundary(active, boundary)) {
+  if (
+    !startedByScheduledFreshRun(active) &&
+    !providerThreadPredatesBoundary(active, boundary, projection.thread)
+  ) {
     return active;
   }
   return (
@@ -1739,11 +1748,11 @@ function conversationProviderThread(
           candidate.appThreadId === projection.thread.id &&
           candidate.ownerNodeId === null &&
           candidate.lastRunOrdinal !== null &&
-          !providerThreadPredatesBoundary(candidate, boundary) &&
+          !providerThreadPredatesBoundary(candidate, boundary, projection.thread) &&
           !startedByScheduledFreshRun(candidate),
       )
       .toSorted((left, right) => (right.lastRunOrdinal ?? 0) - (left.lastRunOrdinal ?? 0))[0] ??
-    active
+    (providerThreadPredatesBoundary(active, boundary, projection.thread) ? undefined : active)
   );
 }
 
@@ -1760,9 +1769,19 @@ function dispatchProviderThread(
   freshContext: boolean,
 ): OrchestrationV2ProviderThread | undefined {
   if (freshContext || message.notification !== undefined) {
-    return projection.providerThreads.find(
+    const active = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     );
+    if (
+      freshContext ||
+      (active &&
+        !providerThreadPredatesBoundary(
+          active,
+          contextBoundaryOrdinal(projection),
+          projection.thread,
+        ))
+    )
+      return active;
   }
   const parentRunId = message.delegatedCompletion?.parentRunId;
   const parentProviderThreadId =
@@ -1773,19 +1792,25 @@ function dispatchProviderThread(
     (candidate) => candidate.id === parentProviderThreadId,
   );
   return parentProviderThread !== undefined &&
-    !providerThreadPredatesBoundary(parentProviderThread, contextBoundaryOrdinal(projection))
+    !providerThreadPredatesBoundary(
+      parentProviderThread,
+      contextBoundaryOrdinal(projection),
+      projection.thread,
+    )
     ? parentProviderThread
     : conversationProviderThread(projection);
 }
 
 /** Threads with no started run (imported, or reserved by another queued run) never cross it. */
 function providerThreadPredatesBoundary(
-  providerThread: Pick<OrchestrationV2ProviderThread, "firstRunOrdinal">,
+  providerThread: Pick<OrchestrationV2ProviderThread, "firstRunOrdinal" | "contextRevision">,
   boundary: number,
+  thread: OrchestrationV2AppThread,
 ): boolean {
   return (
-    boundary > 0 &&
-    (providerThread.firstRunOrdinal === null || providerThread.firstRunOrdinal < boundary)
+    (providerThread.contextRevision ?? 0) < (thread.contextRevision ?? 0) ||
+    (boundary > 0 &&
+      (providerThread.firstRunOrdinal === null || providerThread.firstRunOrdinal < boundary))
   );
 }
 
@@ -1826,7 +1851,7 @@ function rootProviderThreadsForProvider(
         providerThread.providerInstanceId === providerInstanceId &&
         providerThread.appThreadId === projection.thread.id &&
         providerThread.ownerNodeId === null &&
-        !providerThreadPredatesBoundary(providerThread, boundary),
+        !providerThreadPredatesBoundary(providerThread, boundary, projection.thread),
     )
     .toSorted(
       (left, right) =>
@@ -1836,6 +1861,7 @@ function rootProviderThreadsForProvider(
 }
 
 function isHandoffSourceRun(run: OrchestrationV2Run): boolean {
+  if (run.excludedFromContext) return false;
   return (
     run.status === "completed" ||
     run.status === "failed" ||
@@ -3030,7 +3056,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const freshContext = queuedRun.freshContext === true;
       // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
       const supersededForkTransfer =
-        freshContext && queuedMessage.scheduledTaskId === undefined
+        projection.thread.contextClearedAfterRunOrdinal !== undefined ||
+        (freshContext && queuedMessage.scheduledTaskId === undefined)
           ? pendingForkTransferForThread(projection)
           : undefined;
       const activeProviderThread = dispatchProviderThread(projection, queuedMessage, freshContext);
@@ -3040,10 +3067,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !freshContext &&
         (followsCurrent ||
           storedProviderThread.providerInstanceId !== queuedRun.providerInstanceId ||
-          providerThreadPredatesBoundary(storedProviderThread, contextBoundary));
+          providerThreadPredatesBoundary(storedProviderThread, contextBoundary, projection.thread));
       const targetProviderThread = followsLatestContext
         ? activeProviderThread?.providerInstanceId === queuedRun.providerInstanceId &&
-          !providerThreadPredatesBoundary(activeProviderThread, contextBoundary)
+          !providerThreadPredatesBoundary(activeProviderThread, contextBoundary, projection.thread)
           ? activeProviderThread
           : rootProviderThreadsForProvider(projection, queuedRun.providerInstanceId)[0]
         : freshContext &&
@@ -3072,6 +3099,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeThreadRef: null,
         nativeConversationHeadRef: null,
         status: "not_loaded",
+        contextRevision: projection.thread.contextRevision,
         firstRunOrdinal: null,
         lastRunOrdinal: null,
         handoffIds: [],
@@ -3208,7 +3236,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         freshContext ||
         canResumeAcrossInstances ||
         latestHandoffRun === undefined ||
-        latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
+        (latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId &&
+          !(projection.thread.contextRevision && deliveryProviderThread.nativeThreadRef === null))
           ? []
           : projection.runs.filter(
               (run) =>
@@ -6700,6 +6729,162 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  type ContextCommand = Extract<
+    OrchestrationV2Command,
+    { type: "thread.context.clear" | "thread.context.set-runs-excluded" }
+  >;
+  const prepareContextChange = Effect.fn("orchestrationV2.dispatch.prepareContextChange")(
+    function* (
+      command: ContextCommand,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    ) {
+      const { threadId } = command;
+      const isSetRunsExcluded = command.type === "thread.context.set-runs-excluded";
+      const projection = yield* projectionStore
+        .getThreadRecords(
+          threadId,
+          ["runs", "providerThreads", "providerSessions", "turnItems", "messages"],
+          {
+            turnItemTypes: isSetRunsExcluded
+              ? ["user_message", "assistant_message", "notification", "subagent"]
+              : [],
+            messageRoles: isSetRunsExcluded ? ["user"] : [],
+          },
+        )
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+      const { thread, runs } = projection;
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (thread.deletedAt !== null || runs.some(isActiveRun))
+        return yield* reject("Context can only change on an idle, non-deleted thread.");
+      const now = yield* DateTime.now;
+      const base = { threadId, providerInstanceId: thread.providerInstanceId, occurredAt: now };
+      const send = emit(events, command);
+      const revision = (thread.contextRevision ?? 0) + 1;
+      const updated = { ...thread, contextRevision: revision, updatedAt: now };
+      const detach = Effect.fn("orchestrationV2.dispatch.detachStaleSessions")(function* () {
+        for (const session of projection.providerSessions) {
+          if (
+            session.status === "stopped" ||
+            session.status === "error" ||
+            session.capabilities.sessions.supportsMultipleProviderThreadsPerSession ||
+            (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+          )
+            continue;
+          yield* dispatchProviderSessionDetach(
+            {
+              ...command,
+              type: "provider-session.detach",
+              providerSessionId: session.id,
+              reason: FRESH_CONTEXT_DETACH_REASON,
+            },
+            events,
+            effects,
+          );
+        }
+      });
+      return { base, send, updated, projection, detach, reject };
+    },
+  );
+  const dispatchThreadContextClear = Effect.fn("orchestrationV2.dispatch.threadContextClear")(
+    function* (
+      command: Extract<ContextCommand, { type: "thread.context.clear" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    ) {
+      const { base, send, updated, projection, detach } = yield* prepareContextChange(
+        command,
+        events,
+        effects,
+      );
+      const { threadId, occurredAt: now } = base;
+      const { runs } = projection;
+
+      const currentClearedAfter = projection.thread.contextClearedAfterRunOrdinal;
+      const afterRunOrdinal = runs.reduce(
+        (n, r) => Math.max(n, r.ordinal),
+        currentClearedAfter ?? 0,
+      );
+      if (currentClearedAfter !== undefined && afterRunOrdinal <= currentClearedAfter) return;
+      yield* send({
+        ...base,
+        type: "thread.context-cleared",
+        payload: { ...updated, contextClearedAfterRunOrdinal: afterRunOrdinal },
+      });
+      yield* send({
+        ...base,
+        type: "turn-item.updated",
+        payload: {
+          type: "context_cleared",
+          afterRunOrdinal,
+          id: TurnItemId.make("turn-item:context-clear:" + command.commandId),
+          threadId,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: yield* nextTurnItemOrdinal(projection),
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      });
+
+      yield* detach();
+    },
+  );
+  const dispatchThreadContextSetRunsExcluded = Effect.fn(
+    "orchestrationV2.dispatch.threadContextSetRunsExcluded",
+  )(function* (
+    command: Extract<ContextCommand, { type: "thread.context.set-runs-excluded" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { base, send, updated, projection, detach, reject } = yield* prepareContextChange(
+      command,
+      events,
+      effects,
+    );
+    const { runs } = projection;
+
+    const seedIds = new Set(command.runIds);
+    const boundary = contextBoundaryOrdinal(projection);
+    const seedSelected = runs.filter((r) => seedIds.has(r.id) && isContextEligibleRun(r, boundary));
+    if (!seedIds.size || seedSelected.length !== seedIds.size)
+      return yield* reject("Select runs from the current context.");
+    const chainIndex = buildContextReplyChainIndex(projection, boundary);
+    const selected =
+      command.expandReplyChain === true
+        ? (() => {
+            const expandedIds = new Set(chainIndex.expand(command.runIds));
+            return runs.filter((r) => expandedIds.has(r.id) && isContextEligibleRun(r, boundary));
+          })()
+        : seedSelected;
+    const changes = selected.filter((r) => (r.excludedFromContext ?? false) !== command.excluded);
+    if (!changes.length) return;
+    const runIds = changes.map((r) => r.id);
+    yield* send({
+      ...base,
+      type: "run.context-exclusion-updated",
+      ...(runIds.length === 1 ? { runId: runIds[0]! } : {}),
+      payload: {
+        runIds,
+        excluded: command.excluded,
+      },
+    });
+    yield* send({ ...base, type: "thread.context-revision-updated", payload: updated });
+
+    yield* detach();
+  });
   const dispatchThreadProjectAdoptFolder = Effect.fn(
     "orchestrationV2.dispatch.threadProjectAdoptFolder",
   )(function* (
@@ -7716,6 +7901,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               nativeThreadRef: null,
               nativeConversationHeadRef: null,
               status: "not_loaded",
+              contextRevision: input.projection.thread.contextRevision,
               firstRunOrdinal: targetRun.ordinal,
               lastRunOrdinal: targetRun.ordinal,
               handoffIds: [],
@@ -7753,7 +7939,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             contextBoundary === 0
               ? undefined
               : input.projection.runs
-                  .filter((run) => run.ordinal >= contextBoundary)
+                  .filter((run) => !run.excludedFromContext && run.ordinal >= contextBoundary)
                   .map((run) => run.id),
           ),
           runs: input.projection.runs,
@@ -9116,6 +9302,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeThreadRef: null,
         nativeConversationHeadRef: null,
         status: "not_loaded",
+        contextRevision: projection.thread.contextRevision,
         firstRunOrdinal: null,
         lastRunOrdinal: null,
         handoffIds: [],
@@ -9414,7 +9601,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
+    const supersedesForkTransfer =
+      projection.thread.contextClearedAfterRunOrdinal !== undefined ||
+      (freshContext && command.scheduledTaskId === undefined);
     const pendingForkTransfer = supersedesForkTransfer
       ? undefined
       : pendingForkTransferForThread(projection);
@@ -9480,6 +9669,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
         ? yield* readHandoffItems(command.threadId, [null])
         : [];
+    const rebuildContext =
+      !freshContext &&
+      activeProviderThread === undefined &&
+      !!projection.thread.contextRevision &&
+      projection.runs.some((r) => r.ordinal >= contextBoundary && isHandoffSourceRun(r));
     const isProviderSwitch =
       activeProviderThread !== undefined &&
       activeProviderThread.providerInstanceId !== modelSelection.instanceId;
@@ -9539,7 +9733,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       pendingForkTransfer === undefined &&
       pendingMergeBackTransfer === undefined &&
-      (!isProviderSwitch || freshContext)
+      ((!isProviderSwitch && !rebuildContext) || freshContext)
     ) {
       const reusableProviderThread = freshContext ? undefined : activeProviderThread;
       const adapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
@@ -9594,6 +9788,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               nativeThreadRef: null,
               nativeConversationHeadRef: null,
               status: "not_loaded",
+              contextRevision: projection.thread.contextRevision,
               firstRunOrdinal: ordinal,
               lastRunOrdinal: ordinal,
               handoffIds: legacyImportHandoff === null ? [] : [legacyImportHandoff.id],
@@ -10080,7 +10275,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
               hasStrongNativeSource:
                 sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
-                !sourceSessionLostForkHistory,
+                !sourceSessionLostForkHistory &&
+                (sourceProviderThread.contextRevision ?? 0) >=
+                  (sourceProjection?.thread.contextRevision ?? 0),
               hasNativeTurnBoundary: sourceProviderTurn?.nativeTurnRef != null,
               sourceRunStatus: sourceRun.status,
               fromSpecificTurn: forkFromSpecificTurn,
@@ -10114,6 +10311,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             nativeThreadRef: null,
             nativeConversationHeadRef: null,
             status: "not_loaded",
+            contextRevision: projection.thread.contextRevision,
             firstRunOrdinal: ordinal,
             lastRunOrdinal: ordinal,
             handoffIds: [],
@@ -10182,12 +10380,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   }),
               ),
             );
+    const sourceFreshRunIds =
+      !sideChatFork || sourceProjection === null
+        ? []
+        : sourceProjection.runs
+            .filter((run) => run.freshContext === true && run.status !== "queued")
+            .map((run) => run.id);
+    const sourceFreshTurnItems =
+      sourceFreshRunIds.length === 0 || sourceProjection === null
+        ? []
+        : (yield* projectionStore
+            .getThreadRecords(sourceProjection.thread.id, ["turnItems"], {
+              turnItemRunIds: sourceFreshRunIds,
+              turnItemTypes: ["user_message"],
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestratorProjectionError({
+                    threadId: sourceProjection.thread.id,
+                    cause,
+                  }),
+              ),
+            )).turnItems;
+    const sideChatSourceBoundary =
+      !sideChatFork || sourceProjection === null
+        ? 0
+        : contextBoundaryOrdinal({
+            thread: sourceProjection.thread,
+            runs: sourceProjection.runs,
+            turnItems: sourceFreshTurnItems,
+          });
     // Without a source run the digest covers the parent's whole history: inherited fork rows
     // first, so the cap truncates them first, then imported and run items.
     const sideChatParentRunIds = [
       // Queued messages have not reached the main thread yet.
-      ...sourceRunsAfterFork.filter((run) => run.status !== "queued").map((run) => run.id),
-      ...(sourceRun === null && sourceProjection?.thread.historyOrigin === "v1_import"
+      ...sourceRunsAfterFork
+        .filter((run) => isActiveContextRun(run, sideChatSourceBoundary))
+        .map((run) => run.id),
+      ...(sideChatSourceBoundary === 0 &&
+      sourceRun === null &&
+      sourceProjection?.thread.historyOrigin === "v1_import"
         ? [null]
         : []),
     ];
@@ -10195,7 +10428,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !sideChatFork || sourceProjection === null
         ? []
         : [
-            ...(sideChatWithoutSource ? yield* readInheritedItems(sourceProjection.thread) : []),
+            ...(sideChatWithoutSource && sideChatSourceBoundary === 0
+              ? yield* readInheritedItems(sourceProjection.thread)
+              : []),
             ...(sideChatParentRunIds.length === 0
               ? []
               : visibleConversationItems(
@@ -10229,7 +10464,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? undefined
         : lastDeliveredRunForProviderThread(projection, targetProviderThread.id);
     const providerSwitchCoveredRuns =
-      !isProviderSwitch || canResumeAcrossInstances || latestHandoffRun === undefined
+      (!isProviderSwitch && !rebuildContext) ||
+      canResumeAcrossInstances ||
+      latestHandoffRun === undefined
         ? []
         : projection.runs.filter(
             (run) =>
@@ -10418,6 +10655,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         sourceRuns.map((run) => run.id),
       );
       const { turnItems } = turnItemsSinceContextBoundary({
+        thread: mergeBackSourceProjection.thread,
         runs: sourceRuns,
         turnItems: rawItems,
       });
@@ -18132,6 +18370,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "thread.delete": {
+        if (isAssistantCoordinatorThreadId(command.threadId)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Assistant coordinator thread ${command.threadId} cannot be deleted.`,
+          });
+        }
         const now = yield* DateTime.now;
         const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
           deletion: typeof command,
@@ -18204,6 +18449,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "thread.archive":
       case "thread.unarchive": {
+        if (command.type === "thread.archive" && isAssistantCoordinatorThreadId(command.threadId)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Assistant coordinator thread ${command.threadId} cannot be archived.`,
+          });
+        }
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
         yield* dispatchThreadMutation(command, events, effects);
         // Unarchive restores the side chats this parent's archive took, not ones archived before it.
@@ -18231,6 +18483,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         break;
       }
+      case "thread.context.clear":
+        yield* dispatchThreadContextClear(command, events, effects);
+        break;
+      case "thread.context.set-runs-excluded":
+        yield* dispatchThreadContextSetRunsExcluded(command, events, effects);
+        break;
       case "thread.settle":
       case "thread.unsettle":
       case "thread.snooze":
@@ -18748,6 +19006,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // Concurrent clients may already have cleared context or set the requested exclusion state.
+          command.type === "thread.context.clear" ||
+          command.type === "thread.context.set-runs-excluded" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

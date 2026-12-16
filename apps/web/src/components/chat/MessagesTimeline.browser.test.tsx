@@ -1,3 +1,4 @@
+import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
@@ -1158,6 +1159,278 @@ describe("MessagesTimeline messages", () => {
     expect(screen.text()).toContain("Latest answer.");
   });
 
+  it("shows cleared history during thread find", async () => {
+    await using screen = await renderTimeline(
+      [
+        message("Find me"),
+        {
+          id: "clear",
+          kind: "event",
+          createdAt: CREATED_AT,
+          projectedItem: v2Item("context_cleared", { runId: null, afterRunOrdinal: 1 }),
+        } as Entry,
+      ],
+      { findExpanded: true },
+    );
+    await expect.element(screen.getByText("Find me")).toBeVisible();
+  });
+  it("excludes a reply chain and restores either a single turn or only excluded chain members", async () => {
+    const setRuns = vi.fn();
+    const id1 = RunId.make("run-1");
+    const id2 = RunId.make("run-2");
+    const id3 = RunId.make("run-3");
+    const makeChainIndex = (excluded: ReadonlySet<RunId>) =>
+      buildContextReplyChainIndex(
+        {
+          runs: [id1, id2, id3].map((runId, i) => ({
+            id: runId,
+            ordinal: i + 1,
+            status: "completed" as const,
+            userMessageId: MessageId.make(`message-${i + 1}`),
+            excludedFromContext: excluded.has(runId),
+            ...(i > 0 ? { manualContinuationOfRunId: i === 1 ? id1 : id2 } : {}),
+          })),
+          turnItems: [],
+          messages: [],
+        } as unknown as Parameters<typeof buildContextReplyChainIndex>[0],
+        1,
+      );
+    const entries = [
+      {
+        ...message("Review context", { runId: id1 }),
+        projectedItem: v2Item("user_message", { messageId: "message-1", text: "Review context" }),
+      } as Entry,
+    ];
+    const props = {
+      ...baseProps(),
+      timelineEntries: entries,
+      onSetRunsExcluded: setRuns,
+      replyChainIndex: makeChainIndex(new Set()),
+    };
+    await using screen = await renderTimeline(entries, props);
+    await screen.getByRole("button", { name: "Exclude reply chain (3)" }).click();
+    expect(setRuns).toHaveBeenCalledWith([id1], true, { expandReplyChain: true });
+
+    const partialExcluded = new Set<RunId>([id1, id2]);
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        excludedRunIds={partialExcluded}
+        replyChainIndex={makeChainIndex(partialExcluded)}
+      />,
+    );
+    await expect.element(screen.getByText("Excluded from context")).toBeVisible();
+    await screen.getByRole("button", { name: "Restore reply chain (2)" }).click();
+    expect(setRuns).toHaveBeenLastCalledWith([id1], false, { expandReplyChain: true });
+    await screen.getByRole("button", { name: "Restore to context" }).click();
+    expect(setRuns).toHaveBeenLastCalledWith([id1], false);
+  });
+  it("updates exact reply-chain count live when a new reply arrives and omits misleading counts on paged history", async () => {
+    const setRuns = vi.fn();
+    const id1 = RunId.make("run-live-1");
+    const id2 = RunId.make("run-live-2");
+    const id3 = RunId.make("run-live-3");
+    const makeChainIndex = (count: 2 | 3) =>
+      buildContextReplyChainIndex(
+        {
+          runs: [
+            {
+              id: id1,
+              ordinal: 1,
+              status: "completed" as const,
+              userMessageId: MessageId.make("message-live-1"),
+              excludedFromContext: false,
+            },
+            {
+              id: id2,
+              ordinal: 2,
+              status: "completed" as const,
+              userMessageId: MessageId.make("message-live-2"),
+              manualContinuationOfRunId: id1,
+              excludedFromContext: false,
+            },
+            ...(count === 3
+              ? [
+                  {
+                    id: id3,
+                    ordinal: 3,
+                    status: "completed" as const,
+                    userMessageId: MessageId.make("message-live-3"),
+                    manualContinuationOfRunId: id2,
+                    excludedFromContext: false,
+                  },
+                ]
+              : []),
+          ],
+          turnItems: [],
+          messages: [],
+        } as unknown as Parameters<typeof buildContextReplyChainIndex>[0],
+        1,
+      );
+    const entries = [
+      {
+        ...message("Live chain root", { runId: id1 }),
+        projectedItem: v2Item("user_message", {
+          runId: id1,
+          messageId: "message-live-1",
+          text: "Live chain root",
+        }),
+      } as Entry,
+    ];
+    const props = {
+      ...baseProps(),
+      timelineEntries: entries,
+      onSetRunsExcluded: setRuns,
+      replyChainIndex: makeChainIndex(2),
+      hasOlderHistory: false,
+    };
+    await using screen = await renderTimeline(entries, props);
+    await expect
+      .element(screen.getByRole("button", { name: "Exclude reply chain (2)" }))
+      .toBeVisible();
+
+    // Live reply C arrives after snapshot: full-history count updates immediately from 2 to 3.
+    await screen.rerender(<MessagesTimeline {...props} replyChainIndex={makeChainIndex(3)} />);
+    await screen.getByRole("button", { name: "Exclude reply chain (3)" }).click();
+    expect(setRuns).toHaveBeenCalledWith([id1], true, { expandReplyChain: true });
+
+    // Paged history (hasOlderHistory: true) never shows a guessed exact count (N), offers the chain
+    // action on eligible runs even when local size === 1, and expands/restores via expandReplyChain.
+    const leafId = RunId.make("run-paged-leaf");
+    const makeSingletonIndex = (excluded: boolean) =>
+      buildContextReplyChainIndex(
+        {
+          runs: [
+            {
+              id: leafId,
+              ordinal: 3,
+              status: "completed" as const,
+              userMessageId: MessageId.make("message-paged-leaf"),
+              excludedFromContext: excluded,
+            },
+          ],
+          turnItems: [],
+          messages: [],
+        } as unknown as Parameters<typeof buildContextReplyChainIndex>[0],
+        1,
+      );
+    const pagedEntries = [
+      {
+        ...message("Paged leaf turn", { runId: leafId }),
+        projectedItem: v2Item("user_message", {
+          runId: leafId,
+          messageId: "message-paged-leaf",
+          text: "Paged leaf turn",
+        }),
+      } as Entry,
+    ];
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={pagedEntries}
+        replyChainIndex={makeSingletonIndex(false)}
+        hasOlderHistory={true}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: /^Exclude reply chain \(\d+\)$/ }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Exclude reply chain", exact: true }).click();
+    expect(setRuns).toHaveBeenLastCalledWith([leafId], true, { expandReplyChain: true });
+
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={pagedEntries}
+        excludedRunIds={new Set([leafId])}
+        replyChainIndex={makeSingletonIndex(true)}
+        hasOlderHistory={true}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: /^Restore reply chain \(\d+\)$/ }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Restore reply chain", exact: true }).click();
+    expect(setRuns).toHaveBeenLastCalledWith([leafId], false, { expandReplyChain: true });
+  });
+  it("keeps mounted message subtrees and row height stable when isWorking toggles", async () => {
+    const setRuns = vi.fn();
+    const id1 = RunId.make("run-stable-1");
+    const chainIndex = buildContextReplyChainIndex(
+      {
+        runs: [
+          {
+            id: id1,
+            ordinal: 1,
+            status: "completed" as const,
+            userMessageId: MessageId.make("message-stable-1"),
+            excludedFromContext: false,
+          },
+        ],
+        turnItems: [],
+        messages: [],
+      } as unknown as Parameters<typeof buildContextReplyChainIndex>[0],
+      1,
+    );
+    const entries = [
+      {
+        ...message("Stable mounted row", { runId: id1 }),
+        projectedItem: v2Item("user_message", {
+          runId: id1,
+          messageId: "message-stable-1",
+          text: "Stable mounted row",
+        }),
+      } as Entry,
+    ];
+    const props = {
+      ...baseProps(),
+      timelineEntries: entries,
+      onSetRunsExcluded: setRuns,
+      replyChainIndex: chainIndex,
+      isWorking: false,
+    };
+    await using screen = await renderTimeline(entries, props);
+    const messageEl = screen.getByText("Stable mounted row").element();
+    const wrapperEl = messageEl.closest(".group\\/context");
+    expect(wrapperEl).not.toBeNull();
+    const idleHeight = wrapperEl!.getBoundingClientRect().height;
+    await expect
+      .element(screen.getByRole("button", { name: "Exclude from context" }))
+      .toBeEnabled();
+
+    await screen.rerender(<MessagesTimeline {...props} isWorking={true} />);
+    expect(messageEl.isConnected).toBe(true);
+    expect(screen.getByText("Stable mounted row").element()).toBe(messageEl);
+    expect(wrapperEl!.getBoundingClientRect().height).toBe(idleHeight);
+    expect(
+      screen.container.querySelector<HTMLButtonElement>("button[disabled]")?.textContent,
+    ).toContain("Exclude from context");
+
+    await screen.rerender(<MessagesTimeline {...props} isWorking={false} />);
+    expect(messageEl.isConnected).toBe(true);
+    expect(screen.getByText("Stable mounted row").element()).toBe(messageEl);
+    expect(wrapperEl!.getBoundingClientRect().height).toBe(idleHeight);
+    await screen.getByRole("button", { name: "Exclude from context" }).click();
+    expect(setRuns).toHaveBeenCalledWith([id1], true);
+  });
+  it("folds earlier history at the latest context clear", async () => {
+    await using screen = await renderTimeline([
+      message("Earlier turn"),
+      {
+        id: "clear",
+        kind: "event",
+        createdAt: CREATED_AT,
+        projectedItem: v2Item("context_cleared", { runId: null, afterRunOrdinal: 1 }),
+      } as Entry,
+      message("Recent turn", {}, "recent"),
+    ]);
+    expect(screen.text()).toContain("Recent turn");
+    expect(screen.text()).not.toContain("Earlier turn");
+    await screen.getByRole("button", { name: "Show earlier history" }).click();
+    await expect.element(screen.getByText("Earlier turn")).toBeVisible();
+    await screen.getByRole("button", { name: "Hide earlier history" }).click();
+    await expect.element(screen.getByText("Earlier turn")).not.toBeInTheDocument();
+  });
   it("renders unsafe user HTML as inert source text", async () => {
     const source =
       '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';

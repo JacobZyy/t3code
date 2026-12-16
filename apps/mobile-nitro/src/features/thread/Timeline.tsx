@@ -1813,6 +1813,8 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   if (item.type === "subagent") {
     return <Subagents entry={entry} />;
   }
+  if (item.type === "context_cleared")
+    return <ContextDivider label={m(msg("Context cleared"))} active={false} failed={false} />;
   if (isContextCompactionActivityGroup(entry)) {
     const failure =
       item.type === "compaction" && item.status === "failed" ? item.summary?.trim() : undefined;

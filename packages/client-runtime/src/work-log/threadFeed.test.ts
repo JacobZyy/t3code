@@ -418,6 +418,43 @@ it("folds settled subagent wakes into the response that launched them", () => {
   expect(rows.some((row) => row.id.includes("final"))).toBe(true);
 });
 
+it.each(["showAll", "hideAll", "zen"] as const)(
+  "shows a standalone context clear divider in %s",
+  (toolCallVisibility) => {
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(
+        {
+          ...base("clear", "2026-06-20T00:00:03.000Z", 2),
+          type: "context_cleared",
+          runId: null,
+          afterRunOrdinal: 1,
+          status: "completed",
+        },
+        2,
+      ),
+    ]);
+    const rows = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    );
+    expect(
+      rows.filter(
+        (row) =>
+          row.type === "activity-group" &&
+          row.activities.length === 1 &&
+          row.activities[0]?.projectedItem.item.type === "context_cleared",
+      ),
+    ).toHaveLength(1);
+  },
+);
 it.each(["/compact", "Continue"])(
   "keeps a completed compaction divider visible while other settled work folds for %s",
   (promptText) => {

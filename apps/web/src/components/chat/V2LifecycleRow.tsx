@@ -676,9 +676,29 @@ function EnvironmentHandoffRow({
 }
 
 /** Marks where `/clear` or an automation started a new provider session in this thread. */
-export function FreshSessionRow() {
+export function FreshSessionRow({ rowId, cleared }: { rowId: string; cleared?: boolean }) {
   const gt = useGT();
-  return <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />;
+  const fold = use(TimelineRowCtx).historyFold;
+  return (
+    <>
+      <TimelineSystemDivider
+        label={cleared ? gt`Context cleared` : gt`New session`}
+        icon={EraserIcon}
+      />
+      {fold?.id === rowId && (
+        <div className="flex justify-center">
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-expanded={!fold.collapsed}
+            onClick={fold.toggle}
+          >
+            {fold.collapsed ? gt`Show earlier history` : gt`Hide earlier history`}
+          </Button>
+        </div>
+      )}
+    </>
+  );
 }
 
 const noSwitchProviders = Atom.make(EMPTY_SERVER_PROVIDERS);

@@ -883,7 +883,8 @@ function MenuPopover(props: {
     props.onEdit(trigger, replacementFor(item));
     if (item.type === "model-picker") openModelPicker(props.threadRef);
     if (item.type === "command" && item.command === "clear") {
-      setFreshSessionPending(props.draftKey, true);
+      if (props.local.clearContext) void props.local.clearContext();
+      else setFreshSessionPending(props.draftKey, true);
     }
     if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
   };

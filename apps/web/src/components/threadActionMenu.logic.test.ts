@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ContextMenuItem } from "@t3tools/contracts";
@@ -5,6 +6,7 @@ import type { ContextMenuItem } from "@t3tools/contracts";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
+  isThreadActionAllowedForThread,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -32,6 +34,17 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("keeps coordinator history and locks clear while running", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      threadId: ThreadId.make("thread:assistant:project"),
+      canClearContext: true,
+      isRunning: true,
+    });
+    expect(items.map((item) => item.id)).not.toContain("delete");
+    expect(items.map((item) => item.id)).not.toContain("archive");
+    expect(items.find((item) => item.id === "clear-context")?.disabled).toBe(true);
+  });
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
@@ -85,6 +98,20 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it("omits archive and delete for assistant coordinator threads via the shared predicate", () => {
+    const coordinatorId = ThreadId.make("thread:assistant:project");
+    expect(isThreadActionAllowedForThread(coordinatorId, "archive")).toBe(false);
+    expect(isThreadActionAllowedForThread(coordinatorId, "delete")).toBe(false);
+    expect(isThreadActionAllowedForThread(coordinatorId, "clear-context")).toBe(true);
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      threadId: coordinatorId,
+      confirmsDelete: true,
+    });
+    expect(items.map((item) => item.id)).not.toContain("archive");
+    expect(items.map((item) => item.id)).not.toContain("delete");
+  });
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,

@@ -81,6 +81,7 @@ export function useComposerMenuItems({
   threadPullRequests,
   sideChatAvailable,
   sideChatDisabledReason,
+  contextExclusion,
   freshSessionAvailable,
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
@@ -102,6 +103,7 @@ export function useComposerMenuItems({
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
+  readonly contextExclusion?: boolean;
   readonly freshSessionAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
@@ -300,6 +302,17 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
+        ...(contextExclusion
+          ? [
+              {
+                id: "slash:forget",
+                type: "slash-command",
+                command: "forget",
+                label: "/forget",
+                description: messages(msg("Choose turns about a topic to exclude from context")),
+              } as const,
+            ]
+          : []),
         ...(freshSessionAvailable
           ? ([
               {
@@ -345,6 +358,7 @@ export function useComposerMenuItems({
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
+          (item.command.name !== "forget" || !contextExclusion) &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(

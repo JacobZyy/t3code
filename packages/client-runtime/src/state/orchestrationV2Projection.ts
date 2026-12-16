@@ -1,3 +1,4 @@
+import { preserveThreadContextFields } from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
   applyOrchestrationV2ThreadVisit,
@@ -363,19 +364,28 @@ export function applyOrchestrationV2ProjectionEvent(
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
+    case "thread.context-cleared":
+    case "thread.context-revision-updated":
     case "thread.guest-share-updated":
-      return { ...base, thread: event.payload };
+      return { ...base, thread: preserveThreadContextFields(projection.thread, event.payload) };
     // Reordering and PR refreshes keep the orchestrator's activity time, as the server does.
     case "thread.active-reordered":
     case "thread.pull-request-synced":
     case "thread.issue-synced":
-      return { ...base, thread: event.payload, updatedAt: event.payload.updatedAt };
+      return {
+        ...base,
+        thread: preserveThreadContextFields(projection.thread, event.payload),
+        updatedAt: event.payload.updatedAt,
+      };
     // Visited tracking, tags and tool overrides are not activity: skip the updatedAt bump.
     case "thread.visited":
     case "thread.tags-updated":
     case "thread.tool-overrides-updated":
     case "thread.marked-unread":
-      return { ...projection, thread: event.payload };
+      return {
+        ...projection,
+        thread: preserveThreadContextFields(projection.thread, event.payload),
+      };
     case "thread.visit-recorded":
       return {
         ...projection,
@@ -386,10 +396,14 @@ export function applyOrchestrationV2ProjectionEvent(
       // Lifecycle updates carry the run as it was when the turn started. What the run returned
       // is written by its own event, and an update without it must not take it away.
       const known = base.runs.find((run) => run.id === event.payload.id);
-      const run =
+      const lifecycle =
         event.payload.output === undefined && known?.output !== undefined
           ? { ...event.payload, output: known.output }
           : event.payload;
+      const run =
+        known?.excludedFromContext === undefined
+          ? lifecycle
+          : { ...lifecycle, excludedFromContext: known.excludedFromContext };
       const next = { ...base, runs: upsertEntity(base.runs, run) };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";
@@ -409,6 +423,15 @@ export function applyOrchestrationV2ProjectionEvent(
             : run,
         ),
       };
+    case "run.context-exclusion-updated": {
+      const runIds = new Set(event.payload.runIds);
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          runIds.has(run.id) ? { ...run, excludedFromContext: event.payload.excluded } : run,
+        ),
+      };
+    }
     case "run.output-submitted":
       return {
         ...base,

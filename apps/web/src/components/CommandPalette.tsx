@@ -962,7 +962,11 @@ function OpenCommandPaletteDialog(props: {
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
-  });
+  }).map((item) =>
+    item.value === "thread-action:clear-context"
+      ? { ...item, searchTerms: [...item.searchTerms, "/clear", "thread.clearContext"] }
+      : item,
+  );
   const currentProjectCwdForBrowse =
     workspaceFolder === null &&
     browseEnvironmentId &&

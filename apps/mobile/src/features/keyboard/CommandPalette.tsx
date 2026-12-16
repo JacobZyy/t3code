@@ -1,3 +1,5 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "../../state/session";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -61,7 +63,14 @@ import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+} from "@t3tools/shared/contextBoundary";
+import {
+  threadRuntimeCanArchive,
+  threadRuntimeIsActive,
+} from "@t3tools/client-runtime/state/models";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -320,6 +329,11 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const clearContext = useAtomCommand(threadEnvironment.clearContext);
+  const canClear = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
     () =>
@@ -462,6 +476,30 @@ export function CommandPalette(props: {
       });
     }
     if (activeThreadRef) {
+      if (
+        canClearThreadContext({
+          isServerThread: true,
+          canOperate: canClear,
+          supportsImmediateClear:
+            serverConfigs.get(activeThreadRef.environmentId)?.environment.capabilities
+              .immediateContextClear === true,
+          isIdle:
+            !activeThread?.runtime?.activeRunId && !threadRuntimeIsActive(activeThread?.runtime),
+          thread: activeThread,
+          hasEligibleLocalRuns: hasEligibleShellContextRuns(activeThread),
+        })
+      )
+        actions.push({
+          key: "thread.clearContext",
+          kind: "action",
+          title: gt`Clear context`,
+          searchTerms: ["/clear"],
+          run: () =>
+            void clearContext({
+              environmentId: activeThreadRef.environmentId,
+              input: { threadId: activeThreadRef.threadId },
+            }),
+        });
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
@@ -582,6 +620,9 @@ export function CommandPalette(props: {
     return [...actions, ...projectItems, ...threadItems];
   }, [
     selectTab,
+    canClear,
+    serverConfigs,
+    clearContext,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,

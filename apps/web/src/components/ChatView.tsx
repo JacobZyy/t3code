@@ -1,3 +1,12 @@
+import {
+  canClearThreadContext,
+  contextBoundaryOrdinal,
+  hasEligibleShellContextRuns,
+  hasUnclearedInheritedContext,
+  isContextEligibleRun,
+} from "@t3tools/shared/contextBoundary";
+import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
+import { useForgetTopic } from "./chat/ForgetTopicConfirmBanner";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -2959,8 +2968,80 @@ export default function ChatView(props: ChatViewProps) {
     hasMoreHistory: serverThreadHistory.hasMoreHistory,
     latestUserMessageAt: serverThread?.latestUserMessageAt ?? null,
   });
+  const supportsImmediateClear =
+    serverConfig?.environment.capabilities.immediateContextClear === true;
+  const canClearContext = isServerThread && supportsImmediateClear;
+  const contextExclusion =
+    isServerThread &&
+    canOperateThread &&
+    serverConfig?.environment.capabilities.contextExclusion === true;
+  const projectionRuns = serverProjection?.runs;
+  const projectionTurnItems = serverProjection?.turnItems;
+  const projectionMessages = serverProjection?.messages;
+  const projectionClearedAfterRunOrdinal = serverProjection?.thread.contextClearedAfterRunOrdinal;
+  const boundary =
+    projectionRuns && projectionTurnItems
+      ? contextBoundaryOrdinal({
+          runs: projectionRuns,
+          turnItems: projectionTurnItems,
+          ...(projectionClearedAfterRunOrdinal === undefined
+            ? {}
+            : { thread: { contextClearedAfterRunOrdinal: projectionClearedAfterRunOrdinal } }),
+        })
+      : 0;
+  const contextRuns = projectionRuns?.filter((run) => isContextEligibleRun(run, boundary)) ?? [];
+  const excludedRunIds = new Set(
+    contextRuns.filter((run) => run.excludedFromContext).map((run) => run.id),
+  );
+  const replyChainIndex =
+    contextExclusion && projectionRuns && projectionTurnItems
+      ? buildContextReplyChainIndex(
+          {
+            runs: projectionRuns,
+            turnItems: projectionTurnItems,
+            ...(projectionMessages === undefined ? {} : { messages: projectionMessages }),
+          },
+          boundary,
+        )
+      : undefined;
+  const clearContextThread = serverProjection?.thread ?? activeThreadShell;
+  const canClearContextNow = canClearThreadContext({
+    isServerThread,
+    canOperate: canOperateThread,
+    supportsImmediateClear,
+    isIdle: !isWorking && activeRunningTurnId === null,
+    thread: clearContextThread,
+    hasEligibleLocalRuns: serverProjection
+      ? contextRuns.length > 0
+      : hasEligibleShellContextRuns(activeThreadShell),
+    ...(serverProjection === null
+      ? {}
+      : {
+          contextTransfers: serverProjection.contextTransfers,
+          threadId: serverProjection.thread.id,
+        }),
+  });
   const freshSessionAvailable =
-    activeMessageCount > 0 && serverConfig?.environment.capabilities.freshContext === true;
+    canClearContextNow ||
+    (isServerThread &&
+      !supportsImmediateClear &&
+      serverConfig?.environment.capabilities.freshContext === true &&
+      (activeMessageCount > 0 ||
+        hasUnclearedInheritedContext(
+          clearContextThread,
+          serverProjection === null
+            ? undefined
+            : {
+                contextTransfers: serverProjection.contextTransfers,
+                threadId: serverProjection.thread.id,
+              },
+        )));
+  const contextRevision = serverProjection?.thread.contextRevision ?? 0;
+  const contextReview = useForgetTopic(
+    routeThreadRef,
+    `${routeThreadKey}:${boundary}:${contextRevision}`,
+  );
+  const clearContext = useOrchestrationCommand(threadEnvironment.clearContext);
   const freshSessionArmed = useFreshSessionArmed(routeThreadKey);
   const freshSessionPending = freshSessionAvailable && freshSessionArmed;
   const pendingHandoffSelection =
@@ -3048,7 +3129,15 @@ export default function ChatView(props: ChatViewProps) {
     setKeepFullHistory(routeThreadKey, !keepFullHistory);
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
-  const armFreshSessionStable = useStableCallback(() => armFreshSession(routeThreadKey));
+  const clearContextDisabled = !canClearContextNow;
+  const clearContextStable = useStableCallback(() => {
+    if (!canOperateThread) return;
+    if (!canClearContext) {
+      armFreshSession(routeThreadKey);
+      return;
+    }
+    if (canClearContextNow) void clearContext({ environmentId, input: { threadId } });
+  });
   const handleRestoreThreadBranch = () => {
     if (!canWriteSourceControl) return;
     if (gitStatusQuery.data?.hasWorkingTreeChanges) {
@@ -3549,6 +3638,14 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
+    clearContext: canClearContext ? clearContextStable : undefined,
+    forgetTopic:
+      contextExclusion &&
+      !queuedRunEdit.isEditing &&
+      !activePendingApproval &&
+      !pendingUserInputs.length
+        ? contextReview.forgetTopic
+        : undefined,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -4062,6 +4159,9 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
+              canClearContext={canClearContext}
+              clearContextDisabled={clearContextDisabled}
+              onClearContext={clearContextStable}
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
@@ -4208,6 +4308,13 @@ export default function ChatView(props: ChatViewProps) {
                     )
                   }
                   listRef={legendListRef}
+                  excludedRunIds={excludedRunIds}
+                  replyChainIndex={replyChainIndex}
+                  hasOlderHistory={
+                    serverThreadHistory.hasMoreHistory ||
+                    (serverThreadHistory.gaps?.length ?? 0) > 0
+                  }
+                  onSetRunsExcluded={contextExclusion ? contextReview.setExcluded : undefined}
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
@@ -4323,6 +4430,7 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
+                      {contextExclusion && contextReview.banner}
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
@@ -4426,8 +4534,14 @@ export default function ChatView(props: ChatViewProps) {
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
+                                contextExclusion={
+                                  contextExclusion &&
+                                  !queuedRunEdit.isEditing &&
+                                  !activePendingApproval &&
+                                  !pendingUserInputs.length
+                                }
                                 onFreshSession={
-                                  freshSessionCommandAvailable ? armFreshSessionStable : undefined
+                                  freshSessionCommandAvailable ? clearContextStable : undefined
                                 }
                                 onUsageLimitsCommand={
                                   usageLimitsOffered &&

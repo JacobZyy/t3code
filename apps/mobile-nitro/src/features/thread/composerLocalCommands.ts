@@ -17,6 +17,7 @@ import {
   sideChatHasStarted,
 } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
+  AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
   MessageId,
@@ -26,6 +27,13 @@ import {
   type ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+  hasUnclearedInheritedContext,
+} from "@t3tools/shared/contextBoundary";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { stripAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import { hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
@@ -54,6 +62,10 @@ export function useComposerLocalCommands(threadRef: ScopedThreadRef, hasThread: 
   const picks = useThreadPicks(threadRef);
   const shell = useAtomValue(
     hasThread ? environmentThreadShells.threadShellAtom(threadRef) : NO_SHELL,
+  );
+  const canOperate = useEnvironmentScope(
+    hasThread ? threadRef.environmentId : null,
+    AuthOrchestrationOperateScope,
   );
   const worktreePending = useAtomValue(
     hasThread ? environmentThreadDetails.threadAtom(threadRef) : NO_SHELL,
@@ -88,10 +100,27 @@ export function useComposerLocalCommands(threadRef: ScopedThreadRef, hasThread: 
     modelSelection: picks.selection,
     runtimeMode: picks.runtimeMode,
     sideChatUnavailableReason,
+    clearContext:
+      config?.environment.capabilities.immediateContextClear === true
+        ? () =>
+            runAtomCommand(appAtomRegistry, threadEnvironment.clearContext, {
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId },
+            })
+        : undefined,
     offersFreshSession:
-      hasThread &&
-      shell?.latestRun != null &&
-      config?.environment.capabilities.freshContext === true,
+      config?.environment.capabilities.immediateContextClear === true
+        ? canClearThreadContext({
+            isServerThread: hasThread,
+            canOperate,
+            supportsImmediateClear: true,
+            isIdle: !shell?.runtime?.activeRunId && !threadRuntimeIsActive(shell?.runtime),
+            thread: shell,
+            hasEligibleLocalRuns: hasEligibleShellContextRuns(shell),
+          })
+        : hasThread &&
+          config?.environment.capabilities.freshContext === true &&
+          (hasEligibleShellContextRuns(shell) || hasUnclearedInheritedContext(shell)),
     offersUsageLimits:
       provider !== null &&
       hasProviderUsageLimits(

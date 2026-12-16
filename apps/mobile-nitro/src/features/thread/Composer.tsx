@@ -957,7 +957,9 @@ export function Composer(props: {
       records.length === 0 &&
       isClearComposerCommand(text)
     ) {
-      setFreshSessionPending(composerKey, true);
+      if (local.clearContext) {
+        void local.clearContext();
+      } else setFreshSessionPending(composerKey, true);
       clearDraft();
       return;
     }

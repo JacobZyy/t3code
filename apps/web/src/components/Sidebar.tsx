@@ -195,6 +195,7 @@ import {
   buildGroupMenuItems,
   buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
+  isThreadActionAllowedForThread,
   joinMenuGroups,
   isThreadTriageAction,
   threadActionRequiresOperate,
@@ -3236,6 +3237,7 @@ export default function Sidebar({
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems({
+              threadId: thread.id,
               canOperate: readEnvironmentScope(
                 threadRef.environmentId,
                 AuthOrchestrationOperateScope,
@@ -3281,6 +3283,7 @@ export default function Sidebar({
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (!isThreadActionAllowedForThread(thread.id, clicked.value)) return;
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))

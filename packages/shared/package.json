@@ -344,6 +344,14 @@
       "types": "./src/composerTrigger.ts",
       "import": "./src/composerTrigger.ts"
     },
+    "./contextBoundary": {
+      "types": "./src/contextBoundary.ts",
+      "import": "./src/contextBoundary.ts"
+    },
+    "./contextReplyChain": {
+      "types": "./src/contextReplyChain.ts",
+      "import": "./src/contextReplyChain.ts"
+    },
     "./triagePrompt": {
       "types": "./src/triagePrompt.ts",
       "import": "./src/triagePrompt.ts"

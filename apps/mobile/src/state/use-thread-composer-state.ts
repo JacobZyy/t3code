@@ -6,6 +6,11 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+  hasUnclearedInheritedContext,
+} from "@t3tools/shared/contextBoundary";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   runStopRequested,
@@ -264,6 +269,7 @@ export function useThreadComposerState(input: {
   const uploadThreadFeedback = useAtomCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
+  const clearContext = useAtomCommand(threadEnvironment.clearContext);
   const editQueuedRun = useAtomCommand(threadEnvironment.editQueuedRun, {
     label: "edit queued message",
     reportFailure: false,
@@ -817,15 +823,34 @@ export function useThreadComposerState(input: {
       return null;
     }
     // A redirect's text answers its approval, so /clear there is that text, not the command.
+    const supportsImmediateClear =
+      selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.immediateContextClear ===
+      true;
+    const canOperateClear = readEnvironmentScope(
+      thread.environmentId,
+      AuthOrchestrationOperateScope,
+    );
+    const canRunClearCommand = supportsImmediateClear
+      ? canClearThreadContext({
+          isServerThread: true,
+          canOperate: canOperateClear,
+          supportsImmediateClear: true,
+          isIdle: !activeThreadBusy,
+          thread,
+          hasEligibleLocalRuns: hasEligibleShellContextRuns(thread),
+        })
+      : selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.freshContext === true &&
+        (hasEligibleShellContextRuns(thread) || hasUnclearedInheritedContext(thread));
     if (
       beforeDispatch === undefined &&
-      selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.freshContext === true &&
-      thread.latestRun != null &&
+      canRunClearCommand &&
       attachments.length === 0 &&
       draft.context === undefined &&
       isClearComposerCommand(text)
     ) {
-      setFreshSessionPending(threadKey, true);
+      if (supportsImmediateClear) {
+        void clearContext({ environmentId: thread.environmentId, input: { threadId: thread.id } });
+      } else setFreshSessionPending(threadKey, true);
       clearComposerDraftContent(threadKey);
       return null;
     }

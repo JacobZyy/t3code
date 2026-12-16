@@ -217,6 +217,8 @@ interface SentReply {
 /** The thread record an event carries, for the share and the view. */
 const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread | null => {
   switch (event.type) {
+    case "thread.context-cleared":
+    case "thread.context-revision-updated":
     case "thread.guest-share-updated":
     case "thread.metadata-updated":
     case "thread.model-selection-updated":

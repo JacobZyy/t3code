@@ -1,3 +1,4 @@
+import { isAssistantCoordinatorThreadId, type ThreadId } from "@t3tools/contracts";
 import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
@@ -34,6 +35,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "clear-context"
   | "archive"
   | "delete";
 
@@ -102,6 +104,8 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  readonly threadId?: ThreadId;
+  readonly canClearContext?: boolean;
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -189,6 +193,23 @@ export function canMarkLatestRunUnread(
   return run?.completedAt != null && run.status !== "interrupted" && run.status !== "cancelled";
 }
 
+/** Assistant coordinator threads persist for their workspace and cannot be archived or deleted. */
+export function isThreadActionAllowedForThread(
+  threadId: ThreadId | undefined,
+  action: ThreadActionMenuId,
+): boolean {
+  if (!threadId || !isAssistantCoordinatorThreadId(threadId)) return true;
+  return action !== "archive" && action !== "delete";
+}
+
+function filterAllowedThreadActions(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+  threadId: ThreadId | undefined,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!threadId || !isAssistantCoordinatorThreadId(threadId)) return items;
+  return items.filter((item) => isThreadActionAllowedForThread(threadId, item.id));
+}
+
 export function isThreadTriageAction(action: string): boolean {
   return (
     action === "settle" ||
@@ -252,6 +273,7 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   unsettle: "thread.settle",
   pin: "thread.pin",
   unpin: "thread.pin",
+  "clear-context": "thread.clearContext",
   "regenerate-title": "thread.regenerateTitle",
 };
 
@@ -523,7 +545,10 @@ export function buildSidebarThreadMenuItems(
       },
     ],
   ]);
-  const items = withShortcutDetails(groupedItems, state.shortcutLabel);
+  const items = withShortcutDetails(
+    filterAllowedThreadActions(groupedItems, state.threadId),
+    state.shortcutLabel,
+  );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
 
@@ -687,6 +712,15 @@ export function buildThreadActionMenuItems(
       children: copyChildren(state.branch, resolve),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    ...(state.canClearContext
+      ? [
+          {
+            id: "clear-context" as const,
+            label: resolve(msg("Clear context")),
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
@@ -701,6 +735,9 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
-  const items = withShortcutDetails(menuItems, state.shortcutLabel);
+  const items = withShortcutDetails(
+    filterAllowedThreadActions(menuItems, state.threadId),
+    state.shortcutLabel,
+  );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }

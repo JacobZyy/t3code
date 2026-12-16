@@ -21,6 +21,8 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { contextBoundaryOrdinal } from "@t3tools/shared/contextBoundary";
+import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 
 import {
   applyOrchestrationV2ProjectionEvent,
@@ -373,6 +375,160 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
         payload,
       }) as OrchestrationV2DomainEvent;
 
+    it("preserves a restored context flag on stale lifecycle events", () => {
+      const restored = applyOrchestrationV2ProjectionEvent(windowOf([run], []), {
+        type: "run.context-exclusion-updated",
+        id: EventId.make("restore"),
+        threadId,
+        occurredAt: now,
+        payload: { runIds: [runId], excluded: false },
+      });
+      expect(
+        applyOrchestrationV2ProjectionEvent(
+          restored,
+          runEvent({ ...run, excludedFromContext: true }),
+        )?.runs[0]?.excludedFromContext,
+      ).toBe(false);
+    });
+
+    it("applies a batched run.context-exclusion-updated event to matching runs in one pass", () => {
+      const baseProjection = windowOf([run, queuedRun, steerRun], []);
+      const excluded = applyOrchestrationV2ProjectionEvent(baseProjection, {
+        type: "run.context-exclusion-updated",
+        id: EventId.make("batch-exclude"),
+        threadId,
+        occurredAt: now,
+        payload: { runIds: [runId, steerRunId], excluded: true },
+      });
+      expect(excluded?.runs.map((r) => [r.id, r.excludedFromContext])).toEqual([
+        [runId, true],
+        [queuedRunId, undefined],
+        [steerRunId, true],
+      ]);
+      const restored = applyOrchestrationV2ProjectionEvent(excluded, {
+        type: "run.context-exclusion-updated",
+        id: EventId.make("batch-restore"),
+        threadId,
+        occurredAt: now,
+        payload: { runIds: [runId, steerRunId], excluded: false },
+      });
+      expect(restored?.runs.map((r) => [r.id, r.excludedFromContext])).toEqual([
+        [runId, false],
+        [queuedRunId, undefined],
+        [steerRunId, false],
+      ]);
+    });
+
+    it("recomputes live reply-chain counts immediately when a live reply arrives after snapshot", () => {
+      const runA = { ...run, id: RunId.make("run:live-a"), ordinal: 1 };
+      const runB = {
+        ...run,
+        id: RunId.make("run:live-b"),
+        ordinal: 2,
+        userMessageId: MessageId.make("message-live-b"),
+        manualContinuationOfRunId: runA.id,
+      };
+      const runC = {
+        ...run,
+        id: RunId.make("run:live-c"),
+        ordinal: 3,
+        userMessageId: MessageId.make("message-live-c"),
+        manualContinuationOfRunId: runB.id,
+      };
+      const initial = windowOf([runA, runB], []);
+      const initialIndex = buildContextReplyChainIndex(initial, contextBoundaryOrdinal(initial));
+      expect(initialIndex.activeCountByRunId.get(runA.id)).toBe(2);
+
+      // Live reply C arrives after the snapshot via run.created: chain count immediately becomes 3.
+      const afterLiveReply = applyOrchestrationV2ProjectionEvent(initial, {
+        type: "run.created",
+        id: EventId.make("live-reply-c"),
+        threadId,
+        runId: runC.id,
+        occurredAt: now,
+        payload: runC,
+      })!;
+      const liveIndex = buildContextReplyChainIndex(
+        afterLiveReply,
+        contextBoundaryOrdinal(afterLiveReply),
+      );
+      expect(liveIndex.activeCountByRunId.get(runA.id)).toBe(3);
+      expect(liveIndex.activeCountByRunId.get(runC.id)).toBe(3);
+
+      // Exclusion updates immediately reflect across the live chain.
+      const afterExclude = applyOrchestrationV2ProjectionEvent(afterLiveReply, {
+        type: "run.context-exclusion-updated",
+        id: EventId.make("live-chain-exclude"),
+        threadId,
+        occurredAt: now,
+        payload: { runIds: [runA.id, runB.id], excluded: true },
+      })!;
+      const excludedIndex = buildContextReplyChainIndex(
+        afterExclude,
+        contextBoundaryOrdinal(afterExclude),
+      );
+      expect(excludedIndex.activeCountByRunId.get(runC.id)).toBe(1);
+      expect(excludedIndex.excludedCountByRunId.get(runA.id)).toBe(2);
+    });
+
+    it("preserves monotonic contextClearedAfterRunOrdinal and contextRevision across stale thread events", () => {
+      const baseProjection = windowOf([run], []);
+      const cleared = applyOrchestrationV2ProjectionEvent(baseProjection, {
+        type: "thread.context-cleared",
+        id: EventId.make("ctx-cleared"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...baseProjection.thread,
+          contextClearedAfterRunOrdinal: 3,
+          contextRevision: 4,
+        },
+      });
+      expect(cleared?.thread.contextClearedAfterRunOrdinal).toBe(3);
+      expect(cleared?.thread.contextRevision).toBe(4);
+
+      const afterMetadataMissing = applyOrchestrationV2ProjectionEvent(cleared, {
+        type: "thread.metadata-updated",
+        id: EventId.make("stale-meta"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...baseProjection.thread,
+          title: "Renamed",
+        },
+      });
+      expect(afterMetadataMissing?.thread.title).toBe("Renamed");
+      expect(afterMetadataMissing?.thread.contextClearedAfterRunOrdinal).toBe(3);
+      expect(afterMetadataMissing?.thread.contextRevision).toBe(4);
+
+      const afterProviderOlder = applyOrchestrationV2ProjectionEvent(afterMetadataMissing, {
+        type: "thread.provider-switched",
+        id: EventId.make("stale-provider"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...baseProjection.thread,
+          title: "Renamed",
+          contextClearedAfterRunOrdinal: 1,
+          contextRevision: 2,
+        },
+      });
+      expect(afterProviderOlder?.thread.contextClearedAfterRunOrdinal).toBe(3);
+      expect(afterProviderOlder?.thread.contextRevision).toBe(4);
+
+      const afterVisited = applyOrchestrationV2ProjectionEvent(afterProviderOlder, {
+        type: "thread.visited",
+        id: EventId.make("stale-visited"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...baseProjection.thread,
+          title: "Renamed",
+        },
+      });
+      expect(afterVisited?.thread.contextClearedAfterRunOrdinal).toBe(3);
+      expect(afterVisited?.thread.contextRevision).toBe(4);
+    });
     it("shows a queued run that starts after a newer steer raised the watermark", () => {
       const steerItems = [
         runItem("item-steer-user", steerRunId, 3_000_001),

@@ -448,6 +448,17 @@ export interface ThreadManagementServiceShape {
   readonly ensureLegacyTranscript: (
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
+  readonly clearContext: (input: {
+    threadId: ThreadId;
+    commandId: CommandId;
+  }) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
+  readonly setRunsExcluded: (input: {
+    threadId: ThreadId;
+    commandId: CommandId;
+    runIds: readonly RunId[];
+    excluded: boolean;
+    expandReplyChain?: boolean;
+  }) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<
@@ -1196,10 +1207,10 @@ const make = Effect.gen(function* () {
     const owing = asked?.status === "completed" && asked.output === undefined ? asked : undefined;
     const forgotten =
       owing !== undefined &&
-      records.runs.some((later) => later.freshContext === true && later.ordinal > owing.ordinal) &&
-      contextBoundaryOrdinal(
-        yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
-      ) > owing.ordinal;
+      (owing.excludedFromContext ||
+        contextBoundaryOrdinal(
+          yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
+        ) > owing.ordinal);
     const owed = forgotten ? undefined : owing;
     const run = active?.outputSchema !== undefined ? active : owed;
     if (active === undefined || run?.outputSchema === undefined) {
@@ -2308,6 +2319,12 @@ const make = Effect.gen(function* () {
     hasUnsettledCheckpointCapture: orchestrator.hasUnsettledCheckpointCapture,
     hasUnreadSteer: orchestrator.hasUnreadSteer,
     awaitActiveSteerDelivery: orchestrator.awaitActiveSteerDelivery,
+    clearContext: Effect.fn("ThreadManagementService.clearContext")((input) =>
+      dispatch({ ...input, type: "thread.context.clear" }),
+    ),
+    setRunsExcluded: Effect.fn("ThreadManagementService.setRunsExcluded")((input) =>
+      dispatch({ ...input, type: "thread.context.set-runs-excluded" }),
+    ),
     getThreadProjection,
     getCheckpointContext,
     getThreadSnapshot,

@@ -132,7 +132,11 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
           moveToEnd,
-          ...(runOrdinal === undefined ? {} : { runOrdinal }),
+          ...(item.type === "context_cleared"
+            ? { runOrdinal: item.afterRunOrdinal }
+            : runOrdinal === undefined
+              ? {}
+              : { runOrdinal }),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),
     });

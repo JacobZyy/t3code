@@ -180,7 +180,11 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
         ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
       ],
     });
-    const bounded = turnItemsSinceContextBoundary({ runs: throughRuns, turnItems });
+    const bounded = turnItemsSinceContextBoundary({
+      thread: source.thread,
+      runs: throughRuns,
+      turnItems,
+    });
     return {
       items: visibleConversationItems(
         { runs: throughRuns, attempts: source.attempts },
@@ -578,6 +582,9 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
               }),
           ),
         );
+      const excluded = new Set(
+        input.runs?.filter((run) => run.excludedFromContext).map((run) => run.id),
+      );
       const runStatuses = new Map(input.runs?.map((run) => [run.id, run.status]));
       const coverage = handoffCoverage({
         ...input,
@@ -585,7 +592,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       });
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
-          if ("skipped" in item) return [];
+          if ("skipped" in item || (item.runId !== null && excluded.has(item.runId))) return [];
           const message = historicalMessage(limitCommandOutput(withReplySources(item)));
           return message === null
             ? []

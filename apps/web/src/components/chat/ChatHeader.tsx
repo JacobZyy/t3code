@@ -1,3 +1,5 @@
+import { EraserIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -69,6 +71,9 @@ interface ChatHeaderProps {
   rightPanelOpen: boolean;
   onSelectProject?: (projectRef: ScopedProjectRef) => void;
   onNewThreadInProject?: (() => void) | undefined;
+  canClearContext?: boolean;
+  clearContextDisabled?: boolean;
+  onClearContext?: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
@@ -84,6 +89,9 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
+  canClearContext,
+  clearContextDisabled,
+  onClearContext,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
@@ -449,6 +457,22 @@ export const ChatHeader = memo(function ChatHeader({
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+            </SharedTooltipTrigger>
+          )}
+          {canOperateThread && canClearContext && (
+            <SharedTooltipTrigger
+              label={gt`Clear context`}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={gt`Clear context`}
+                  disabled={clearContextDisabled}
+                  onClick={onClearContext}
+                />
+              }
+            >
+              <EraserIcon />
             </SharedTooltipTrigger>
           )}
           {renamingTitle === null && activeThreadLinkOrigin ? (

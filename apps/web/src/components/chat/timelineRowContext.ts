@@ -24,6 +24,7 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
+import type { ContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -54,6 +55,17 @@ export type TimelineAvatarPlacement = "gutter" | "inline";
 export const TimelineAvatarPlacementContext = createContext<TimelineAvatarPlacement>("inline");
 
 export interface TimelineRowSharedState {
+  excludedRunIds?: ReadonlySet<RunId> | undefined;
+  onSetRunsExcluded?:
+    | ((
+        ids: readonly RunId[],
+        excluded: boolean,
+        options?: { readonly expandReplyChain?: boolean },
+      ) => void)
+    | undefined;
+  replyChainIndex?: ContextReplyChainIndex | undefined;
+  hasOlderHistory?: boolean | undefined;
+  historyFold?: { id: string; collapsed: boolean; toggle: () => void } | undefined;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;

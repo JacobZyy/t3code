@@ -1362,6 +1362,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return item.message;
     case "error":
       return item.failure.message;
+    case "context_cleared":
+      return null;
     case "compaction":
       return item.summary ?? null;
     case "handoff":

@@ -1,5 +1,14 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+} from "@t3tools/shared/contextBoundary";
+import {
+  threadRuntimeCanArchive,
+  threadRuntimeIsActive,
+} from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -370,6 +379,10 @@ function CommandPaletteContent() {
   const shareWithGuestAllowed =
     activeThreadRef !== null &&
     canShareWithGuest(guestSharePermitted, activeServerConfig ?? undefined);
+  const canClear = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
 
   const contentMatchByKey = useMemo(
@@ -529,6 +542,29 @@ function CommandPaletteContent() {
     }
 
     if (activeThreadRef) {
+      if (
+        canClearThreadContext({
+          isServerThread: true,
+          canOperate: canClear,
+          supportsImmediateClear:
+            activeServerConfig?.environment.capabilities.immediateContextClear === true,
+          isIdle:
+            !activeThread?.runtime?.activeRunId && !threadRuntimeIsActive(activeThread?.runtime),
+          thread: activeThread,
+          hasEligibleLocalRuns: hasEligibleShellContextRuns(activeThread),
+        })
+      )
+        actions.push({
+          key: "thread.clearContext",
+          kind: "action",
+          title: m(msg("Clear context")),
+          searchTerms: ["/clear"],
+          run: () =>
+            void runAtomCommand(appAtomRegistry, threadEnvironment.clearContext, {
+              environmentId: activeThreadRef.environmentId,
+              input: { threadId: activeThreadRef.threadId },
+            }),
+        });
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
@@ -631,6 +667,8 @@ function CommandPaletteContent() {
     );
     return [...actions, ...projectItems, ...threadItems];
   }, [
+    canClear,
+    activeServerConfig,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,

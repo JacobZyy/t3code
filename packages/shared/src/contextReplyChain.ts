@@ -1,0 +1,214 @@
+import type { OrchestrationV2ThreadProjection, RunId } from "@t3tools/contracts";
+
+import { isContextEligibleRun } from "./contextBoundary.ts";
+
+export type ContextReplyChainProjection = Pick<OrchestrationV2ThreadProjection, "runs"> &
+  Partial<Pick<OrchestrationV2ThreadProjection, "messages">> & {
+    readonly thread?: Pick<
+      OrchestrationV2ThreadProjection["thread"],
+      "contextClearedAfterRunOrdinal"
+    >;
+    readonly turnItems: readonly (
+      | Exclude<
+          OrchestrationV2ThreadProjection["turnItems"][number],
+          { type: "assistant_message" | "reasoning" }
+        >
+      | Pick<
+          Extract<
+            OrchestrationV2ThreadProjection["turnItems"][number],
+            { type: "assistant_message" | "reasoning" }
+          >,
+          "type" | "id" | "runId"
+        >
+    )[];
+  };
+
+export interface ContextReplyChainIndex {
+  readonly componentIdByRunId: ReadonlyMap<RunId, string>;
+  readonly membersByComponentId: ReadonlyMap<string, readonly RunId[]>;
+  readonly sizeByRunId: ReadonlyMap<RunId, number>;
+  readonly activeCountByRunId: ReadonlyMap<RunId, number>;
+  readonly excludedCountByRunId: ReadonlyMap<RunId, number>;
+  readonly membersOf: (runId: RunId) => readonly RunId[];
+  readonly expand: (seeds: readonly RunId[]) => RunId[];
+}
+
+const EMPTY_RUN_IDS: readonly RunId[] = [];
+
+export function contextReplyChainRunIds(
+  projection: ContextReplyChainProjection,
+  seeds: readonly RunId[],
+  boundary = (projection.thread?.contextClearedAfterRunOrdinal ?? -1) + 1,
+): RunId[] {
+  return buildContextReplyChainIndex(projection, boundary).expand(seeds);
+}
+
+export function buildContextReplyChainLookup(
+  projection: ContextReplyChainProjection,
+  boundary: number,
+) {
+  return buildContextReplyChainIndex(projection, boundary).expand;
+}
+
+export function buildContextReplyChainIndex(
+  projection: ContextReplyChainProjection,
+  boundary: number,
+): ContextReplyChainIndex {
+  const edges = new Map<RunId, RunId[]>();
+  const orderByRunId = new Map<RunId, number>();
+  const excludedByRunId = new Set<RunId>();
+  let order = 0;
+  for (const run of projection.runs) {
+    if (!isContextEligibleRun(run, boundary)) continue;
+    edges.set(run.id, []);
+    orderByRunId.set(run.id, order++);
+    if (run.excludedFromContext) excludedByRunId.add(run.id);
+  }
+  const link = (a: RunId, b: RunId | null | undefined) => {
+    if (!b || a === b || !edges.has(a) || !edges.has(b)) return;
+    edges.get(a)?.push(b);
+    edges.get(b)?.push(a);
+  };
+  const byItem = new Map(projection.turnItems.map((item) => [item.id, item.runId]));
+  const byMessage = new Map(projection.runs.map((run) => [run.userMessageId, run.id]));
+  for (const run of projection.runs) {
+    if (!edges.has(run.id)) continue;
+    link(run.id, run.restartContinuationOfRunId);
+    link(run.id, run.manualContinuationOfRunId);
+    link(run.id, run.usageLimitContinuationOfRunId);
+    link(run.id, run.steerWhenReadyRunId);
+    const delivery = run.delegatedCompletion?.delivery;
+    if (delivery) link(run.id, byMessage.get(delivery.messageId));
+  }
+  const linkCitations = (
+    id: RunId,
+    context: OrchestrationV2ThreadProjection["messages"][number]["context"],
+  ) => {
+    for (const record of context?.records ?? []) {
+      if (record.kind === "response" && "itemId" in record) link(id, byItem.get(record.itemId));
+    }
+  };
+  for (const message of projection.messages ?? []) {
+    if (!message.runId || !edges.has(message.runId)) continue;
+    if (message.role === "user") linkCitations(message.runId, message.context);
+    link(message.runId, message.delegatedCompletion?.parentRunId);
+  }
+  const groups = new Map<string, RunId>();
+  const group = (key: string, id: RunId) => {
+    link(id, groups.get(key));
+    groups.set(key, id);
+  };
+  for (const item of projection.turnItems) {
+    const id = item.runId;
+    if (!id || !edges.has(id)) continue;
+    if (item.type === "user_message") {
+      link(id, byMessage.get(item.messageId));
+      linkCitations(id, item.context);
+    }
+    if (item.type === "subagent" && item.childThreadId) group("child:" + item.childThreadId, id);
+    if (item.type === "notification") {
+      link(id, item.sourceRunId);
+      const source = item.source;
+      const key =
+        source.kind === "background_task" && source.workItemId
+          ? "work:" + source.workItemId
+          : source.kind === "subagent" && source.childThreadId
+            ? "child:" + source.childThreadId
+            : null;
+      if (key) group(key, id);
+    }
+  }
+
+  const componentIdByRunId = new Map<RunId, string>();
+  const mutableMembersByComponentId = new Map<string, RunId[]>();
+  const activeCountByComponentId = new Map<string, number>();
+  const excludedCountByComponentId = new Map<string, number>();
+
+  for (const root of edges.keys()) {
+    if (componentIdByRunId.has(root)) continue;
+    const componentId = root;
+    const queue: RunId[] = [root];
+    componentIdByRunId.set(root, componentId);
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const current = queue[cursor]!;
+      for (const next of edges.get(current) ?? EMPTY_RUN_IDS) {
+        if (!componentIdByRunId.has(next)) {
+          componentIdByRunId.set(next, componentId);
+          queue.push(next);
+        }
+      }
+    }
+    mutableMembersByComponentId.set(componentId, []);
+    activeCountByComponentId.set(componentId, 0);
+    excludedCountByComponentId.set(componentId, 0);
+  }
+
+  // Bucket in projection order once so every component preserves run order in O(V).
+  for (const runId of edges.keys()) {
+    const componentId = componentIdByRunId.get(runId)!;
+    mutableMembersByComponentId.get(componentId)!.push(runId);
+    if (excludedByRunId.has(runId)) {
+      excludedCountByComponentId.set(componentId, excludedCountByComponentId.get(componentId)! + 1);
+    } else {
+      activeCountByComponentId.set(componentId, activeCountByComponentId.get(componentId)! + 1);
+    }
+  }
+
+  const membersByComponentId: ReadonlyMap<string, readonly RunId[]> = mutableMembersByComponentId;
+  const sizeByRunId = new Map<RunId, number>();
+  const activeCountByRunId = new Map<RunId, number>();
+  const excludedCountByRunId = new Map<RunId, number>();
+  for (const [componentId, members] of membersByComponentId) {
+    const size = members.length;
+    const activeCount = activeCountByComponentId.get(componentId)!;
+    const excludedCount = excludedCountByComponentId.get(componentId)!;
+    for (const runId of members) {
+      sizeByRunId.set(runId, size);
+      activeCountByRunId.set(runId, activeCount);
+      excludedCountByRunId.set(runId, excludedCount);
+    }
+  }
+
+  const membersOf = (runId: RunId): readonly RunId[] => {
+    const componentId = componentIdByRunId.get(runId);
+    return componentId === undefined
+      ? EMPTY_RUN_IDS
+      : (membersByComponentId.get(componentId) ?? EMPTY_RUN_IDS);
+  };
+
+  const expand = (seeds: readonly RunId[]): RunId[] => {
+    if (seeds.length === 0) return [];
+    if (seeds.length === 1) {
+      const members = membersOf(seeds[0]!);
+      return members.length === 0 ? [] : [...members];
+    }
+    const componentIds = new Set<string>();
+    for (const seed of seeds) {
+      const componentId = componentIdByRunId.get(seed);
+      if (componentId !== undefined) componentIds.add(componentId);
+    }
+    if (componentIds.size === 0) return [];
+    if (componentIds.size === 1) {
+      const [only] = componentIds;
+      return [...(membersByComponentId.get(only!) ?? EMPTY_RUN_IDS)];
+    }
+    const result: RunId[] = [];
+    for (const componentId of componentIds) {
+      for (const member of membersByComponentId.get(componentId) ?? EMPTY_RUN_IDS) {
+        result.push(member);
+      }
+    }
+    result.sort((a, b) => (orderByRunId.get(a) ?? 0) - (orderByRunId.get(b) ?? 0));
+    return result;
+  };
+
+  return {
+    componentIdByRunId,
+    membersByComponentId,
+    sizeByRunId,
+    activeCountByRunId,
+    excludedCountByRunId,
+    membersOf,
+    expand,
+  };
+}

@@ -9,6 +9,7 @@ import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
+  buildContextTopicPrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
@@ -195,6 +196,17 @@ export function fromRunner(
     return { branch: formatGeneratedBranchName(generated.branch, input.naming) };
   });
 
+  const matchContextTopic: ProviderTextGeneration["matchContextTopic"] = Effect.fn(
+    `${name}.matchContextTopic`,
+  )(function (input) {
+    return run({
+      operation: "matchContextTopic",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildContextTopicPrompt(input),
+    });
+  });
+
   const generateThreadTitle: ProviderTextGeneration["generateThreadTitle"] = Effect.fn(
     `${name}.generateThreadTitle`,
   )(function* (input) {
@@ -248,6 +260,7 @@ export function fromRunner(
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
+    matchContextTopic,
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,

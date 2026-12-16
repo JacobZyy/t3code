@@ -1007,6 +1007,7 @@ export const layer: Layer.Layer<
           (source) =>
             source.id === handoff.targetRunId &&
             source.status === "rolled_back" &&
+            !source.excludedFromContext &&
             source.ordinal >= contextBoundary,
         );
       const deliveredAttemptIds = new Set(
@@ -1023,6 +1024,8 @@ export const layer: Layer.Layer<
         );
         return projection.runs.filter(
           (source) =>
+            !source.excludedFromContext &&
+            source.ordinal >= contextBoundary &&
             source.providerThreadId === run.providerThreadId &&
             source.ordinal > ordinal &&
             source.ordinal < run.ordinal &&
@@ -1075,6 +1078,8 @@ export const layer: Layer.Layer<
           ((anyProviderThread || handoff.toProviderThreadId === run.providerThreadId) &&
             projection.runs.some(
               (source) =>
+                !source.excludedFromContext &&
+                source.ordinal >= contextBoundary &&
                 source.id === handoff.targetRunId &&
                 // A settled delivery retires history of this thread: the session that took it
                 // holds it, and a fresh session starts from a full summary of the thread. That
@@ -1974,6 +1979,8 @@ export const layer: Layer.Layer<
         };
         const missedRuns = projection.runs.filter(
           (source) =>
+            !source.excludedFromContext &&
+            source.ordinal >= contextBoundary &&
             source.ordinal < run.ordinal &&
             source.providerThreadId === providerThread.id &&
             (source.status === "failed" ||
@@ -2077,12 +2084,17 @@ export const layer: Layer.Layer<
           });
           const createdAt = yield* DateTime.now;
           const history = yield* projectionStore.getTurnStartHistory(input.threadId);
-          const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
+          const boundary = contextBoundaryOrdinal({
+            thread: projection.thread,
+            runs: projection.runs,
+            turnItems: history,
+          });
           const from = Math.max(1, boundary);
           // One kept-run predicate feeds both the stored range and the item filter below, so
           // coverage cannot claim a run the filter excludes. Seeding at `from` preserves
           // `to >= from` when no kept run exists.
           const isIncludedRun = (source: OrchestrationV2Run) =>
+            !source.excludedFromContext &&
             source.ordinal >= boundary &&
             source.ordinal < run.ordinal &&
             source.status !== "rolled_back";
@@ -2263,6 +2275,10 @@ export const layer: Layer.Layer<
           );
           let nativeForkFailure: string | undefined;
           if (
+            (sourceProviderThread.contextRevision ?? 0) >=
+              (sourceProjection.thread.contextRevision ?? 0) &&
+            !sourceRun.excludedFromContext &&
+            sourceRun.ordinal > (sourceProjection.thread.contextClearedAfterRunOrdinal ?? 0) &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(

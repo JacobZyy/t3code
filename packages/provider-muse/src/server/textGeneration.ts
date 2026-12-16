@@ -33,6 +33,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildContextTopicPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
@@ -401,6 +402,12 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
+    matchContextTopic: (input) =>
+      runMuseJson({
+        operation: "matchContextTopic",
+        modelSelection: input.modelSelection,
+        ...buildContextTopicPrompt(input),
+      }),
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,

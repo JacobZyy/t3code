@@ -584,6 +584,8 @@ export const ThreadGroup = Schema.Struct({
 export type ThreadGroup = typeof ThreadGroup.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
+  contextClearedAfterRunOrdinal: Schema.optional(NonNegativeInt),
+  contextRevision: Schema.optional(NonNegativeInt),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -925,6 +927,7 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
+  excludedFromContext: Schema.optional(Schema.Boolean),
   id: RunId,
   threadId: ThreadId,
   ordinal: PositiveInt,
@@ -1392,6 +1395,7 @@ export const OrchestrationV2ProviderGoal = Schema.Struct({
 export type OrchestrationV2ProviderGoal = typeof OrchestrationV2ProviderGoal.Type;
 
 export const OrchestrationV2ProviderThread = Schema.Struct({
+  contextRevision: Schema.optional(NonNegativeInt),
   id: ProviderThreadId,
   driver: ProviderDriverKind,
   providerInstanceId: ProviderInstanceId,
@@ -2161,6 +2165,11 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
   return Schema.Union([
     Schema.Struct({
       ...base,
+      type: Schema.Literal("context_cleared"),
+      afterRunOrdinal: NonNegativeInt,
+    }),
+    Schema.Struct({
+      ...base,
       type: Schema.Literal("notification"),
       ...OrchestrationV2Notification.fields,
       detailTruncated: Schema.optional(Schema.Boolean),
@@ -2487,6 +2496,8 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.model-selection-updated",
       "thread.provider-switched",
       "thread.guest-share-updated",
+      "thread.context-cleared",
+      "thread.context-revision-updated",
     ]),
     payload: OrchestrationV2AppThread,
   }),
@@ -2514,6 +2525,14 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.background-work-cancelled"),
     payload: OrchestrationV2RunBackgroundWorkCancelled,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("run.context-exclusion-updated"),
+    payload: Schema.Struct({
+      runIds: Schema.Array(RunId),
+      excluded: Schema.Boolean,
+    }),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -2694,6 +2713,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
+  contextClearedAfterRunOrdinal: Schema.optional(NonNegativeInt),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
@@ -2701,6 +2721,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   latestRunId: Schema.NullOr(RunId),
+  latestRunOrdinal: Schema.optional(NonNegativeInt),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2790,6 +2811,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   issues: OrchestrationV2ThreadShell.fields.issues,
   lineage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.lineage),
   forkedFrom: Schema.optionalKey(OrchestrationV2ThreadShell.fields.forkedFrom),
+  contextClearedAfterRunOrdinal: OrchestrationV2ThreadShell.fields.contextClearedAfterRunOrdinal,
   activeProviderThreadId: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.activeProviderThreadId,
   ),
@@ -2799,6 +2821,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
+  latestRunOrdinal: OrchestrationV2ThreadShell.fields.latestRunOrdinal,
   latestRunRequestedAt: OrchestrationV2ThreadShell.fields.latestRunRequestedAt,
   latestRunStartedAt: OrchestrationV2ThreadShell.fields.latestRunStartedAt,
   latestRunCompletedAt: OrchestrationV2ThreadShell.fields.latestRunCompletedAt,
@@ -3368,6 +3391,8 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.model-selection-updated",
       "thread.provider-switched",
       "thread.guest-share-updated",
+      "thread.context-cleared",
+      "thread.context-revision-updated",
     ]),
     payload: OrchestrationV2AppThreadJson,
   }),
@@ -3395,6 +3420,14 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.background-work-cancelled"),
     payload: OrchestrationV2RunBackgroundWorkCancelled,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("run.context-exclusion-updated"),
+    payload: Schema.Struct({
+      runIds: Schema.Array(RunId),
+      excluded: Schema.Boolean,
+    }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
@@ -3618,6 +3651,19 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     reason: Schema.Literal("user"),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.context.clear"),
+    commandId: CommandId,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.context.set-runs-excluded"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runIds: Schema.Array(RunId),
+    excluded: Schema.Boolean,
+    expandReplyChain: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.auto-settle.set"),
@@ -4394,6 +4440,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
+  matchContextTopic: "orchestration.matchContextTopic",
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
@@ -4505,6 +4552,7 @@ export type OrchestrationV2ThreadLaunchResult = typeof OrchestrationV2ThreadLaun
 
 export const OrchestrationV2DispatchCommandResult = Schema.Struct({
   sequence: NonNegativeInt,
+  changedRunIds: Schema.optionalKey(Schema.Array(RunId)),
 });
 export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;
 
@@ -5259,6 +5307,27 @@ export const OrchestrationV2RpcSchemas = {
   getNativeChildWork: {
     input: OrchestrationV2GetNativeChildWorkInput,
     output: OrchestrationV2GetNativeChildWorkResult,
+  },
+  matchContextTopic: {
+    input: Schema.Struct({ threadId: ThreadId, topic: TrimmedNonEmptyString }),
+    output: Schema.Struct({
+      runIds: Schema.Array(RunId),
+      source: Schema.Literals(["llm", "keyword_fallback"]),
+      chains: Schema.Record(Schema.String, Schema.Array(RunId)),
+      omittedPreviewCount: Schema.optionalKey(NonNegativeInt),
+      candidates: Schema.Array(
+        Schema.Struct({
+          runId: RunId,
+          ordinal: NonNegativeInt,
+          user: Schema.String,
+          assistant: Schema.String,
+          matched: Schema.Boolean,
+          reason: Schema.NullOr(Schema.String),
+          chainId: Schema.optionalKey(Schema.String),
+          chainSize: NonNegativeInt,
+        }),
+      ),
+    }),
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,

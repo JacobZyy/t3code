@@ -51,6 +51,7 @@ import {
   getInitialServerConfig,
   isLostTransportCause,
   request,
+  requestGuarded,
   requestInSession,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
@@ -586,6 +587,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
 function simpleThreadCommand(
   type:
     | "thread.archive"
+    | "thread.context.clear"
     | "thread.unarchive"
     | "thread.settle"
     | "thread.pin"
@@ -648,6 +650,30 @@ export const resolveGuestMessage = Effect.fn("EnvironmentCommands.resolveGuestMe
   });
 });
 
+export const clearThreadContext = (input: ThreadCommandInput) =>
+  simpleThreadCommand("thread.context.clear", input);
+export const setThreadRunsExcluded = Effect.fn("EnvironmentCommands.setThreadRunsExcluded")(
+  function* (
+    input: ThreadCommandInput & {
+      readonly runIds: readonly RunId[];
+      readonly excluded: boolean;
+      readonly expandReplyChain?: boolean;
+    },
+  ) {
+    return yield* dispatch({
+      type: "thread.context.set-runs-excluded",
+      threadId: input.threadId,
+      commandId: yield* allocateCommandId(input),
+      runIds: input.runIds,
+      excluded: input.excluded,
+      ...(input.expandReplyChain === undefined ? {} : { expandReplyChain: input.expandReplyChain }),
+    });
+  },
+);
+export const matchThreadContextTopic = (input: {
+  readonly threadId: ThreadId;
+  readonly topic: string;
+}) => requestGuarded(ORCHESTRATION_V2_WS_METHODS.matchContextTopic, input);
 export const archiveThread = Effect.fn("EnvironmentCommands.archiveThread")(function* (
   input: ArchiveThreadInput,
 ) {

@@ -1,3 +1,5 @@
+import { isContextClearTurnItem } from "@t3tools/shared/contextBoundary";
+import { FreshSessionRow } from "./V2LifecycleRow";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -328,6 +330,10 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  excludedRunIds?: TimelineRowSharedState["excludedRunIds"];
+  replyChainIndex?: TimelineRowSharedState["replyChainIndex"];
+  hasOlderHistory?: TimelineRowSharedState["hasOlderHistory"];
+  onSetRunsExcluded?: TimelineRowSharedState["onSetRunsExcluded"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
@@ -463,6 +469,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenThread,
   subagentRequests,
   renderHtmlRender,
+  excludedRunIds,
+  replyChainIndex,
+  hasOlderHistory,
+  onSetRunsExcluded,
   turnItemSource,
   parentThreadLink = null,
   workflowOpening = null,
@@ -798,7 +808,26 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const fullRows = useStableRows(rawRows, listIdentityKey);
+  const [expandedBoundary, setExpandedBoundary] = useState<string | null>(null);
+  const boundaryIndex = fullRows.findLastIndex(
+    (row) =>
+      (row.kind === "event" || row.kind === "message") &&
+      row.projectedItem !== undefined &&
+      isContextClearTurnItem(row.projectedItem.item),
+  );
+  const boundaryId = fullRows[boundaryIndex]?.id;
+  const boundaryKey = listIdentityKey + ":" + boundaryId;
+  const collapsed = !findActive && expandedBoundary !== boundaryKey;
+  const rows = collapsed && boundaryIndex > 0 ? fullRows.slice(boundaryIndex) : fullRows;
+  const historyFold =
+    boundaryId && boundaryIndex > 0 && !findActive
+      ? {
+          id: boundaryId,
+          collapsed,
+          toggle: () => setExpandedBoundary(collapsed ? boundaryKey : null),
+        }
+      : undefined;
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1485,6 +1514,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .map((approval) => [approval.requestId, approval]),
   );
   const sharedState: TimelineRowSharedState = {
+    historyFold,
+    excludedRunIds,
+    replyChainIndex,
+    hasOlderHistory:
+      hasOlderHistory ??
+      (historyControls?.hasMoreHistory === true || (historyControls?.gaps?.length ?? 0) > 0),
+    onSetRunsExcluded,
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
     canOperateThread,
@@ -2134,6 +2170,8 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  if (row.kind === "event" && row.projectedItem.item.type === "context_cleared")
+    return <FreshSessionRow rowId={row.id} cleared />;
   const activity =
     row.assistantTurnActivity && use(TimelineRowCtx).assistantBubbleMode
       ? row.assistantTurnActivity

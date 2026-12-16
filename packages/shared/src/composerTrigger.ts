@@ -217,6 +217,11 @@ export function isSlashCommand(message: {
   return message.attachments.length === 0 && /^\/[\w:-]+(?:\s|$)/u.test(message.text.trim());
 }
 
+export function parseForgetComposerCommand(text: string): { topic: string } | null {
+  const match = /^\/forget(?:\s+([\s\S]*))?$/iu.exec(text.trim());
+  return match ? { topic: match[1]?.trim() ?? "" } : null;
+}
+
 /** `/clear` as the whole message arms a fresh session instead of sending. */
 export function isClearComposerCommand(text: string): boolean {
   return /^\/clear\s*$/i.test(text.trim());

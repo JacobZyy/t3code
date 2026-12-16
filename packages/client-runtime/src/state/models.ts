@@ -86,6 +86,7 @@ export interface EnvironmentThreadStructure {
 
 export interface ThreadRunSummary {
   readonly runId: RunId;
+  readonly ordinal?: number | undefined;
   readonly status: OrchestrationV2RunStatus;
   readonly requestedAt: string | null;
   readonly startedAt: string | null;
@@ -207,6 +208,8 @@ export interface EnvironmentThreadShell {
   readonly worktreePath: string | null;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
   readonly forkedFrom: OrchestrationV2ThreadShell["forkedFrom"];
+  readonly contextClearedAfterRunOrdinal?: number | undefined;
+  readonly historyOrigin?: OrchestrationV2ThreadShell["historyOrigin"] | undefined;
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
   /** The thread in a linked environment that delegated this one, if one did. */
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
@@ -341,6 +344,7 @@ export function presentThreadShell(
       ? null
       : ({
           runId: thread.latestRunId,
+          ...(thread.latestRunOrdinal == null ? {} : { ordinal: thread.latestRunOrdinal }),
           status: thread.status === "idle" ? "completed" : thread.status,
           requestedAt: nullableIso(thread.latestRunRequestedAt ?? null),
           startedAt: nullableIso(thread.latestRunStartedAt ?? null),
@@ -392,6 +396,10 @@ export function presentThreadShell(
     issues: thread.issues ?? [],
     lineage: thread.lineage,
     forkedFrom: thread.forkedFrom,
+    ...(thread.contextClearedAfterRunOrdinal === undefined
+      ? {}
+      : { contextClearedAfterRunOrdinal: thread.contextClearedAfterRunOrdinal }),
+    ...(thread.historyOrigin === undefined ? {} : { historyOrigin: thread.historyOrigin }),
     linkOrigin: thread.linkOrigin ?? null,
     delegatedFrom: thread.delegatedFrom ?? null,
     handoff: thread.handoff ?? null,

@@ -1,3 +1,4 @@
+import { ContextTurn } from "./ContextTurn";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -107,71 +108,78 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       : text;
 
   return (
-    <div className="relative min-w-0 px-1 py-0.5">
-      <AssistantAvatarRow row={row}>
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-        {renderAssistantContent(
-          ctx.assistantBubbleMode,
-          row,
-          <div
-            data-thread-find-text="true"
-            ref={readAloudHighlightRoot(readAloudId)}
-            onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
-            onMouseLeave={() => clearReadAloudHover(readAloudId)}
-            onClick={(event) => {
-              const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-              if (reading)
-                void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
-            }}
-          >
-            <AssistantCitationSource
-              messageId={row.message.id}
-              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-              itemKey={row.id}
-              request={ctx.citationRequest}
-              listRef={ctx.listRef}
+    <ContextTurn row={row}>
+      <div className="relative min-w-0 px-1 py-0.5">
+        <AssistantAvatarRow row={row}>
+          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+          {renderAssistantContent(
+            ctx.assistantBubbleMode,
+            row,
+            <div
+              data-thread-find-text="true"
+              ref={readAloudHighlightRoot(readAloudId)}
+              onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+              onMouseLeave={() => clearReadAloudHover(readAloudId)}
+              onClick={(event) => {
+                const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+                if (reading)
+                  void reading.then(() =>
+                    toastReadAloudError(readAloudId, gt`Could not read aloud`),
+                  );
+              }}
             >
-              <ChatMarkdown
-                text={messageText}
-                renderInsights
-                previewMarkdownFences
-                cwd={ctx.markdownCwd}
-                agentDirectories={() =>
-                  ctx.threadRef && row.projectedItem
-                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                    : []
-                }
-                threadRef={ctx.threadRef ?? undefined}
-                isStreaming={Boolean(row.message.streaming)}
-                streamingId={row.message.id}
-                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-                skills={ctx.skills}
-                headingLevelOffset={MESSAGE_HEADING_LEVEL}
-                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-                onRunShellCommand={ctx.onRunShellCommand}
-                onImageExpand={ctx.onImageExpand}
-              />
-            </AssistantCitationSource>
-          </div>,
-        )}
-        {!row.showAssistantMeta &&
-        !row.assistantMetaBelow &&
-        row.projectedItem?.item.status === "interrupted" ? (
-          <div className="mt-1.5 flex">
-            <AssistantStatusBadge status="interrupted" />
-          </div>
-        ) : null}
-        {row.showAssistantMeta ? (
-          <AssistantMessageMeta
-            className="mt-1.5"
-            projectedItem={row.projectedItem}
-            message={row.message}
-            showCopyButton={row.showAssistantCopyButton}
-            copyStreaming={row.assistantCopyStreaming}
-          />
-        ) : null}
-      </AssistantAvatarRow>
-    </div>
+              <AssistantCitationSource
+                messageId={row.message.id}
+                {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+                itemKey={row.id}
+                request={ctx.citationRequest}
+                listRef={ctx.listRef}
+              >
+                <ChatMarkdown
+                  text={messageText}
+                  renderInsights
+                  previewMarkdownFences
+                  cwd={ctx.markdownCwd}
+                  agentDirectories={() =>
+                    ctx.threadRef && row.projectedItem
+                      ? agentWorkingDirectories(
+                          readThreadTurnItems(ctx.threadRef),
+                          row.projectedItem,
+                        )
+                      : []
+                  }
+                  threadRef={ctx.threadRef ?? undefined}
+                  isStreaming={Boolean(row.message.streaming)}
+                  streamingId={row.message.id}
+                  lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+                  skills={ctx.skills}
+                  headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                  onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                  onRunShellCommand={ctx.onRunShellCommand}
+                  onImageExpand={ctx.onImageExpand}
+                />
+              </AssistantCitationSource>
+            </div>,
+          )}
+          {!row.showAssistantMeta &&
+          !row.assistantMetaBelow &&
+          row.projectedItem?.item.status === "interrupted" ? (
+            <div className="mt-1.5 flex">
+              <AssistantStatusBadge status="interrupted" />
+            </div>
+          ) : null}
+          {row.showAssistantMeta ? (
+            <AssistantMessageMeta
+              className="mt-1.5"
+              projectedItem={row.projectedItem}
+              message={row.message}
+              showCopyButton={row.showAssistantCopyButton}
+              copyStreaming={row.assistantCopyStreaming}
+            />
+          ) : null}
+        </AssistantAvatarRow>
+      </div>
+    </ContextTurn>
   );
 }
 

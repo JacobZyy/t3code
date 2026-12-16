@@ -44,6 +44,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
 type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
+  | "matchContextTopic"
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
@@ -188,6 +189,14 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
+      );
+    }),
+    matchContextTopic: Effect.fn("TextGeneration.matchContextTopic")(function (input) {
+      return generate(
+        "matchContextTopic",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) => service.matchContextTopic({ ...input, modelSelection }),
       );
     }),
     generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function (input) {

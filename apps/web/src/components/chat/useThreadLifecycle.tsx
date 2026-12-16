@@ -2,7 +2,14 @@ import { msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  canClearThreadContext,
+  hasEligibleShellContextRuns,
+} from "@t3tools/shared/contextBoundary";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -213,6 +220,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const clearContext = useOrchestrationCommand(threadEnvironment.clearContext);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -775,6 +783,32 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (event.repeat) return;
       if (returnToMainWindow) returnToMainWindow();
       else popOutThread(activeThreadRef);
+    },
+    "thread.clearContext": ({ event }) => {
+      const canOperate = readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+      if (
+        eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null ||
+        !canOperate
+      )
+        return false;
+      if (
+        event.repeat ||
+        !activeThreadRef ||
+        !canClearThreadContext({
+          isServerThread: true,
+          canOperate,
+          supportsImmediateClear:
+            appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
+              .capabilities.immediateContextClear === true,
+          isIdle:
+            !activeThreadShell?.runtime?.activeRunId &&
+            !threadRuntimeIsActive(activeThreadShell?.runtime),
+          thread: activeThreadShell,
+          hasEligibleLocalRuns: hasEligibleShellContextRuns(activeThreadShell),
+        })
+      )
+        return;
+      void clearContext({ environmentId, input: { threadId: activeThreadRef.threadId } });
     },
     "thread.regenerateTitle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
