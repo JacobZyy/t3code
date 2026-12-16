@@ -73,7 +73,7 @@ import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } fro
 import { buildAssistantSidebarModel, type AssistantSidebarProject } from "./assistantSidebarModel";
 import { parseAssistantRouteSearch, type AssistantRouteSearch } from "./routeState";
 
-const expandedCompletedProjectsSchema = Schema.Array(Schema.String);
+const projectKeysSchema = Schema.Array(Schema.String);
 const EMPTY_PROVIDERS: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const noop = () => {};
 
@@ -451,6 +451,12 @@ function ProjectRows({
   );
 }
 
+function toggleProjectKey(current: readonly string[], key: string) {
+  return current.includes(key)
+    ? current.filter((value) => value !== key)
+    : [...current, key].slice(-100);
+}
+
 function toggleKey(current: ReadonlySet<string>, key: string) {
   const next = new Set(current);
   if (next.has(key)) next.delete(key);
@@ -511,13 +517,17 @@ export function AssistantSidebar() {
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [collapsedKeys, setCollapsedKeys] = useState(() => new Set<string>());
+  const [collapsedKeys, setCollapsedKeys] = useLocalStorage(
+    "t3code:assistant:collapsed-projects",
+    [],
+    projectKeysSchema,
+  );
   const [collapsedMatches, setCollapsedMatches] = useState(() => new Set<string>());
   const searching = query.trim().length > 0;
   const [expandedCompleted, setExpandedCompleted] = useLocalStorage(
     "t3code:assistant:expanded-completed-projects",
     [],
-    expandedCompletedProjectsSchema,
+    projectKeysSchema,
   );
   const [collapsedCompletedMatches, setCollapsedCompletedMatches] = useState(
     () => new Set<string>(),
@@ -527,11 +537,7 @@ export function AssistantSidebar() {
       setCollapsedCompletedMatches((current) => toggleKey(current, key));
       return;
     }
-    setExpandedCompleted((current) =>
-      current.includes(key)
-        ? current.filter((value) => value !== key)
-        : [...current, key].slice(-100),
-    );
+    setExpandedCompleted((current) => toggleProjectKey(current, key));
   });
 
   function filter(value: string) {
@@ -546,8 +552,8 @@ export function AssistantSidebar() {
   }
 
   const toggle = useStableCallback((key: string) => {
-    const update = searching ? setCollapsedMatches : setCollapsedKeys;
-    update((current) => toggleKey(current, key));
+    if (searching) setCollapsedMatches((current) => toggleKey(current, key));
+    else setCollapsedKeys((current) => toggleProjectKey(current, key));
   });
 
   const select = useStableCallback((next: AssistantRouteSearch) => {
@@ -576,7 +582,7 @@ export function AssistantSidebar() {
   });
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
       <SidebarContent
         className="min-h-full"
         fixedHeader={
@@ -635,7 +641,11 @@ export function AssistantSidebar() {
                 draftId={draftIds.get(row.projectKey)}
                 search={search}
                 searching={searching}
-                collapsed={(searching ? collapsedMatches : collapsedKeys).has(row.projectKey)}
+                collapsed={
+                  searching
+                    ? collapsedMatches.has(row.projectKey)
+                    : collapsedKeys.includes(row.projectKey)
+                }
                 completedExpanded={
                   searching
                     ? !collapsedCompletedMatches.has(row.projectKey)

@@ -25,6 +25,8 @@ vi.mock(import("../state/server"), async (original) => {
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+vi.mock(import("./assistant/AssistantSidebar"), () => ({ AssistantSidebar: () => <div /> }));
+
 import { AppSidebarLayout } from "./AppSidebarLayout";
 
 function NavigationLayout() {
@@ -73,7 +75,19 @@ describe("board navigation", () => {
     expect(main.element().getBoundingClientRect().left).toBe(48);
     const title = screen.getByText("Page title");
     const boardTitleLeft = title.element().getBoundingClientRect().left;
-    await home.click();
+    const assistant = screen.getByTestId("nav-rail-assistant");
+    await assistant.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect.element(assistant).toBeVisible();
+    expect(main.element().getBoundingClientRect().left).toBe(48);
+    expect(title.element().getBoundingClientRect().left).toBe(boardTitleLeft);
+    await act(() => screen.router!.navigate({ to: "/workflows" }));
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await assistant.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await act(() => screen.router!.navigate({ to: "/home" }));
     await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
     expect(main.element().getBoundingClientRect().left).toBe(homeWidth);
     await toggle.click();

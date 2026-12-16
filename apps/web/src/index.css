@@ -23,6 +23,17 @@
   }
 }
 
+/* A persistent transition name would isolate the composer's backdrop blur. */
+html[data-mobile-composer-route-transition="true"]
+  [data-mobile-composer-view-transition="t3-mobile-composer"] {
+  view-transition-name: t3-mobile-composer;
+}
+
+html[data-mobile-composer-route-transition="true"]
+  [data-mobile-composer-view-transition="t3-mobile-draft-headline"] {
+  view-transition-name: t3-mobile-draft-headline;
+}
+
 /* On mobile, morph the expanded hero composer into the compact docked
    composer while it moves; the rest of the app remains visually stationary. */
 html[data-mobile-composer-route-transition="true"]::view-transition-old(root),

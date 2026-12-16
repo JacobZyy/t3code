@@ -4299,9 +4299,9 @@ export default function ChatView(props: ChatViewProps) {
                       <div
                         // The dictation level pill floats in the same spot, so the headline steps up for it.
                         className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
-                        style={
+                        data-mobile-composer-view-transition={
                           forceExpandedMobileComposer
-                            ? { viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME }
+                            ? MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME
                             : undefined
                         }
                       >
@@ -4317,10 +4317,8 @@ export default function ChatView(props: ChatViewProps) {
                   <div
                     ref={draftHeroComposerAnchorRef}
                     className="relative z-10"
-                    style={
-                      forceExpandedMobileComposer
-                        ? { viewTransitionName: MOBILE_COMPOSER_VIEW_TRANSITION_NAME }
-                        : undefined
+                    data-mobile-composer-view-transition={
+                      forceExpandedMobileComposer ? MOBILE_COMPOSER_VIEW_TRANSITION_NAME : undefined
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />

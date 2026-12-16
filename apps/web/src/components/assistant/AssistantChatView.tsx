@@ -145,7 +145,7 @@ export function AssistantChatView({
               {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
               onSelectProject={selectProject}
               reserveTitleBarControlInset={!drawerRef}
-              forceExpandedMobileComposer
+              forceExpandedMobileComposer={draftId !== null}
             />
           ) : (
             <>

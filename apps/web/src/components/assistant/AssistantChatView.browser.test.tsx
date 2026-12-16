@@ -163,7 +163,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(sidebar.getByRole("button", { name: "Resize Sidebar" })).toBeVisible();
   expect(
     sidebar.element().closest("[data-slot=sidebar]")?.getAttribute("data-collapsible-mode"),
-  ).toBe("offcanvas");
+  ).toBe("icon");
   const settings = sidebar.getByRole("button", { name: "Settings" });
   await expect.element(settings).toBeVisible();
   expect(settings.element().closest("[data-slot=sidebar-footer]")).not.toBeNull();
@@ -177,6 +177,17 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(agentRow).not.toBeInTheDocument();
   await expect.element(sideRow).not.toBeInTheDocument();
   expect(router.state.location.search).toEqual({ project: frontendKey });
+  const sidebarToggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+  const footerButton = settings.element();
+  const brand = sidebar.getByRole("link", { name: "T3 Code home" }).element();
+  await sidebarToggle.click();
+  expect(footerButton).not.toBeVisible();
+  expect(brand).not.toBeVisible();
+  await screen.getByTestId("nav-rail-jtao").click();
+  await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
+  await screen.getByTestId("nav-rail-assistant").click();
+  await expect.element(sidebarToggle).toHaveAttribute("aria-pressed", "false");
+  await sidebarToggle.click();
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect.element(agentRow).toBeVisible();
@@ -298,6 +309,8 @@ it("filters project children, reveals matching other sessions and opens linked w
   await expect.element(completed).toHaveAttribute("aria-expanded", "true");
   await expect.element(review).toBeVisible();
   await expect.element(workItem).not.toBeInTheDocument();
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   await button("Clear thread search").click();
   await expect.element(completed).toHaveAttribute("aria-expanded", "false");
   await expect.element(review).not.toBeInTheDocument();

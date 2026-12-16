@@ -443,6 +443,7 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const sidebarMode = useAppSidebarMode();
+  const workflows = useLocation({ select: ({ pathname }) => /^\/workflows\/?$/.test(pathname) });
   const showThreads = sidebarMode === "home";
   const hasThreadSidebar = showThreads || sidebarMode === "assistant";
   const showStories = sidebarMode === "bugs";
@@ -499,18 +500,19 @@ export function AppSidebarLayout({
       : "18rem",
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
-    ...(!showChrome && {
-      "--workspace-titlebar-content-left":
-        "max(var(--workspace-gutter-start), calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--sidebar-width-icon)))",
-    }),
+    ...(!showThreads &&
+      !isMobile && {
+        "--workspace-titlebar-content-left":
+          "max(var(--workspace-gutter-start), calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--collapsed-rail-width, 0px)))",
+      }),
   } as CSSProperties;
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-dvh! min-h-0!"
+        className="h-dvh! min-h-0! data-[sidebar-state=collapsed]:[--collapsed-rail-width:var(--sidebar-width-icon)]"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        storageKey={sidebarStorageKeys[sidebarMode]}
+        {...(workflows ? { defaultOpen: false } : { storageKey: sidebarStorageKeys[sidebarMode] })}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
@@ -520,13 +522,13 @@ export function AppSidebarLayout({
             )}
             <Sidebar
               side="left"
-              collapsible={hasThreadSidebar ? "offcanvas" : "icon"}
+              collapsible={showThreads ? "offcanvas" : "icon"}
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
               resizable={
                 hasThreadSidebar && {
-                  collapseOnResize: true,
+                  collapseOnResize: showThreads,
                   maxWidth: sidebarMaximumWidth,
                   minWidth: sidebarMinimumWidth,
                   shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
@@ -539,7 +541,11 @@ export function AppSidebarLayout({
               style={windowControlsInsetStyle}
             >
               {showChrome ? (
-                <SidebarChromeHeader isElectron={isElectron} />
+                <div className="h-(--workspace-topbar-height) shrink-0">
+                  <div className="group-data-[collapsible=icon]:hidden">
+                    <SidebarChromeHeader isElectron={isElectron} />
+                  </div>
+                </div>
               ) : (
                 <div
                   className={cn(
