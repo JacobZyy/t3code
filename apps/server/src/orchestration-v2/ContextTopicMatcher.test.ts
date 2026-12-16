@@ -444,7 +444,7 @@ it.effect(
 );
 
 it.effect(
-  "caps candidate previews at 100 with bounded payload bytes on a 150-run chain while preserving all runIds",
+  "limits previews, chain members and selected IDs to the same 100 runs and reports 50 omitted on a 150-run chain",
   () =>
     Effect.gen(function* () {
       const count = 150;
@@ -485,15 +485,17 @@ it.effect(
         "needle-topic",
       );
 
-      assert.lengthOf(result.runIds, count);
+      const previewIds = result.candidates.map((candidate) => candidate.runId);
+      assert.sameMembers([...result.runIds], previewIds);
       assert.lengthOf(result.candidates, 100);
       assert.equal(result.omittedPreviewCount, count - 100);
       // Matched run is prioritized first, followed by the newest chain members.
       assert.equal(result.candidates[0]?.runId, id(count));
       assert.isTrue(result.candidates[0]?.matched);
       assert.equal(Object.keys(result.chains).length, 1);
-      const [, chainMembers] = Object.entries(result.chains)[0]!;
-      assert.lengthOf(chainMembers, count);
+      const [chainId, chainMembers] = Object.entries(result.chains)[0]!;
+      assert.sameMembers([...chainMembers], previewIds);
+      assert.isTrue(result.candidates.every((c) => c.chainId === chainId && c.chainSize === 100));
       // Strictly bounded WS response size even with full 260-char user + assistant snippets.
       assert.isBelow(Buffer.byteLength(JSON.stringify(result), "utf8"), 80_000);
     }),

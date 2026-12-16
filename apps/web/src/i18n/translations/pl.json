@@ -11150,11 +11150,14 @@
   "74f2a3cac928b01b": "Pokaż wszystkie",
   "f83e33d6454d9057": "Wyklucz 1 wypowiedź",
   "9a1e613b2aaa5ae1": ["Wyklucz wypowiedzi (", ["_gt_1"], ")"],
+  "1cf11d8af93f97c6": [
+    "Uwzględniono tylko pierwsze 100 pasujących tur. Uruchom /forget ponownie, aby przeszukać pozostałe tury (pominięto: ",
+    ["omittedPreviewCount"],
+    ")."
+  ],
   "d1fad02c9e4ebd4d": "Brak pasujących wypowiedzi",
   "08a9183f3e11a102": "Ciąg odpowiedzi",
   "c269e209043238c5": "Pokaż więcej",
-  "cefc418074c3b5a1": "+1 wcześniejsza powiązana tura włączona",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " wcześniejszych powiązanych tur włączonych"],
   "63f75ec36920cae5": "Clipboard API jest niedostępne podczas kopiowania linku gościa.",
   "c7ba48a2a49be332": "Nie udało się skopiować linku gościa do schowka.",
   "8d28dd7db37deb81": "Nie udało się utworzyć linku gościa.",

@@ -10218,11 +10218,14 @@
   "74f2a3cac928b01b": "Tout afficher",
   "f83e33d6454d9057": "Exclure 1 échange",
   "9a1e613b2aaa5ae1": ["Exclure ", ["_gt_1"], " échanges"],
+  "1cf11d8af93f97c6": [
+    "Seuls les 100 premiers tours correspondants sont inclus. Relancez /forget pour rechercher parmi les autres (nombre de tours omis : ",
+    ["omittedPreviewCount"],
+    ")."
+  ],
   "d1fad02c9e4ebd4d": "Aucun échange correspondant",
   "08a9183f3e11a102": "Chaîne de réponses",
   "c269e209043238c5": "Afficher plus",
-  "cefc418074c3b5a1": "+1 tour précédent lié inclus",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " tours précédents liés inclus"],
   "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
   "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
   "8d28dd7db37deb81": "Impossible de créer un lien invité.",

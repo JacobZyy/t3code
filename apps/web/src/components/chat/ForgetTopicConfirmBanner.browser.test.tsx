@@ -204,12 +204,14 @@ describe("useForgetTopicState", () => {
       .not.toBeInTheDocument();
   });
 
-  it("paginates checklist DOM to <= 25 rows with Show more while preserving all selected and omitted runIds", async () => {
-    const total = 75;
-    const previewCount = 60;
+  it("allows review of all 100 previews and never submits omitted or deselected turns", async () => {
+    const total = 150;
+    const previewCount = 100;
     const omittedCount = total - previewCount;
     const allRunIds = Array.from({ length: total }, (_, index) => RunId.make(`run-${index + 1}`));
     const previewRunIds = allRunIds.slice(omittedCount);
+    const submitted = previewRunIds.slice(0, -1);
+    // Older servers may still send IDs beyond the preview limit.
     const match = vi.fn<ForgetTopicCommands["match"]>().mockResolvedValue(
       AsyncResult.success({
         source: "keyword_fallback" as const,
@@ -230,7 +232,7 @@ describe("useForgetTopicState", () => {
     );
     const setRuns = vi
       .fn<ForgetTopicCommands["setRuns"]>()
-      .mockResolvedValueOnce(AsyncResult.success({ sequence: 30, changedRunIds: allRunIds }));
+      .mockResolvedValueOnce(AsyncResult.success({ sequence: 30, changedRunIds: submitted }));
     const addToast = vi.fn<ForgetTopicCommands["addToast"]>();
     const commands: ForgetTopicCommands = { match, setRuns, addToast };
 
@@ -244,21 +246,30 @@ describe("useForgetTopicState", () => {
     );
 
     await latestApi.forgetTopic("topic");
-    await expect.element(screen.getByRole("button", { name: "Exclude 75 turns" })).toBeVisible();
-    await expect.element(screen.getByText("+15 earlier linked turns included")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Exclude 100 turns" })).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          "Only the first 100 matching turns are included. Run /forget again to search the remaining turns (50 omitted).",
+        ),
+      )
+      .toBeVisible();
 
     // Initial checklist DOM is strictly bounded to PAGE_SIZE = 25 checkboxes.
     expect(screen.getByRole("checkbox").all()).toHaveLength(25);
     await screen.getByRole("button", { name: "Show more" }).click();
     expect(screen.getByRole("checkbox").all()).toHaveLength(50);
 
-    // Submitting sends all 75 selected runIds (including unexpanded and omitted ones).
-    await screen.getByRole("button", { name: "Exclude 75 turns" }).click();
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await screen.getByRole("button", { name: "Show more" }).click();
+    expect(screen.getByRole("checkbox").all()).toHaveLength(100);
+    await screen.getByRole("checkbox").last().click();
+    await screen.getByRole("button", { name: "Exclude 99 turns" }).click();
     expect(setRuns).toHaveBeenCalledWith({
       environmentId: ref.environmentId,
-      input: { threadId: ref.threadId, runIds: allRunIds, excluded: true },
+      input: { threadId: ref.threadId, runIds: submitted, excluded: true },
     });
     expect(addToast).toHaveBeenCalledTimes(1);
-    expect(addToast.mock.calls[0]![0].title).toBe("75 turns excluded from context");
+    expect(addToast.mock.calls[0]![0].title).toBe("99 turns excluded from context");
   });
 });

@@ -10233,11 +10233,14 @@
   "74f2a3cac928b01b": "Alle anzeigen",
   "f83e33d6454d9057": "1 Beitrag ausschließen",
   "9a1e613b2aaa5ae1": ["", ["_gt_1"], " Beiträge ausschließen"],
+  "1cf11d8af93f97c6": [
+    "Nur die ersten 100 passenden Gesprächsrunden sind enthalten (ausgelassen: ",
+    ["omittedPreviewCount"],
+    "). Mit /forget kannst du die übrigen erneut durchsuchen."
+  ],
   "d1fad02c9e4ebd4d": "Keine passenden Beiträge",
   "08a9183f3e11a102": "Antwortkette",
   "c269e209043238c5": "Mehr anzeigen",
-  "cefc418074c3b5a1": "+1 früherer verknüpfter Zug enthalten",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " frühere verknüpfte Züge enthalten"],
   "63f75ec36920cae5": "Die Zwischenablage-API ist beim Kopieren des Gast-Links nicht verfügbar.",
   "c7ba48a2a49be332": "Der Gast-Link konnte nicht in die Zwischenablage kopiert werden.",
   "8d28dd7db37deb81": "Gastlink konnte nicht erstellt werden.",

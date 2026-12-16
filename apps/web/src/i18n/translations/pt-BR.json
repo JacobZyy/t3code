@@ -10184,11 +10184,14 @@
   "74f2a3cac928b01b": "Mostrar tudo",
   "f83e33d6454d9057": "Excluir 1 turno",
   "9a1e613b2aaa5ae1": ["Excluir ", ["_gt_1"], " turnos"],
+  "1cf11d8af93f97c6": [
+    "Apenas os primeiros 100 turnos correspondentes estão incluídos. Execute /forget novamente para pesquisar os demais (omitidos: ",
+    ["omittedPreviewCount"],
+    ")."
+  ],
   "d1fad02c9e4ebd4d": "Nenhum turno encontrado",
   "08a9183f3e11a102": "Sequência de respostas",
   "c269e209043238c5": "Mostrar mais",
-  "cefc418074c3b5a1": "+1 turno anterior vinculado incluído",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " turnos anteriores vinculados incluídos"],
   "63f75ec36920cae5": "A API da área de transferência não está disponível ao copiar o link de convidado.",
   "c7ba48a2a49be332": "Falha ao copiar o link de convidado para a área de transferência.",
   "8d28dd7db37deb81": "Não foi possível criar um link de convidado.",

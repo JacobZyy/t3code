@@ -9990,11 +9990,14 @@
   "74f2a3cac928b01b": "Show all",
   "f83e33d6454d9057": "Exclude 1 turn",
   "9a1e613b2aaa5ae1": ["Exclude ", ["_gt_1"], " turns"],
+  "1cf11d8af93f97c6": [
+    "Only the first 100 matching turns are included. Run /forget again to search the remaining turns (",
+    ["omittedPreviewCount"],
+    " omitted)."
+  ],
   "d1fad02c9e4ebd4d": "No matching turns",
   "08a9183f3e11a102": "Reply chain",
   "c269e209043238c5": "Show more",
-  "cefc418074c3b5a1": "+1 earlier linked turn included",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " earlier linked turns included"],
   "63f75ec36920cae5": "Clipboard API is unavailable while copying guest link.",
   "c7ba48a2a49be332": "Failed to copy guest link to the clipboard.",
   "8d28dd7db37deb81": "Could not create a guest link.",

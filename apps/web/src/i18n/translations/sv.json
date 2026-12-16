@@ -10100,11 +10100,14 @@
   "74f2a3cac928b01b": "Visa alla",
   "f83e33d6454d9057": "Uteslut 1 inlägg",
   "9a1e613b2aaa5ae1": ["Uteslut ", ["_gt_1"], " inlägg"],
+  "1cf11d8af93f97c6": [
+    "Endast de första 100 matchande turerna ingår. Kör /forget igen för att söka bland de återstående turerna (överhoppade: ",
+    ["omittedPreviewCount"],
+    ")."
+  ],
   "d1fad02c9e4ebd4d": "Inga matchande inlägg",
   "08a9183f3e11a102": "Svarskedja",
   "c269e209043238c5": "Visa mer",
-  "cefc418074c3b5a1": "+1 tidigare länkad tur inkluderad",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " tidigare länkade turer inkluderade"],
   "63f75ec36920cae5": "Urklipps-API:t är inte tillgängligt vid kopiering av gästlänken.",
   "c7ba48a2a49be332": "Kunde inte kopiera gästlänken till urklipp.",
   "8d28dd7db37deb81": "Kunde inte skapa en gästlänk.",

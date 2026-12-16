@@ -90,7 +90,7 @@ export function preserveThreadContextFields<
 }
 
 /** Restart-cancelled unstarted runs supersede nothing; user-stopped unstarted runs do. */
-export function isCancelledBeforeStart(
+function isCancelledBeforeStart(
   run: Pick<OrchestrationV2Run, "status" | "startedAt" | "restartContinuationOfRunId">,
 ): boolean {
   return (

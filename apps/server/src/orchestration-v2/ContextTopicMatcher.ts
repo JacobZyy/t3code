@@ -25,7 +25,7 @@ type Generator = {
 
 const MAX_PROMPT_CANDIDATES = 80;
 const MAX_OLDER_KEYWORD_MATCHES = 20;
-const MAX_CANDIDATE_PREVIEWS = 100;
+const MAX_FORGET_CANDIDATES = 100;
 const MAX_SNIPPET_LENGTH = 260;
 const CJK_TOKEN_RE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+$/u;
 const KEYWORD_TOKEN_RE =
@@ -226,8 +226,6 @@ function buildDeduplicatedMatchResponse(input: {
     for (const member of activeMembersOf(match.runId)) selected.add(member);
   }
 
-  // Include expanded chain members that predate the 80-run LLM window up to the preview cap,
-  // while keeping runIds and chains complete for confirmation and Undo.
   const olderExpandedIds: RunId[] = [];
   for (const runId of selected) {
     if (!latestRunIds.has(runId) && !olderMatchedIds.has(runId)) olderExpandedIds.push(runId);
@@ -254,7 +252,7 @@ function buildDeduplicatedMatchResponse(input: {
         Number(selected.has(b.runId)) - Number(selected.has(a.runId)) ||
         b.ordinal - a.ordinal,
     )
-    .slice(0, MAX_CANDIDATE_PREVIEWS);
+    .slice(0, MAX_FORGET_CANDIDATES);
 
   const missingPreviewIds = previewEntries
     .filter((entry) => entry.snippet === undefined)
@@ -264,20 +262,16 @@ function buildDeduplicatedMatchResponse(input: {
       ? collectRunSnippets(projection.turnItems, missingPreviewIds)
       : new Map<RunId, RunSnippet>();
 
+  const previewIds = previewEntries.map((entry) => entry.runId);
+  const runIds = previewIds.filter((id) => selected.has(id));
+  const omittedPreviewCount = selected.size - runIds.length;
+  const componentOf = (id: RunId) => chainIndex.componentIdByRunId.get(id) ?? id;
+  const previewChains = Map.groupBy(previewIds, componentOf);
   const chains: Record<string, RunId[]> = {};
-  const registerChain = (runId: RunId) => {
-    const members = activeMembersOf(runId);
-    const chainSize = members.length;
-    const componentId = chainSize > 1 ? chainIndex.componentIdByRunId.get(runId) : undefined;
-    if (componentId !== undefined && chains[componentId] === undefined) {
-      chains[componentId] = [...members];
-    }
-    return { componentId, chainSize };
-  };
-  for (const runId of selected) registerChain(runId);
-
   const candidates = previewEntries.map((entry) => {
-    const { componentId, chainSize } = registerChain(entry.runId);
+    const members = previewChains.get(componentOf(entry.runId))!;
+    const chainId = members.length > 1 ? members[0] : undefined;
+    if (chainId !== undefined) chains[chainId] = members;
     const snippet = entry.snippet ??
       missingPreviewSnippets.get(entry.runId) ?? { runId: entry.runId, user: "", assistant: "" };
     return {
@@ -285,20 +279,14 @@ function buildDeduplicatedMatchResponse(input: {
       ordinal: entry.ordinal,
       matched: entry.score > 0,
       reason: entry.reason,
-      ...(componentId !== undefined ? { chainId: componentId } : {}),
-      chainSize,
+      ...(chainId !== undefined ? { chainId } : {}),
+      chainSize: members.length,
     };
   });
 
-  const previewRunIds = new Set(candidates.map((candidate) => candidate.runId));
-  let omittedPreviewCount = 0;
-  for (const runId of selected) {
-    if (!previewRunIds.has(runId)) omittedPreviewCount++;
-  }
-
   return {
     source: llmReasons ? "llm" : "keyword_fallback",
-    runIds: Array.from(selected),
+    runIds,
     chains,
     ...(omittedPreviewCount > 0 ? { omittedPreviewCount } : {}),
     candidates,

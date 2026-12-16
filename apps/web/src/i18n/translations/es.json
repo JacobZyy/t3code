@@ -10152,11 +10152,14 @@
   "74f2a3cac928b01b": "Mostrar todo",
   "f83e33d6454d9057": "Excluir 1 turno",
   "9a1e613b2aaa5ae1": ["Excluir ", ["_gt_1"], " turnos"],
+  "1cf11d8af93f97c6": [
+    "Solo se incluyen los primeros 100 turnos coincidentes. Vuelve a ejecutar /forget para buscar entre los demás (omitidos: ",
+    ["omittedPreviewCount"],
+    ")."
+  ],
   "d1fad02c9e4ebd4d": "No hay turnos coincidentes",
   "08a9183f3e11a102": "Cadena de respuestas",
   "c269e209043238c5": "Mostrar más",
-  "cefc418074c3b5a1": "+1 turno anterior vinculado incluido",
-  "de2c3afe7ec3e7ea": ["+", ["_gt_1"], " turnos anteriores vinculados incluidos"],
   "63f75ec36920cae5": "La API del portapapeles no está disponible al copiar el enlace de invitado.",
   "c7ba48a2a49be332": "No se pudo copiar el enlace de invitado al portapapeles.",
   "8d28dd7db37deb81": "No se pudo crear un enlace de invitado.",

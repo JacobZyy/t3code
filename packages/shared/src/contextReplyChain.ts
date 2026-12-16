@@ -43,13 +43,6 @@ export function contextReplyChainRunIds(
   return buildContextReplyChainIndex(projection, boundary).expand(seeds);
 }
 
-export function buildContextReplyChainLookup(
-  projection: ContextReplyChainProjection,
-  boundary: number,
-) {
-  return buildContextReplyChainIndex(projection, boundary).expand;
-}
-
 export function buildContextReplyChainIndex(
   projection: ContextReplyChainProjection,
   boundary: number,

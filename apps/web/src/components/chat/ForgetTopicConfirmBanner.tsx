@@ -110,11 +110,12 @@ export function useForgetTopicState(
     setReview((current) => {
       if (current !== request) return current;
       if (result._tag !== "Success") return null;
+      const previewIds = new Set(result.value.candidates.map((candidate) => candidate.runId));
       return {
         ...request,
         candidates: result.value.candidates,
         omittedPreviewCount: result.value.omittedPreviewCount ?? 0,
-        selected: new Set(result.value.runIds),
+        selected: new Set(result.value.runIds.filter((id) => previewIds.has(id))),
       };
     });
   };
@@ -212,6 +213,11 @@ function ForgetTopicConfirmBanner({
           </Button>
         )}
       </div>
+      {omittedPreviewCount > 0 && (
+        <p className="py-1 text-xs text-muted-foreground">
+          {gt`Only the first 100 matching turns are included. Run /forget again to search the remaining turns (${{ omittedPreviewCount }} omitted).`}
+        </p>
+      )}
       <div className="max-h-48 overflow-y-auto">
         {visibleCandidates &&
           !all &&
@@ -247,13 +253,6 @@ function ForgetTopicConfirmBanner({
           >
             {gt`Show more`}
           </Button>
-        )}
-        {omittedPreviewCount > 0 && (
-          <p className="py-1 text-xs text-muted-foreground">
-            {omittedPreviewCount === 1
-              ? gt`+1 earlier linked turn included`
-              : gt`+${omittedPreviewCount} earlier linked turns included`}
-          </p>
         )}
       </div>
     </section>
