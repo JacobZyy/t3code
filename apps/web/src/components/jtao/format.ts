@@ -7,6 +7,7 @@ import type {
   IntegrationBlockStatus,
   JtaoFilterKey,
   NodeProgress,
+  NodeStatus,
   OverviewCounts,
   ProgressState,
   WorkItemActionKind,
@@ -36,6 +37,43 @@ export const DELIVERY_MODE_LABELS = {
   local_only: msg("Local only"),
   report_only: msg("Report only"),
 } satisfies Record<DeliveryMode, string>;
+
+const CHECK_LABELS = {
+  pending: msg("Check pending"),
+  active: msg("Check running"),
+  done: msg("Check passed"),
+  failed: msg("Check failed"),
+  blocked: msg("Check blocked"),
+  skipped: msg("Check skipped"),
+} satisfies Record<NodeStatus, string>;
+
+export function formatQualityBadges(
+  { standardsSummary, reviewVerdict }: WorkItemProgress,
+  resolve: MessageResolver = m,
+) {
+  const badges: { label: string; variant: "success" | "warning" | "secondary" | "error" }[] = [];
+  if (reviewVerdict === "pass") {
+    badges.push({ label: resolve(msg("Review passed")), variant: "success" });
+  } else if (reviewVerdict === "changes-requested") {
+    badges.push({ label: resolve(msg("Changes requested")), variant: "warning" });
+  }
+  if (standardsSummary) {
+    const { hard, judgement, checkStatus } = standardsSummary;
+    if (checkStatus) {
+      badges.push({
+        label: resolve(CHECK_LABELS[checkStatus]),
+        variant: checkStatus === "failed" || checkStatus === "blocked" ? "error" : "secondary",
+      });
+    }
+    if (hard || judgement || !checkStatus) {
+      badges.push({
+        label: resolve(msg`Standards · blocking ${{ hard }} · judgement ${{ judgement }}`),
+        variant: hard ? "error" : "secondary",
+      });
+    }
+  }
+  return badges;
+}
 
 export function formatDeliveryModeLabel(
   mode: DeliveryMode | undefined,

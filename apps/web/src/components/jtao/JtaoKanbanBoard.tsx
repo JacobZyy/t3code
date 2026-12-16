@@ -34,6 +34,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { JtaoDeliveryBadge } from "./JtaoDeliveryBadge";
+import { JtaoQualityBadges } from "./JtaoQualityBadges";
 import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
 import { LiveElapsed } from "./LiveElapsed";
 import {
@@ -271,6 +272,7 @@ function KanbanCardBody(props: {
             </span>
           ) : null}
           <JtaoDeliveryBadge item={item} />
+          <JtaoQualityBadges item={item} />
         </div>
         {dropPreviewLabel ? (
           <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary">

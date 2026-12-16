@@ -126,6 +126,12 @@ export interface NodeProgress {
 }
 
 export interface WorkItemProgress {
+  readonly standardsSummary?: {
+    readonly hard: number;
+    readonly judgement: number;
+    readonly checkStatus?: NodeStatus;
+  };
+  readonly reviewVerdict?: "pass" | "changes-requested";
   readonly id: string;
   readonly title: string;
   readonly objective?: string;

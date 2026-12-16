@@ -55,7 +55,13 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   assert.include(prompt, "<t3_assistant_coordinator>");
   assert.include(prompt, "delegate_task");
   assert.include(prompt, 'mode: "async"');
-  assert.match(prompt, /L2 .*explicit confirmation/);
+  assert.match(prompt, /L2 .*L1 read-only child.*before asking/);
+  assert.match(prompt, /Ask-First.*at most one critical decision.*concrete recommendation/);
+  assert.match(prompt, /reversible, low-impact defaults/);
+  assert.match(prompt, /explicit confirmation before making or delegating/);
+  assert.match(prompt, /Before workflow_work_create.*acceptance criteria.*non-goals.*verify_spec/);
+  assert.match(prompt, /coding nodes.*Stop Hook.*repo-wide checks.*final verify node/);
+  assert.match(prompt, /review node.*opt-in/);
   assert.match(prompt, /same target.*depends_on/);
   assert.match(prompt, /supersedes.*task_cancel.*scheduler_stop/);
   assert.equal(turn.providerMessage.text, "Check the logs.");

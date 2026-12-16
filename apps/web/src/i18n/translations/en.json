@@ -23800,5 +23800,13 @@
   "90a1f010e2324501": "Try this command:",
   "6d9e35f578d63286": "User",
   "fd62cafad4d07bff": "Chat bubble skin",
-  "ac844f0ebd559410": "assistant messages tail sticker emoji colors radius QQ"
+  "ac844f0ebd559410": "assistant messages tail sticker emoji colors radius QQ",
+  "4b044c1a3598715f": "Check pending",
+  "4a8eeca44008c393": "Check running",
+  "a88f1290cb051331": "Check passed",
+  "11d1bcee559817f3": "Check failed",
+  "e042fc0f986e3546": "Check blocked",
+  "1875258396a5add0": "Check skipped",
+  "d9f2529d4bb58078": "Review passed",
+  "c1ebc70148c6bcc1": ["Standards · blocking ", ["hard"], " · judgement ", ["judgement"]]
 }

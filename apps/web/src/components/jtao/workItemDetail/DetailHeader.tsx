@@ -36,6 +36,7 @@ import {
 } from "../../ui/menu";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { JtaoDeliveryBadge } from "../JtaoDeliveryBadge";
+import { JtaoQualityBadges } from "../JtaoQualityBadges";
 import {
   STATE_META,
   buildRuntimeSummaryText,
@@ -227,6 +228,7 @@ export function DetailHeader({
         </Button>
         <MoreActions {...actions} />
         <JtaoDeliveryBadge item={item} />
+        <JtaoQualityBadges item={item} />
       </div>
     </DialogHeader>
   );

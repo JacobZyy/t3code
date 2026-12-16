@@ -10,6 +10,7 @@ import {
   findFocusNode,
   formatDeliveryModeLabel,
   formatDurationMs,
+  formatQualityBadges,
   matchesJtaoFilter,
   nodeStatusText,
   resolveKanbanColumn,
@@ -80,6 +81,31 @@ function makeItem(overrides: Partial<WorkItemProgress> = {}): WorkItemProgress {
 }
 
 describe("jtao web helpers", () => {
+  it("keeps the combined review verdict independent of standards counts and check status", () => {
+    expect(formatQualityBadges(makeItem())).toEqual([]);
+    expect(
+      formatQualityBadges(
+        makeItem({
+          reviewVerdict: "changes-requested",
+          standardsSummary: { hard: 0, judgement: 0, checkStatus: "done" },
+        }),
+      ),
+    ).toEqual([
+      { label: "Changes requested", variant: "warning" },
+      { label: "Check passed", variant: "secondary" },
+    ]);
+    expect(
+      formatQualityBadges(
+        makeItem({
+          standardsSummary: { hard: 2, judgement: 1 },
+        }),
+      ),
+    ).toEqual([{ label: "Standards · blocking 2 · judgement 1", variant: "error" }]);
+    expect(formatQualityBadges(makeItem({ reviewVerdict: "pass" }))).toEqual([
+      { label: "Review passed", variant: "success" },
+    ]);
+  });
+
   it.each([
     ["local_only", "Local only"],
     ["report_only", "Report only"],
