@@ -502,9 +502,10 @@ export const ChatBubbleAvatars = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({ kind: "default" } as const)),
   ),
   assistant: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("mascot") }),
     Schema.Struct({ kind: Schema.Literal("provider") }),
     ...customAvatars,
-  ]).pipe(Schema.withDecodingDefault(Effect.succeed({ kind: "provider" } as const))),
+  ]).pipe(Schema.withDecodingDefault(Effect.succeed({ kind: "mascot" } as const))),
 });
 export type ChatBubbleAvatars = typeof ChatBubbleAvatars.Type;
 

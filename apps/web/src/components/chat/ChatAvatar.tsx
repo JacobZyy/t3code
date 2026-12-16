@@ -6,13 +6,15 @@ import {
 } from "@t3tools/contracts";
 import type { ChatBubbleAvatars, ChatBubbleSkin } from "@t3tools/contracts/settings";
 import { BotIcon, UserIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { ChatAvatarPresetIcon } from "./chatAvatarPresets";
 import { resolveChatBubbleSkin, type ChatBubbleRole } from "./chatBubbleSkins";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { resolveModelMascot } from "./modelMascotAvatars";
+import { TimelineAvatarPlacementContext, type TimelineAvatarPlacement } from "./timelineRowContext";
 
 export function ChatAvatar({
   source,
@@ -29,7 +31,13 @@ export function ChatAvatar({
   if (source.kind === "text") return <span className="text-sm font-semibold">{source.text}</span>;
   return (
     children ??
-    (source.kind === "provider" ? <BotIcon className="size-5" /> : <UserIcon className="size-5" />)
+    (source.kind === "mascot" ? (
+      <img src={resolveModelMascot({})} alt="" className="size-full object-cover" />
+    ) : source.kind === "provider" ? (
+      <BotIcon className="size-5" />
+    ) : (
+      <UserIcon className="size-5" />
+    ))
   );
 }
 
@@ -74,14 +82,44 @@ function ProviderAvatar({
   );
 }
 
-export function AssistantChatAvatar({
-  environmentId,
-  providerInstanceId,
-}: {
+interface AssistantAvatarProps {
   environmentId: EnvironmentId;
   providerInstanceId: ProviderInstanceId | undefined;
-}) {
+  model?: string | undefined;
+}
+
+function MascotAvatar({ environmentId, providerInstanceId, model }: AssistantAvatarProps) {
+  const driver = useAtomValue(
+    serverEnvironment.providersValueAtom(environmentId),
+    (list) => list?.find((p) => p.instanceId === providerInstanceId)?.driver,
+  );
+  const acpRegistryAgentId = useAtomValue(
+    serverEnvironment.settingsValueAtom(environmentId),
+    (settings) => {
+      if (driver !== "acpRegistry" || !providerInstanceId) return undefined;
+      const config = settings?.providerInstances[providerInstanceId]?.config;
+      if (!config || typeof config !== "object" || !("agentId" in config)) return undefined;
+      if ("source" in config && config.source === "local") return undefined;
+      return typeof config.agentId === "string" ? config.agentId.trim() : undefined;
+    },
+  );
+  return (
+    <img
+      src={resolveModelMascot({
+        model,
+        driverKind: driver ?? providerInstanceId,
+        acpRegistryAgentId,
+      })}
+      alt=""
+      className="size-full object-cover"
+    />
+  );
+}
+
+export function AssistantChatAvatar(props: AssistantAvatarProps) {
+  const { environmentId, providerInstanceId } = props;
   const source = useClientSettings((settings) => settings.chatBubbleSkin.avatars.assistant);
+  if (source.kind === "mascot") return <MascotAvatar {...props} />;
   return (
     <ChatAvatar source={source}>
       {providerInstanceId ? (
@@ -98,6 +136,7 @@ export function ChatMessageAvatarRow({
   avatar,
   groupedWithPrevious,
   preview,
+  placement,
   startsWithBubble,
   children,
 }: {
@@ -105,27 +144,38 @@ export function ChatMessageAvatarRow({
   avatar: ReactNode;
   groupedWithPrevious?: boolean | undefined;
   preview?: ChatBubbleSkin;
+  placement?: TimelineAvatarPlacement;
   startsWithBubble: boolean;
   children: ReactNode;
 }) {
   const current = useClientSettings((settings) => settings.chatBubbleSkin);
   const skin = preview ?? current;
-  if (!avatar) return children;
+  const gutter = (placement ?? use(TimelineAvatarPlacementContext)) === "gutter";
+  if (!avatar) return <div className="min-w-0 overflow-x-clip">{children}</div>;
   const shape = skin.avatars.shape;
   const offset =
     startsWithBubble &&
     !groupedWithPrevious &&
     Object.values(resolveChatBubbleSkin(skin, speaker).corners).some(Boolean);
   return (
-    <div className={cn("flex min-w-0 items-start gap-2", speaker === "user" && "flex-row-reverse")}>
+    <div
+      className={cn(
+        "relative flex min-w-0 items-start gap-1",
+        gutter && !groupedWithPrevious && (offset ? "min-h-14" : "min-h-9"),
+        speaker === "user" && "flex-row-reverse",
+      )}
+    >
       {groupedWithPrevious ? (
-        <span aria-hidden className="w-8 shrink-0" />
+        !gutter && <span aria-hidden className="w-9 shrink-0" />
       ) : (
         <span
           aria-hidden
           data-chat-avatar={speaker}
           className={cn(
-            "grid size-8 shrink-0 place-items-center overflow-hidden bg-muted text-foreground",
+            "grid size-9 shrink-0 place-items-center overflow-hidden bg-muted text-foreground",
+            gutter && "absolute top-0",
+            gutter &&
+              (speaker === "user" ? "start-[calc(100%+0.625rem)]" : "end-[calc(100%+0.625rem)]"),
             shape === "circle" && "rounded-full",
             shape === "rounded" && "rounded-lg",
             offset && "mt-5",
@@ -134,7 +184,7 @@ export function ChatMessageAvatarRow({
           {avatar}
         </span>
       )}
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1 overflow-x-clip">{children}</div>
     </div>
   );
 }

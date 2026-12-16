@@ -348,7 +348,7 @@ it("defaults legacy bubble settings and round-trips customized roles", () => {
     visibility: "bubbles",
     shape: "circle",
     user: { kind: "default" },
-    assistant: { kind: "provider" },
+    assistant: { kind: "mascot" },
   };
   expect(decodeClientSettings({}).chatBubbleSkin).toEqual({
     avatars,
@@ -373,6 +373,14 @@ it("defaults legacy bubble settings and round-trips customized roles", () => {
       .chatBubbleSkin,
   ).toEqual({ ...chatBubbleSkin, avatars });
   expect(() => decodeClientSettings({ chatBubbleSkin: { preset: "unknown" } })).toThrow();
+});
+
+it("preserves an explicitly selected provider avatar", () => {
+  const assistant = { kind: "provider" };
+  const settings = decodeClientSettings({ chatBubbleSkin: { avatars: { assistant } } });
+  expect(
+    decodeClientSettings(encodeClientSettings(settings)).chatBubbleSkin.avatars.assistant,
+  ).toEqual(assistant);
 });
 
 it("defaults missing avatar options and round-trips custom avatars", () => {

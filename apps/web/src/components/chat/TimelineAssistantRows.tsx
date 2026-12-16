@@ -26,10 +26,7 @@ import { AssistantChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
 import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { AssistantBubbleHeader } from "./AssistantBubbleHeader";
 import { AssistantCitationSource } from "./AssistantCitationSource";
-import {
-  type AssistantBubbleReplyReference,
-  resolveAssistantMessageCopyState,
-} from "./MessagesTimeline.logic";
+import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readThreadTurnItems } from "../../state/entities";
@@ -40,15 +37,20 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 function renderAssistantContent(
   bubbleMode: boolean,
-  replyReference: AssistantBubbleReplyReference | undefined,
+  row: Extract<TimelineRow, { kind: "message" | "sent-message" }>,
   content: ReactNode,
 ) {
+  const { replyReference } = row;
   if (!bubbleMode) return content;
   return (
     <ChatBubbleSkinFrame
       speaker="assistant"
       data-assistant-message-bubble=""
-      className="mr-auto rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
+      grouped={Boolean(row.groupedWithPrevious || row.groupedWithNext)}
+      className={cn(
+        "mr-auto w-fit max-w-[88%] rounded-2xl rounded-tl-md border border-border/85 bg-muted/55 dark:bg-card/90 px-3.5 py-2.5 shadow-xs text-card-foreground",
+        row.groupedWithNext && "rounded-bl-md",
+      )}
     >
       {replyReference ? <AssistantBubbleHeader reference={replyReference} /> : null}
       {content}
@@ -65,18 +67,23 @@ function AssistantAvatarRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const runId = row.kind === "message" ? row.message.runId : row.runId;
+  const run = runId ? ctx.runMetaByRun.get(runId) : undefined;
   return (
     <ChatMessageAvatarRow
       speaker="assistant"
+      placement={ctx.avatarPlacement}
       avatar={
         ctx.showAssistantAvatar ? (
           <AssistantChatAvatar
             environmentId={ctx.activeThreadEnvironmentId}
-            providerInstanceId={runId ? ctx.providerByRun.get(runId) : undefined}
+            providerInstanceId={run?.providerInstanceId}
+            model={run?.model}
           />
         ) : null
       }
-      groupedWithPrevious={row.groupedWithPrevious}
+      groupedWithPrevious={
+        row.groupedWithPrevious || (ctx.assistantBubbleMode && row.followsAssistantActivity)
+      }
       startsWithBubble={ctx.assistantBubbleMode}
     >
       {children}
@@ -105,7 +112,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         {renderAssistantContent(
           ctx.assistantBubbleMode,
-          row.replyReference,
+          row,
           <div
             data-thread-find-text="true"
             ref={readAloudHighlightRoot(readAloudId)}
@@ -182,7 +189,7 @@ export function SentMessageTimelineRow({
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         {renderAssistantContent(
           ctx.assistantBubbleMode,
-          row.replyReference,
+          row,
           // Sent messages have no message id; citations name their turn item instead.
           <AssistantCitationSource
             messageId={MessageId.make(row.id)}
@@ -269,7 +276,10 @@ export function AssistantMetaTimelineRow({
   return (
     <div className="px-1">
       <AssistantMessageMeta
-        className={cn("mt-0.5", ctx.showAssistantAvatar && "ps-10")}
+        className={cn(
+          "mt-0.5",
+          ctx.showAssistantAvatar && ctx.avatarPlacement === "inline" && "ps-10",
+        )}
         projectedItem={row.projectedItem}
         message={row.message}
         showCopyButton={row.showAssistantCopyButton}

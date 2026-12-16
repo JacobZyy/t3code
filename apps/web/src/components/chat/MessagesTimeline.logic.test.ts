@@ -444,6 +444,8 @@ describe("deriveMessagesTimelineRows", () => {
     const rows = deriveMessagesTimelineRows({ ...input, timelineEntries });
 
     expect(rows.map((row) => row.id)).toEqual(["turn-fold:turn-1", "assistant-final-entry"]);
+    expect(rows[0]?.assistantTurnActivity).toEqual({ position: "single", runId, showAvatar: true });
+    expect(rows[1]?.followsAssistantActivity).toBe(true);
     const expanded = deriveMessagesTimelineRows({
       ...input,
       timelineEntries,
@@ -770,6 +772,10 @@ describe("deriveMessagesTimelineRows", () => {
     });
 
     expect(rows.map((row) => row.kind)).toEqual(["working", "work-live"]);
+    expect(rows.map((row) => row.assistantTurnActivity)).toEqual([
+      { position: "start", runId: "turn-1", showAvatar: true },
+      { position: "end", runId: "turn-1", showAvatar: false },
+    ]);
     expect(rows.some((row) => row.kind === "thinking")).toBe(false);
     expect(rows.find((row) => row.kind === "work-live")).toMatchObject({
       entry: { id: "running-command" },
@@ -3130,7 +3136,12 @@ it("keeps the working header in place across worktree setup handoff", () => {
     worktreeSetup: snapshot,
   });
   expect(withoutMessages).toEqual([
-    { kind: "working", id: "working-indicator-row", createdAt: snapshot.startedAt },
+    {
+      kind: "working",
+      id: "working-indicator-row",
+      createdAt: snapshot.startedAt,
+      assistantTurnActivity: { position: "single", runId: null, showAvatar: true },
+    },
     {
       kind: "worktree-setup",
       id: "worktree-setup-row",

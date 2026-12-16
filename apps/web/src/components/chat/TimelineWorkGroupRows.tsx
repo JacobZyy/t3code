@@ -1,3 +1,4 @@
+import { AssistantChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -388,6 +389,49 @@ export function WorkDisclosure({
       </span>
       <Chevron className="size-3.5 shrink-0" />
     </button>
+  );
+}
+
+export function AssistantActivitySlice({
+  activity,
+  children,
+}: {
+  activity: NonNullable<TimelineRow["assistantTurnActivity"]>;
+  children: ReactNode;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const { runId, position, showAvatar } = activity;
+  const run = runId ? ctx.runMetaByRun.get(runId) : undefined;
+  const last = position === "end" || position === "single";
+  return (
+    <div className={cn("px-1", last && "pb-2")}>
+      <ChatMessageAvatarRow
+        speaker="assistant"
+        placement={ctx.avatarPlacement}
+        startsWithBubble={false}
+        groupedWithPrevious={!showAvatar}
+        avatar={
+          ctx.showAssistantAvatar ? (
+            <AssistantChatAvatar
+              environmentId={ctx.activeThreadEnvironmentId}
+              providerInstanceId={run?.providerInstanceId}
+              model={run?.model}
+            />
+          ) : null
+        }
+      >
+        <div
+          data-assistant-turn-activity={position}
+          className={cn(
+            "min-w-0 max-w-[88%] border-x border-border/75 bg-muted/35 px-3.5",
+            showAvatar && "min-h-9 rounded-t-2xl border-t pt-2",
+            last && "rounded-b-2xl border-b pb-2",
+          )}
+        >
+          {children}
+        </div>
+      </ChatMessageAvatarRow>
+    </div>
   );
 }
 

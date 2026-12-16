@@ -1,3 +1,6 @@
+import { useClientSettings } from "~/hooks/useSettings";
+import { UserChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
+import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -628,7 +631,77 @@ function QueuedMessage(props: {
           }
         : null;
   const bodyVisible = fold === null || expanded;
+  const ownBubble = !fold && attribution !== "guest";
+  const showAvatar = useClientSettings(
+    ({ chatBubbleSkin: { avatars } }) =>
+      avatars.visibility !== "never" && avatars.user.kind !== "hidden",
+  );
 
+  const bubble = (
+    <ChatBubbleSkinFrame
+      speaker={ownBubble ? "user" : null}
+      className={cn(
+        ownBubble && "ms-auto bg-message opacity-80",
+        "flex min-w-0 max-w-[80%] flex-col rounded-2xl border border-dashed text-sm",
+        props.isEditing
+          ? "border-primary/60 text-foreground"
+          : attribution === "guest"
+            ? "border-guest/50 text-muted-foreground"
+            : ownBubble
+              ? "border-muted-foreground/40 text-message-foreground"
+              : "border-muted-foreground/40 text-muted-foreground",
+        fold === null && "px-3 py-2",
+        fold !== null && expanded && "w-full",
+      )}
+    >
+      {fold ? (
+        <FoldedMessageHeader
+          icon={fold.icon}
+          label={fold.label}
+          fitLabel={fold.fitLabel}
+          summary={fold.summary}
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+        />
+      ) : null}
+      {bodyVisible ? (
+        <div
+          className={cn("flex flex-col gap-2", fold !== null && "max-h-96 overflow-auto px-3 pb-2")}
+        >
+          {props.thumbnails.length > 0 ? (
+            <span className="flex flex-wrap items-center gap-1">
+              {props.thumbnails.map((thumbnail) => (
+                <button
+                  key={thumbnail.id}
+                  type="button"
+                  aria-label={gt`Preview ${{ name: thumbnail.name }}`}
+                  disabled={!thumbnail.previewUrl}
+                  className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
+                    if (preview) props.onImageExpand(preview);
+                  }}
+                >
+                  {thumbnail.previewUrl ? (
+                    <img
+                      src={thumbnail.previewUrl}
+                      alt={thumbnail.name}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span aria-label={thumbnail.name} className="block size-full bg-muted/60" />
+                  )}
+                </button>
+              ))}
+            </span>
+          ) : null}
+          {/* In full, like a sent turn: a queued message is read before it is sent. */}
+          {props.previewText ? <QueuedMessageText text={props.previewText} /> : null}
+        </div>
+      ) : null}
+    </ChatBubbleSkinFrame>
+  );
   return (
     <>
       {attribution === "t3code" ? (
@@ -639,69 +712,19 @@ function QueuedMessage(props: {
       {presentation?.guestName === undefined ? null : (
         <GuestMessageName name={presentation.guestName} />
       )}
-      {/* Dashed and unfilled: a turn that has not been sent yet. */}
-      <div
-        className={cn(
-          "flex min-w-0 max-w-[80%] flex-col rounded-2xl border border-dashed text-sm",
-          props.isEditing
-            ? "border-primary/60 text-foreground"
-            : attribution === "guest"
-              ? "border-guest/50 text-muted-foreground"
-              : "border-muted-foreground/40 text-muted-foreground",
-          fold === null && "px-3 py-2",
-          fold !== null && expanded && "w-full",
-        )}
-      >
-        {fold ? (
-          <FoldedMessageHeader
-            icon={fold.icon}
-            label={fold.label}
-            fitLabel={fold.fitLabel}
-            summary={fold.summary}
-            expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
-          />
-        ) : null}
-        {bodyVisible ? (
-          <div
-            className={cn(
-              "flex flex-col gap-2",
-              fold !== null && "max-h-96 overflow-auto px-3 pb-2",
-            )}
+      {ownBubble ? (
+        <div className="w-full">
+          <ChatMessageAvatarRow
+            speaker="user"
+            avatar={showAvatar ? <UserChatAvatar /> : null}
+            startsWithBubble
           >
-            {props.thumbnails.length > 0 ? (
-              <span className="flex flex-wrap items-center gap-1">
-                {props.thumbnails.map((thumbnail) => (
-                  <button
-                    key={thumbnail.id}
-                    type="button"
-                    aria-label={gt`Preview ${{ name: thumbnail.name }}`}
-                    disabled={!thumbnail.previewUrl}
-                    className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
-                      if (preview) props.onImageExpand(preview);
-                    }}
-                  >
-                    {thumbnail.previewUrl ? (
-                      <img
-                        src={thumbnail.previewUrl}
-                        alt={thumbnail.name}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <span aria-label={thumbnail.name} className="block size-full bg-muted/60" />
-                    )}
-                  </button>
-                ))}
-              </span>
-            ) : null}
-            {/* In full, like a sent turn: a queued message is read before it is sent. */}
-            {props.previewText ? <QueuedMessageText text={props.previewText} /> : null}
-          </div>
-        ) : null}
-      </div>
+            {bubble}
+          </ChatMessageAvatarRow>
+        </div>
+      ) : (
+        bubble
+      )}
       <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
           <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">

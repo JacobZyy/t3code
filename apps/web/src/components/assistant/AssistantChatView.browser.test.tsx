@@ -664,6 +664,11 @@ it("previews bubble skins for both roles in Appearance and resets them", async (
   const assistant = page.getByRole("group", { name: "Assistant", exact: true });
   const avatars = () => preview.querySelectorAll("[data-chat-avatar]");
   expect(avatars()).toHaveLength(2);
+  const mascot = () => preview.querySelector("[data-chat-avatar=assistant] img");
+  await assistant.getByRole("button", { name: "Provider", exact: true }).click();
+  await vi.waitFor(() => expect(mascot()).toBeNull());
+  await assistant.getByRole("button", { name: "Model Chibi" }).click();
+  await vi.waitFor(() => expect(mascot()).not.toBeNull());
   await user.getByRole("textbox", { name: "Emoji or initials" }).fill("👩‍💻");
   await assistant.getByRole("button", { name: "Hide" }).click();
   await vi.waitFor(() => {

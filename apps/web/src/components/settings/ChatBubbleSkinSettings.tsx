@@ -64,7 +64,9 @@ function AvatarPicker({
   role,
   source,
   change,
+  changeAssistant,
 }: {
+  changeAssistant?: (next: ChatBubbleAvatars["assistant"]) => void;
   role: ChatBubbleRole;
   source: ChatBubbleAvatars[ChatBubbleRole];
   change: (next: CustomAvatar | null) => void;
@@ -99,6 +101,11 @@ function AvatarPicker({
     if (dataUrl) apply({ kind: "image", dataUrl });
     else setFailed(true);
   }
+  function selectAssistant(kind: "mascot" | "provider") {
+    request.current++;
+    setFailed(false);
+    changeAssistant?.({ kind });
+  }
   const original = source.kind === "default" || source.kind === "provider";
   const label = role === "user" ? gt`User` : gt`Assistant`;
   const textLabel = gt`Emoji or initials`;
@@ -124,10 +131,23 @@ function AvatarPicker({
           size="xs"
           variant={original ? "default" : "outline"}
           aria-pressed={original}
-          onClick={() => select(null)}
+          onClick={() => (changeAssistant ? selectAssistant("provider") : select(null))}
         >
           {role === "user" ? gt`Default` : gt`Provider`}
         </Button>
+        {changeAssistant && (
+          <Button
+            size="xs"
+            variant={source.kind === "mascot" ? "default" : "outline"}
+            aria-pressed={source.kind === "mascot"}
+            onClick={() => selectAssistant("mascot")}
+          >
+            <span className="size-5 overflow-hidden rounded-full">
+              <ChatAvatar source={{ kind: "mascot" }} />
+            </span>
+            {gt`Model Chibi`}
+          </Button>
+        )}
         <Button
           size="xs"
           variant={source.kind === "hidden" ? "default" : "outline"}
@@ -380,7 +400,7 @@ export function ChatBubbleSkinSettings({
             <ChatBubbleSkinFrame
               preview={skin}
               speaker="assistant"
-              className="mr-auto rounded-2xl border border-border/75 bg-card p-3 text-card-foreground"
+              className="mr-auto w-fit max-w-[88%] rounded-2xl rounded-tl-md border border-border/85 bg-muted/55 dark:bg-card/90 px-3.5 py-2.5 shadow-xs text-card-foreground"
             >
               {gt`Try this command:`} <code className="rounded bg-current/10 px-1">vp test</code>
             </ChatBubbleSkinFrame>
@@ -411,6 +431,7 @@ export function ChatBubbleSkinSettings({
             <AvatarPicker
               role="assistant"
               source={avatars.assistant}
+              changeAssistant={(assistant) => updateAvatars({ assistant })}
               change={(next) => updateAvatars({ assistant: next ?? defaults.avatars.assistant })}
             />
           </div>

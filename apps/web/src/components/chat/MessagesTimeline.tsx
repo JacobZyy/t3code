@@ -107,7 +107,10 @@ import {
   resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapVisibleRange,
+  resolveTimelineAvatarPlacement,
   resolveTimelineMinimapHitStrip,
+  TIMELINE_AVATAR_RESERVE,
+  TIMELINE_MINIMAP_MIN_ITEMS,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
@@ -131,6 +134,7 @@ import { TimelineMinimap } from "./TimelineMinimap";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
+  TimelineAvatarPlacementContext,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   type WorkGroupViewState,
@@ -140,6 +144,7 @@ import { McpServerIconsProvider } from "./McpServerIconsContext";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   WorkGroupSection,
+  AssistantActivitySlice,
   WorkingTimelineRow,
   WorkDisclosure,
   ThinkingTimelineRow,
@@ -760,11 +765,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const providerByRun = new Map(runs.map((run) => [run.id, run.providerInstanceId] as const));
+  const runMetaByRun = new Map(
+    runs.map(
+      (run) =>
+        [
+          run.id,
+          { providerInstanceId: run.providerInstanceId, model: run.modelSelection.model },
+        ] as const,
+    ),
+  );
   const avatars = useClientSettings((settings) => settings.chatBubbleSkin.avatars);
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
-    providerByRun,
+    runMetaByRun,
     deriveReplyReferences: assistantBubbleMode,
     pendingApprovalRequestIds,
     latestRun,
@@ -958,7 +971,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onCitationListLoad();
     setFindListReady(true);
   };
-  const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
+  const [{ leftGutter, rightGutter }, setGutters] = useState({ leftGutter: 0, rightGutter: 0 });
+  const fullWidth = useClientSettings((settings) => settings.chatWidth === "full");
+  const avatarPlacement = fullWidth
+    ? "inline"
+    : resolveTimelineAvatarPlacement(
+        leftGutter,
+        rightGutter,
+        minimapItems.length >= TIMELINE_MINIMAP_MIN_ITEMS,
+      );
+  const showAssistantAvatar =
+    avatars.assistant.kind !== "hidden" &&
+    (avatars.visibility === "always" || (assistantBubbleMode && avatars.visibility === "bubbles"));
+  const avatarReserve =
+    avatarPlacement === "gutter" && showAssistantAvatar ? TIMELINE_AVATAR_RESERVE : 0;
+  const minimapHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(leftGutter);
+  const minimapHitStrip = resolveTimelineMinimapHitStrip(leftGutter, avatarReserve);
   // Every full-screen viewer reports false when it unmounts, so a row that leaves the list
   // while full screen releases its pin too.
   const onAppFullscreenChange = (rowId: string, fullscreen: boolean) => {
@@ -989,7 +1017,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           ...(alwaysRenderIndices.length === 0 ? {} : { indices: alwaysRenderIndices }),
           ...(alwaysRenderKeys.length === 0 ? {} : { keys: alwaysRenderKeys }),
         };
-  const [minimapHitStrip, setMinimapHitStrip] = useState({ left: 0, width: 0 });
+
   const minimapRef = useRef<ComponentRef<typeof TimelineMinimap>>(null);
   const handleAnchorReady = (info: { anchorIndex: number | undefined }) => {
     if (anchorMessageId !== null && info.anchorIndex !== undefined) {
@@ -1319,19 +1347,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
     const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
-    // ChatCanvas can shift the lane off center, so measure the gutter the minimap sits in.
-    const sideGutter = lane
-      ? lane.getBoundingClientRect().left - viewportElement.getBoundingClientRect().left
-      : 0;
-    const nextHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(sideGutter);
-    setMinimapHasPersistentGutter((current) =>
-      current === nextHasPersistentGutter ? current : nextHasPersistentGutter,
-    );
-    const nextHitStrip = resolveTimelineMinimapHitStrip(sideGutter);
-    setMinimapHitStrip((current) =>
-      current.left === nextHitStrip.left && current.width === nextHitStrip.width
+    // ChatCanvas can shift the lane off center.
+    const bounds = lane?.getBoundingClientRect();
+    const viewport = viewportElement.getBoundingClientRect();
+    const left = bounds ? bounds.left - viewport.left : 0;
+    const right = bounds ? viewport.right - bounds.right : 0;
+    setGutters((current) =>
+      current.leftGutter === left && current.rightGutter === right
         ? current
-        : nextHitStrip,
+        : { leftGutter: left, rightGutter: right },
     );
   };
   // Rows added, removed or rewrapped (chat width) change the content size,
@@ -1468,13 +1492,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationRequest: readyCitationRequest,
     onReplyToResponse,
     assistantBubbleMode,
-    providerByRun,
+    runMetaByRun,
+    avatarPlacement,
     readOnly,
     showUserAvatar: avatars.visibility !== "never" && avatars.user.kind !== "hidden",
-    showAssistantAvatar:
-      avatars.assistant.kind !== "hidden" &&
-      (avatars.visibility === "always" ||
-        (assistantBubbleMode && avatars.visibility === "bubbles")),
+    showAssistantAvatar,
     onScrollToMessage,
     listRef,
     timestampFormat,
@@ -1785,12 +1807,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
       >
-        <div
-          ref={observeLaneWidth}
-          // An HTML preview can run wider than this lane, which stays the chat column's width.
-          className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
-          data-timeline-root="true"
-        >
+        <div ref={observeLaneWidth} className="chat-content-lane" data-timeline-root="true">
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <TimelineRowContent row={item} />
           </AudioPreviewUnmountContext>
@@ -1806,27 +1823,31 @@ const ConversationTimeline = memo(function ConversationTimeline({
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
   const timelineListFooter = (
-    <TimelineListFooter
-      composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
-      onGrow={onFooterGrow}
-      status={footerStatus}
-    >
-      {gapControls(null)}
-      {footer}
-      {unmatchedPendingApprovals.length > 0 ? (
-        <TimelineRowCtx value={sharedState}>
-          <div className="messages-timeline-row-frame">
-            <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
-              <WorkLogBlock>
-                {unmatchedPendingApprovals.map((approval) => (
-                  <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
-                ))}
-              </WorkLogBlock>
+    <TimelineAvatarPlacementContext value={avatarPlacement}>
+      <TimelineListFooter
+        composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
+        onGrow={onFooterGrow}
+        status={footerStatus}
+      >
+        {gapControls(null)}
+        {footer}
+        {unmatchedPendingApprovals.length > 0 ? (
+          <TimelineRowCtx value={sharedState}>
+            <div className="messages-timeline-row-frame">
+              <div className="chat-content-lane" data-timeline-root="true">
+                <div className="overflow-x-clip">
+                  <WorkLogBlock>
+                    {unmatchedPendingApprovals.map((approval) => (
+                      <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
+                    ))}
+                  </WorkLogBlock>
+                </div>
+              </div>
             </div>
-          </div>
-        </TimelineRowCtx>
-      ) : null}
-    </TimelineListFooter>
+          </TimelineRowCtx>
+        ) : null}
+      </TimelineListFooter>
+    </TimelineAvatarPlacementContext>
   );
 
   const forwardMinimapWheel = (event: WheelEvent) => {
@@ -2113,7 +2134,10 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
-  const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
+  const activity =
+    row.assistantTurnActivity && use(TimelineRowCtx).assistantBubbleMode
+      ? row.assistantTurnActivity
+      : undefined;
   const isWorkLogEvent =
     row.kind === "event" &&
     (row.projectedItem.item.type === "subagent" ||
@@ -2123,44 +2147,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     row.kind === "work-live" ||
     row.kind === "work-toggle" ||
     row.kind === "thinking";
+
+  const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isExpandedToolGroupHeader =
     (row.kind === "work-toggle" || row.kind === "work-live" || row.kind === "thinking") &&
     row.expanded === true;
-
-  return (
-    <div
-      className={cn(
-        isWorkLogRow || isWorkLogEvent
-          ? undefined
-          : row.kind === "turn-fold" || row.kind === "working"
-            ? "pb-1.5"
-            : (row.kind === "message" || row.kind === "sent-message") && row.groupedWithNext
-              ? "pb-1"
-              : (row.kind === "message" &&
-                    row.message.role === "assistant" &&
-                    !row.showAssistantMeta) ||
-                  row.kind === "worktree-setup" ||
-                  row.kind === "context-compaction" ||
-                  row.kind === "event" ||
-                  row.kind === "attempt-fold" ||
-                  row.kind === "html-render" ||
-                  row.kind === "sent-message" ||
-                  row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
-                ? "pb-2"
-                : "pb-4",
-        (row.kind === "message" && row.message.role === "assistant") ||
-          row.kind === "assistant-meta"
-          ? "group/assistant"
-          : null,
-      )}
-      data-timeline-row-id={row.id}
-      data-timeline-row-kind={row.kind}
-      data-message-id={
-        row.kind === "message" || row.kind === "assistant-meta" ? row.message.id : undefined
-      }
-      data-message-role={row.kind === "message" ? row.message.role : undefined}
-    >
+  const content = (
+    <>
       {isWorkLogRow ? (
         <WorkLogBlock
           continues={row.continuesWorkLog}
@@ -2201,6 +2194,55 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+    </>
+  );
+  return (
+    <div
+      className={
+        activity
+          ? undefined
+          : cn(
+              !isMessageRow(row) &&
+                row.kind !== "sent-message" &&
+                row.kind !== "html-render" &&
+                "overflow-x-clip",
+              isWorkLogRow || isWorkLogEvent
+                ? undefined
+                : row.kind === "turn-fold" || row.kind === "working"
+                  ? "pb-1.5"
+                  : (row.kind === "message" || row.kind === "sent-message") && row.groupedWithNext
+                    ? "pb-1"
+                    : (row.kind === "message" &&
+                          row.message.role === "assistant" &&
+                          !row.showAssistantMeta) ||
+                        row.kind === "worktree-setup" ||
+                        row.kind === "context-compaction" ||
+                        row.kind === "event" ||
+                        row.kind === "attempt-fold" ||
+                        row.kind === "html-render" ||
+                        row.kind === "sent-message" ||
+                        row.kind === "mcp-app" ||
+                        row.kind === "viewed-images"
+                      ? "pb-2"
+                      : "pb-4",
+              (row.kind === "message" && row.message.role === "assistant") ||
+                row.kind === "assistant-meta"
+                ? "group/assistant"
+                : null,
+            )
+      }
+      data-timeline-row-id={row.id}
+      data-timeline-row-kind={row.kind}
+      data-message-id={
+        row.kind === "message" || row.kind === "assistant-meta" ? row.message.id : undefined
+      }
+      data-message-role={row.kind === "message" ? row.message.role : undefined}
+    >
+      {activity ? (
+        <AssistantActivitySlice activity={activity}>{content}</AssistantActivitySlice>
+      ) : (
+        content
+      )}
     </div>
   );
 });

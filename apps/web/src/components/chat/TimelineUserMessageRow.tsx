@@ -1320,6 +1320,7 @@ function UserTimelineRow({
   return (
     <ChatMessageAvatarRow
       speaker="user"
+      placement={ctx.avatarPlacement}
       avatar={showAvatar ? <UserChatAvatar guestName={userMessage.guestName} /> : null}
       groupedWithPrevious={row.groupedWithPrevious}
       startsWithBubble={

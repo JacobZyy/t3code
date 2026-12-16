@@ -2,7 +2,6 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
-  ProviderInstanceId,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -29,7 +28,11 @@ import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { type AssistantCitationTarget } from "./AssistantCitationSource";
-import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
+import type {
+  MessagesTimelineRow,
+  TimelineRunMeta,
+  WorkGroupScrollAnchor,
+} from "./MessagesTimeline.logic";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
@@ -47,6 +50,9 @@ export interface TurnItemSource {
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
 }
 
+export type TimelineAvatarPlacement = "gutter" | "inline";
+export const TimelineAvatarPlacementContext = createContext<TimelineAvatarPlacement>("inline");
+
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
@@ -61,7 +67,8 @@ export interface TimelineRowSharedState {
   readOnly: boolean;
   showUserAvatar: boolean;
   showAssistantAvatar: boolean;
-  providerByRun: ReadonlyMap<RunId, ProviderInstanceId>;
+  avatarPlacement: TimelineAvatarPlacement;
+  runMetaByRun: ReadonlyMap<RunId, TimelineRunMeta>;
   onScrollToMessage: ((messageId: MessageId) => void) | undefined;
   listRef: React.RefObject<LegendListRef | null>;
   timestampFormat: TimestampFormat;

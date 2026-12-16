@@ -224,4 +224,6 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
+  expect(bubble.element().closest("[data-chat-bubble-skin]")).not.toBeNull();
+  expect(bubble.element().closest("li")?.querySelector("[data-chat-avatar=user]")).toBeTruthy();
 });

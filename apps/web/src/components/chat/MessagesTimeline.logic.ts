@@ -498,9 +498,23 @@ const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 32;
 const TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH = 40;
 const TIMELINE_MINIMAP_NAVIGATION_REACH = 14;
 
-export function resolveTimelineMinimapHitStrip(measuredSideGutter: number) {
+export const TIMELINE_AVATAR_RESERVE = 52;
+const MIN_LEFT_GUTTER_WITH_MINIMAP = 112;
+
+export function resolveTimelineAvatarPlacement(
+  leftGutter: number,
+  rightGutter: number,
+  hasMinimap: boolean,
+) {
+  const minLeftGutter = hasMinimap ? MIN_LEFT_GUTTER_WITH_MINIMAP : TIMELINE_AVATAR_RESERVE;
+  return leftGutter >= minLeftGutter && rightGutter >= TIMELINE_AVATAR_RESERVE
+    ? "gutter"
+    : "inline";
+}
+
+export function resolveTimelineMinimapHitStrip(measuredSideGutter: number, avatarReserve = 0) {
   const sideGutter = Number.isFinite(measuredSideGutter)
-    ? Math.max(0, Math.floor(measuredSideGutter))
+    ? Math.max(0, Math.floor(measuredSideGutter - avatarReserve))
     : 0;
   if (sideGutter < TIMELINE_MINIMAP_HIT_STRIP_LEFT + TIMELINE_MINIMAP_NAVIGATION_REACH) {
     // Keep a hover target in the gutter, to the left of the sidebar restore handle.
@@ -564,6 +578,12 @@ export type AssistantBubbleReplyReference =
   | { kind: "notification"; text: string };
 
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
+  readonly assistantTurnActivity?: {
+    position: "single" | "start" | "middle" | "end";
+    runId: RunId | null;
+    showAvatar: boolean;
+  };
+  readonly followsAssistantActivity?: boolean;
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
@@ -1900,11 +1920,13 @@ function deriveTimelineTurnFolds(
   });
 }
 
+export type TimelineRunMeta = { providerInstanceId: ProviderInstanceId; model: string };
+
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
     timelineEntries: ReadonlyArray<TimelineEntry>;
-    providerByRun?: ReadonlyMap<RunId, ProviderInstanceId>;
+    runMetaByRun?: ReadonlyMap<RunId, TimelineRunMeta>;
     deriveReplyReferences?: boolean;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
@@ -2879,8 +2901,24 @@ export function deriveMessagesTimelineRows(
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
-  return result.map((row, index) => {
-    if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
+  const activityRuns = result.map((row) => activityRunId(row, unsettledRunId));
+  return result.map((row, index): MessagesTimelineRow => {
+    const continues = timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1]);
+    const activity = activityRuns[index];
+    if (activity !== undefined) {
+      const first = activityRuns[index - 1] !== activity;
+      const last = activityRuns[index + 1] !== activity;
+      return {
+        ...row,
+        ...(continues ? { continuesWorkLog: true } : {}),
+        assistantTurnActivity: {
+          position: first ? (last ? "single" : "start") : last ? "end" : "middle",
+          runId: activity,
+          showAvatar: first,
+        },
+      };
+    }
+    if (continues) {
       return { ...row, continuesWorkLog: true };
     }
     if (
@@ -2888,23 +2926,29 @@ export function deriveMessagesTimelineRows(
       (row.kind === "message" && row.message.role === "assistant")
     ) {
       const runId = row.kind === "sent-message" ? row.runId : row.message.runId;
-      const provider = runId && input.providerByRun?.get(runId);
-      const matches = (other: MessagesTimelineRow | undefined) => {
-        const otherRun =
-          other?.kind === "sent-message"
-            ? other.runId
-            : other?.kind === "message" && other.message.role === "assistant"
-              ? other.message.runId
-              : undefined;
-        return (
-          otherRun === runId ||
-          Boolean(provider && otherRun && input.providerByRun?.get(otherRun) === provider)
+      const meta = runId ? input.runMetaByRun?.get(runId) : undefined;
+      const proseRun = (other: MessagesTimelineRow | undefined) =>
+        other?.kind === "sent-message"
+          ? other.runId
+          : other?.kind === "message" && other.message.role === "assistant"
+            ? other.message.runId
+            : undefined;
+      const matches = (otherRun: RunId | null | undefined) => {
+        if (otherRun === undefined) return false;
+        if (otherRun === runId) return true;
+        const otherMeta = otherRun ? input.runMetaByRun?.get(otherRun) : undefined;
+        return Boolean(
+          meta &&
+          otherMeta &&
+          meta.providerInstanceId === otherMeta.providerInstanceId &&
+          meta.model === otherMeta.model,
         );
       };
-      const groupedWithPrevious = matches(result[index - 1]);
-      const groupedWithNext = matches(result[index + 1]);
-      return groupedWithPrevious || groupedWithNext
-        ? { ...row, groupedWithPrevious, groupedWithNext }
+      const groupedWithPrevious = matches(proseRun(result[index - 1]));
+      const groupedWithNext = matches(proseRun(result[index + 1]));
+      const followsAssistantActivity = matches(activityRuns[index - 1]);
+      return groupedWithPrevious || groupedWithNext || followsAssistantActivity
+        ? { ...row, groupedWithPrevious, groupedWithNext, followsAssistantActivity }
         : row;
     }
     if (row.kind === "message" && row.message.role === "user" && row.message.context?.guest) {
@@ -3024,6 +3068,40 @@ function timelineRowIsOwnUserMessage(
 
 function messageIsSteer(message: ChatMessage): boolean {
   return message.inputIntent === "steer" || message.inputIntent === "promoted_queued_to_steer";
+}
+
+// undefined marks a boundary. A null run still owns a visible activity slice.
+function activityRunId(row: MessagesTimelineRow, active: RunId | null): RunId | null | undefined {
+  switch (row.kind) {
+    case "working":
+    case "thinking":
+      return active;
+    case "turn-fold":
+    case "work-toggle":
+      return row.runId ?? null;
+    case "work-live":
+      return row.entry.runId ?? active;
+    case "work":
+      if (
+        row.groupedEntries.some(
+          (entry) =>
+            entry.itemType === "system_notice" ||
+            entry.itemType === "error" ||
+            entry.tone === "error" ||
+            entry.sourceActivityKind === "runtime.error",
+        )
+      )
+        return undefined;
+      return row.groupedEntries[0]?.runId ?? null;
+    case "event": {
+      const item = row.projectedItem.item;
+      if (item.type === "subagent" || (item.type === "thread_created" && !row.resourceSummary))
+        return item.runId ?? null;
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 function timelineRowIsWorkLog(row: MessagesTimelineRow | undefined): boolean {
@@ -3346,7 +3424,14 @@ export function computeStableMessagesTimelineRows(
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
-  if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
+  if (
+    a.kind !== b.kind ||
+    a.id !== b.id ||
+    a.continuesWorkLog !== b.continuesWorkLog ||
+    a.followsAssistantActivity !== b.followsAssistantActivity ||
+    !shallow(a.assistantTurnActivity, b.assistantTurnActivity)
+  )
+    return false;
 
   switch (a.kind) {
     case "working":

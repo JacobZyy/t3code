@@ -38,7 +38,11 @@ export function ChatBubbleSkinFrame({
   const frame = (
     <div
       {...props}
-      className={cn("relative w-fit min-w-0 max-w-full", className)}
+      className={cn(
+        "relative w-fit min-w-0 max-w-full",
+        className,
+        speaker === "assistant" && (hasStickers || tail) && "max-w-full",
+      )}
       style={{ ...skin.outerFrame, ...style }}
       data-chat-bubble-skin={skin.preset}
       data-bubble-ink={skin.contentPill?.color || skin.outerFrame.color ? "" : undefined}
@@ -63,7 +67,7 @@ export function ChatBubbleSkinFrame({
     <div
       className={cn(
         "min-w-0 max-w-full",
-        speaker === "user" && "flex w-full justify-end",
+        speaker === "user" ? "flex w-full justify-end" : "w-fit max-w-[88%]",
         hasStickers ? "px-4 py-5" : tail && (tail.side === "left" ? "pl-3" : "pr-3"),
       )}
     >
