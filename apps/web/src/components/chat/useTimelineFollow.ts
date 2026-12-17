@@ -1,3 +1,4 @@
+import { useScreenClear } from "./timelineScreenClear";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type MessageId, type RunId } from "@t3tools/contracts";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
@@ -226,6 +227,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     timelineAnchorMessageId,
     setTimelineAnchor,
   } = input;
+  const screenClear = useScreenClear(activeThreadKey ?? routeThreadKey);
   const [visitState, setVisit] = useState<TimelineFollowVisit>(() => ({
     threadKey: activeThreadKey,
     followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
@@ -321,7 +323,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   if (!sameRunObservation(runObservation.observation, observedRun)) {
     setObservedRun(runObservation.observation);
     const startedRunAnchor = runObservation.anchorMessageId;
-    if (startedRunAnchor !== null && !anchorPending && timelineLiveFollowEnabled) {
+    if (!screenClear && startedRunAnchor !== null && !anchorPending && timelineLiveFollowEnabled) {
       setShowScrollToBottom(false);
       setTimelineAnchor({ threadKey: activeThreadKey, messageId: startedRunAnchor });
     }
@@ -579,10 +581,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
 
   // The list ignores footer layout, so a new queued turn or status line there would land
   // under the composer. Follow it when the reader was following the end.
-  const onTimelineFooterGrow = () => {
+  const followContentGrowth = () => {
     if (readFollow().mode === "following") scrollToEndStable();
   };
-  const onTimelineFooterGrowStable = useStableCallback(onTimelineFooterGrow);
+  const onTimelineFooterGrowStable = useStableCallback(followContentGrowth);
 
   const onIsAtEndChange = (isAtEnd: boolean) => {
     const scroll = visitScroll();
@@ -645,7 +647,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     followStore.dispatch(visit, { type: "followEnd" });
     visitScroll().showScrollDebouncer.cancel();
     setShowScrollToBottom(false);
-    setTimelineAnchor({ threadKey, messageId });
+    if (!screenClear) setTimelineAnchor({ threadKey, messageId });
   };
 
   return {
@@ -656,6 +658,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     onComposerPageScrollReleaseStable,
     scrollToEnd: scrollToEndStable,
     scrollToMessage,
+    onScreenClearReady: useStableCallback(() => {
+      stopAnchorPositioning(visitScroll());
+      followEnd();
+    }),
     onTimelineAnchorReadyStable,
     onTimelineAnchorSizeChangedStable,
     onTimelineFooterGrowStable,

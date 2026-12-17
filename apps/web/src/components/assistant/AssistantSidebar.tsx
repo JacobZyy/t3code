@@ -1,3 +1,4 @@
+import { clearScreen } from "../chat/timelineScreenClear";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   threadRuntimeCanArchive,
@@ -99,6 +100,7 @@ import { resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import { Button } from "../ui/button";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 import {
+  assistantHoverActions,
   bugInvestigationRows,
   buildAssistantSidebarModel,
   type AssistantSidebarProject,
@@ -340,6 +342,7 @@ function useAssistantActions(
     project?: EnvironmentProject,
     draft?: DraftId,
     history?: { resolvedBugId?: string },
+    selectProject?: () => void,
   ) {
     const environmentId = project?.environmentId ?? thread?.environmentId;
     if (!environmentId || !writable.has(environmentId)) return {};
@@ -347,7 +350,10 @@ function useAssistantActions(
     const running = !threadRuntimeCanArchive(thread?.runtime);
     const target = ref ?? draft;
     async function act(id: string) {
-      if (id === "clear") {
+      if (id === "screen") {
+        selectProject?.();
+        if (ref) clearScreen(scopedThreadKey(ref));
+      } else if (id === "clear") {
         if (target && !running) await clear(target);
       } else if (project) {
         if (id === "done") await archiveProject(project, true);
@@ -380,7 +386,7 @@ function useAssistantActions(
           ]),
       ...(project ? [] : [{ id: "delete", label: gt`Delete`, disabled: false, destructive: true }]),
       ...(target
-        ? [{ id: "clear", label: gt`Clear conversation`, disabled: running, destructive: true }]
+        ? [{ id: "clear", label: gt`Wipe conversation`, disabled: running, destructive: true }]
         : []),
     ];
     async function restore() {
@@ -441,11 +447,10 @@ function useAssistantActions(
         </>
       ) : (
         <span className="hidden shrink-0 items-center group-hover/sidebar-row:flex group-focus-within/sidebar-row:flex [@media(hover:none)]:flex">
-          {items.slice(0, 2).map((item) => {
+          {assistantHoverActions(items, gt`Clear screen`).map((item) => {
             const Icon =
-              item.id === "done" ? CheckIcon : item.id === "clear" ? EraserIcon : Trash2Icon;
-            const label =
-              item.id === "clear" ? gt({ context: "erase conversation" })`Clear` : item.label;
+              item.id === "done" ? CheckIcon : item.id === "screen" ? EraserIcon : Trash2Icon;
+            const label = item.label;
             return (
               <SharedTooltipTrigger
                 key={item.id}
@@ -527,7 +532,13 @@ function ProjectRows({
     multiplePullRequestsSupported: presentation.configs.has(environmentId),
   };
   const selectProject = () => select({ project: projectKey });
-  const { menu, ...projectActions } = actions(coordinator, project, draftId);
+  const { menu, ...projectActions } = actions(
+    coordinator,
+    project,
+    draftId,
+    undefined,
+    selectProject,
+  );
   const cardProps = {
     ...rowProps,
     ...projectActions,

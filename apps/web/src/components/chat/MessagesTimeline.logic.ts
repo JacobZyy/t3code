@@ -616,6 +616,7 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
 }
 
 type MessagesTimelineRowContent =
+  | { kind: "screen-clear"; id: string; createdAt: null }
   | {
       kind: "worktree-setup";
       id: string;
@@ -3449,6 +3450,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     return false;
 
   switch (a.kind) {
+    case "screen-clear":
+      return true;
     case "working":
       return (
         a.createdAt === (b as typeof a).createdAt &&

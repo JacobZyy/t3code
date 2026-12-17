@@ -1,3 +1,10 @@
+import {
+  resolveScreenClear,
+  retireScreenClear,
+  screenBoundary,
+  useScreenClear,
+  withScreenClear,
+} from "./timelineScreenClear";
 import { isContextClearTurnItem } from "@t3tools/shared/contextBoundary";
 import { FreshSessionRow } from "./V2LifecycleRow";
 import { readAloudController } from "../../speech/readAloud";
@@ -382,6 +389,8 @@ interface MessagesTimelineProps {
   skills?: ReadonlyArray<ServerProviderSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   anchorMessageId: MessageId | null;
+  onScreenClearReady?: () => void;
+  onScreenClearFilled?: () => void;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
   contentInsetEndAdjustment: number;
@@ -508,6 +517,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
   anchorMessageId,
+  onScreenClearReady,
+  onScreenClearFilled,
   onAnchorReady,
   onAnchorSizeChanged,
   contentInsetEndAdjustment: composerInsetEnd,
@@ -872,7 +883,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setOpenedFocus(entryFocus.key);
   }
   const collapsed = !findActive && expandedBoundary !== boundaryKey;
-  const rows = collapsed && boundaryIndex > 0 ? fullRows.slice(boundaryIndex) : fullRows;
+  const visibleRows = collapsed && boundaryIndex > 0 ? fullRows.slice(boundaryIndex) : fullRows;
+  const screenClear = useScreenClear(listIdentityKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sidebar requests need the mounted timeline's projected row IDs.
+  useLayoutEffect(() => {
+    if (!screenClear) return;
+    if (!visibleRows.some(isMessageRow)) {
+      if (!syncing && !hideEmptyPlaceholder) retireScreenClear(listIdentityKey, screenClear.id);
+      return;
+    }
+    if (screenClear.afterRowId !== null) return;
+    const boundary = screenBoundary(visibleRows);
+    if (boundary) resolveScreenClear(listIdentityKey, screenClear, boundary);
+  }, [listIdentityKey, screenClear, visibleRows, syncing, hideEmptyPlaceholder]);
+  const rows = withScreenClear(visibleRows, screenClear);
+  const clearAnchorIndex = screenClear ? rows.findIndex((row) => row.id === screenClear.id) : -1;
+  const positionedClear = useRef<{ id: string; visit: typeof listState } | null>(null);
   const historyFold =
     boundaryId && boundaryIndex > 0 && !findActive
       ? {
@@ -1132,6 +1158,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const firstMessageRow = rows.find(isMessageRow);
   const lastMessageRow = rows.findLast(isMessageRow);
   const alwaysRenderKeys = [
+    ...(clearAnchorIndex >= 0 && screenClear ? [screenClear.id] : []),
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(citationAlwaysRender?.keys ?? []),
@@ -1159,19 +1186,59 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onAnchorSizeChanged(anchorMessageId, size);
     }
   };
+  const positionClear = useStableCallback((id: string, index: number) => {
+    if (positionedClear.current?.id === id && positionedClear.current.visit === listState) return;
+    requestAnimationFrame(() => {
+      const list = listRef.current;
+      const viewport = viewportRef.current;
+      if (
+        !list ||
+        !viewport ||
+        (positionedClear.current?.id === id && positionedClear.current.visit === listState) ||
+        list.getState().data[index]?.id !== id
+      )
+        return;
+      positionedClear.current = { id, visit: listState };
+      onScreenClearReady?.();
+      const release = viewport.holdProgrammaticScroll();
+      void list
+        .scrollToIndex({
+          index,
+          animated: false,
+          viewPosition: 0,
+          viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+        })
+        .finally(release);
+    });
+  });
+  const releaseFilledScreen = (size: number) => {
+    if (!screenClear || size > 0 || clearAnchorIndex >= rows.length - 1) return false;
+    if (retireScreenClear(listIdentityKey, screenClear.id)) onScreenClearFilled?.();
+    return true;
+  };
   const anchoredEndSpaceConfig = resolveChatListAnchoredEndSpace(
     rows,
     anchorMessageId,
     (row) => (row.kind === "message" && row.message.role === "user" ? row.message.id : null),
     { anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET },
   );
-  const anchoredEndSpace = anchoredEndSpaceConfig
-    ? {
-        ...anchoredEndSpaceConfig,
-        onReady: handleAnchorReady,
-        onSizeChanged: handleAnchorSizeChanged,
-      }
-    : undefined;
+  const anchoredEndSpace =
+    screenClear && clearAnchorIndex >= 0
+      ? {
+          anchorIndex: clearAnchorIndex,
+          anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+          onSizeChanged: releaseFilledScreen,
+          onReady({ size }: { size: number }) {
+            if (!releaseFilledScreen(size)) positionClear(screenClear.id, clearAnchorIndex);
+          },
+        }
+      : anchoredEndSpaceConfig
+        ? {
+            ...anchoredEndSpaceConfig,
+            onReady: handleAnchorReady,
+            onSizeChanged: handleAnchorSizeChanged,
+          }
+        : undefined;
   const maintainVisibleContentPosition = {
     data: true,
     size: true,
@@ -2284,6 +2351,12 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  if (row.kind === "screen-clear")
+    return (
+      <div aria-hidden data-timeline-row-kind="screen-clear" className="flex h-4 items-center">
+        <div className="h-px w-full bg-border/60" />
+      </div>
+    );
   if (row.kind === "event" && row.projectedItem.item.type === "context_cleared")
     return <FreshSessionRow rowId={row.id} cleared />;
   const activity =

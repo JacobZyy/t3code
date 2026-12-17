@@ -18,6 +18,7 @@ import { makeThreadFixture } from "~/test-fixtures";
 import { EMPTY_OVERVIEW_COUNTS } from "../jtao/format";
 import type { OverviewSnapshot, WorkItemProgress } from "../jtao/types";
 import {
+  assistantHoverActions,
   buildAssistantSidebarModel,
   resolveAssistantCoordinatorThread,
   resolveDefaultAssistantProject,
@@ -461,4 +462,16 @@ it("counts archived projects and searchable threads without counting coordinator
     projects: [],
   });
   expect(buildAssistantSidebarModel({ ...input, query: "PAY" }).doneCount).toBe(1);
+});
+
+it("keeps a running coordinator's wipe in the context menu only", () => {
+  const menu = [
+    { id: "done", label: "Done", disabled: false },
+    { id: "clear", label: "Wipe conversation", disabled: true, destructive: true },
+  ];
+  expect(assistantHoverActions(menu, "Clear screen")).toEqual([
+    menu[0],
+    { id: "screen", label: "Clear screen", disabled: false },
+  ]);
+  expect(menu[1]).toMatchObject({ id: "clear", disabled: true, destructive: true });
 });

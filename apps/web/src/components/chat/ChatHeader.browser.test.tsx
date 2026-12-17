@@ -24,10 +24,11 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, onClearScreen = vi.fn()) {
   return (
     <>
       <ChatHeader
+        onClearScreen={onClearScreen}
         activeThreadEnvironmentId={EnvironmentId.make("environment")}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
@@ -85,3 +86,15 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("clears the screen directly and leaves context actions in the menu", async () => {
+  const clear = vi.fn();
+  await using screen = await render(header("Chat", clear));
+  openMenu.mockClear();
+  await screen.getByRole("button", { name: "Clear screen" }).click();
+  expect(clear).toHaveBeenCalledOnce();
+  expect(openMenu).not.toHaveBeenCalled();
+  await expect
+    .element(screen.getByRole("button", { name: "Clear context" }))
+    .not.toBeInTheDocument();
+});

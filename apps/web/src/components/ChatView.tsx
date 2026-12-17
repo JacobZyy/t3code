@@ -1,3 +1,4 @@
+import { clearScreen, screenBoundary } from "./chat/timelineScreenClear";
 import {
   canClearThreadContext,
   contextBoundaryOrdinal,
@@ -2594,6 +2595,7 @@ export default function ChatView(props: ChatViewProps) {
     onComposerPageScrollReleaseStable,
     scrollToEnd,
     scrollToMessage,
+    onScreenClearReady,
     onTimelineAnchorReadyStable,
     onTimelineAnchorSizeChangedStable,
     onTimelineFooterGrowStable,
@@ -3131,7 +3133,6 @@ export default function ChatView(props: ChatViewProps) {
     setKeepFullHistory(routeThreadKey, !keepFullHistory);
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
-  const clearContextDisabled = !canClearContextNow;
   const clearContextStable = useStableCallback(() => {
     if (!canOperateThread) return;
     if (!canClearContext) {
@@ -4161,9 +4162,13 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
-              canClearContext={canClearContext}
-              clearContextDisabled={clearContextDisabled}
-              onClearContext={clearContextStable}
+              clearScreenDisabled={timelineMessages.length === 0}
+              onClearScreen={() =>
+                clearScreen(
+                  displayedTimelineKey,
+                  screenBoundary(legendListRef.current?.getState().data ?? []),
+                )
+              }
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
@@ -4357,6 +4362,8 @@ export default function ChatView(props: ChatViewProps) {
                   workspaceRoot={activeWorkspaceRoot}
                   skills={timelineSkills}
                   anchorMessageId={timelineAnchorMessageId}
+                  onScreenClearReady={onScreenClearReady}
+                  onScreenClearFilled={onTimelineFooterGrowStable}
                   onAnchorReady={onTimelineAnchorReadyStable}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
                   contentInsetEndAdjustment={composerTimelineInset}

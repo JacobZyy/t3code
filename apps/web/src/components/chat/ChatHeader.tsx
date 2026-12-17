@@ -71,9 +71,8 @@ interface ChatHeaderProps {
   rightPanelOpen: boolean;
   onSelectProject?: (projectRef: ScopedProjectRef) => void;
   onNewThreadInProject?: (() => void) | undefined;
-  canClearContext?: boolean;
-  clearContextDisabled?: boolean;
-  onClearContext?: () => void;
+  clearScreenDisabled?: boolean;
+  onClearScreen?: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
@@ -89,9 +88,8 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
-  canClearContext,
-  clearContextDisabled,
-  onClearContext,
+  clearScreenDisabled,
+  onClearScreen,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
@@ -459,16 +457,16 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
-          {canOperateThread && canClearContext && (
+          {onClearScreen && (
             <SharedTooltipTrigger
-              label={gt`Clear context`}
+              label={gt`Clear screen`}
               render={
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={gt`Clear context`}
-                  disabled={clearContextDisabled}
-                  onClick={onClearContext}
+                  aria-label={gt`Clear screen`}
+                  disabled={clearScreenDisabled}
+                  onClick={onClearScreen}
                 />
               }
             >

@@ -324,3 +324,14 @@ export function bugInvestigationRows(
     })
     .sort((a, b) => urgency(b.dot) - urgency(a.dot) || b.time - a.time);
 }
+
+export function assistantHoverActions(
+  items: readonly { id: string; label: string; disabled: boolean }[],
+  screenLabel: string,
+) {
+  const hover = items.filter((item) => item.id === "done" || item.id === "delete");
+  if (!hover.some((item) => item.id === "delete")) {
+    hover.push({ id: "screen", label: screenLabel, disabled: false });
+  }
+  return hover;
+}

@@ -1,3 +1,4 @@
+import { clearScreen } from "./timelineScreenClear";
 import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -3095,3 +3096,74 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row?.textContent).toContain("git status");
   });
 });
+
+it.each(["active", "away"])(
+  "anchors a pending screen clear until messages fill the viewport while %s",
+  async (visit) => {
+    const props = baseProps();
+    const filled = vi.fn();
+    const before = message("Earlier history");
+    const timeline = (extra: Entry[]) => (
+      <MessagesTimeline
+        {...props}
+        onScreenClearFilled={filled}
+        timelineEntries={[before, ...extra]}
+      />
+    );
+    clearScreen(props.routeThreadKey);
+    await using screen = await renderElement(timeline([]));
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const divider = () => viewport.querySelector('[data-timeline-row-kind="screen-clear"]');
+    await vi.waitFor(() => {
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      expect(
+        divider()!.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+      ).toBeLessThan(32);
+    });
+    expect(screen.text()).toContain("Earlier history");
+    const reply = message("Short reply", { role: "assistant" }, "reply");
+    await screen.rerender(timeline([reply]));
+    await vi.waitFor(() => expect(screen.text()).toContain("Short reply"));
+    expect(divider()).not.toBeNull();
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        routeThreadKey="another-thread"
+        timelineEntries={[message("Other")]}
+      />,
+    );
+    await vi.waitFor(() => expect(divider()).toBeNull());
+    await screen.rerender(timeline([reply]));
+    await vi.waitFor(() =>
+      expect(
+        Math.abs(divider()!.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+      ).toBeLessThan(32),
+    );
+    await act(() => {
+      viewport.scrollTop = 0;
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    await vi.waitFor(() =>
+      expect(
+        divider()!.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+      ).toBeGreaterThan(32),
+    );
+    if (visit === "away") {
+      await screen.rerender(
+        <MessagesTimeline
+          {...props}
+          routeThreadKey="inactive"
+          timelineEntries={[message("Other")]}
+        />,
+      );
+      await vi.waitFor(() => expect(divider()).toBeNull());
+    }
+    await screen.rerender(timeline([reply, message("Long text ".repeat(5000), {}, "long")]));
+    await vi.waitFor(() =>
+      expect(
+        props.listRef.current!.getState().data.some((row) => row.kind === "screen-clear"),
+      ).toBe(false),
+    );
+    await vi.waitFor(() => expect(filled).toHaveBeenCalledOnce());
+  },
+);

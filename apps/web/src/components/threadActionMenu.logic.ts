@@ -560,7 +560,7 @@ function clearThreadItem(
 ): ContextMenuItem<ThreadActionMenuId> {
   return {
     id: "clear-thread",
-    label: resolve(msg("Clear conversation")),
+    label: resolve(msg("Wipe conversation")),
     destructive: true,
     disabled,
   };
