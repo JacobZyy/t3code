@@ -44,7 +44,14 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronDownIcon, EraserIcon, GitForkIcon, Trash2Icon } from "lucide-react";
+import {
+  BugIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  EraserIcon,
+  GitForkIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { type ComponentProps, type MouseEvent, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -509,14 +516,21 @@ function ProjectRows({
   openItem: (item: WorkItemProgress, projectKey: string) => void;
 }) {
   const gt = useGT();
-  const { project, projectKey, coordinator, activeChildThreads, activeWorkItems, completedItems } =
-    row;
+  const {
+    project,
+    projectKey,
+    coordinator,
+    activeChildThreads,
+    activeBugItems,
+    activeWorkItems,
+    completedItems,
+  } = row;
   const selected = (search.project ?? search.inboxProject) === projectKey;
   const { environmentId } = project;
   const coordinatorRef =
     coordinator && !collapsed ? scopeThreadRef(environmentId, coordinator.id) : null;
   useOpenThreadFamily(coordinatorRef, true);
-  const parentKey = coordinatorRef ? scopedThreadKey(coordinatorRef) : undefined;
+  const parentKey = coordinatorRef ? scopedThreadKey(coordinatorRef) : projectKey;
   const group = presentation.byProject.get(projectKey);
   const projectDisplayName = group?.projectDisplayName ?? project.title;
   const rowProps = {
@@ -597,9 +611,12 @@ function ProjectRows({
 
   // Releasing a collapsed family can remove every child from the shell. Keep its way back in.
   const hasChildren =
-    activeChildThreads.length > 0 || activeWorkItems.length > 0 || completedItems.length > 0;
+    activeBugItems.length > 0 ||
+    activeChildThreads.length > 0 ||
+    activeWorkItems.length > 0 ||
+    completedItems.length > 0;
   const disclosure =
-    coordinator && (hasChildren || collapsed) ? (
+    hasChildren || (coordinator && collapsed) ? (
       <Button
         type="button"
         size="icon-micro"
@@ -630,8 +647,8 @@ function ProjectRows({
           cardDisclosure={disclosure}
         />
       ) : draftId ? (
-        <CoordinatorDraftCard {...cardProps} draftId={draftId} />
-      ) : searching ? (
+        <CoordinatorDraftCard {...cardProps} draftId={draftId} cardDisclosure={disclosure} />
+      ) : searching || activeBugItems.length ? (
         <li className="group/sidebar-row flex list-none items-center" onContextMenu={menu}>
           <SidebarMenuButton type="button" data-sidebar-row={projectKey} onClick={selectProject}>
             <ProjectFavicon
@@ -641,6 +658,7 @@ function ProjectRows({
             />
             <span dir={textDirection(projectDisplayName)}>{projectDisplayName}</span>
           </SidebarMenuButton>
+          {disclosure}
           {projectActions.rowActions}
         </li>
       ) : null}
@@ -650,10 +668,42 @@ function ProjectRows({
             thread,
             parentKey,
             index === activeChildThreads.length - 1 &&
+              !activeBugItems.length &&
               !activeWorkItems.length &&
               !completedItems.length,
           ),
         )}
+      {!collapsed &&
+        activeBugItems.map(({ shell, title, link, dot }, index) => {
+          const active = search.thread === link.threadId && search.env === link.environmentId;
+          const open = () => select(bugThreadRoute(link).search);
+          return (
+            <SidebarThreadRow
+              {...rowProps}
+              {...actions(shell)}
+              key={shell.id}
+              thread={{ ...shell, title }}
+              variant="outline"
+              outlineIcon={
+                <>
+                  <BugIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+                  {dot && <SidebarProjectFolderDot dot={dot} />}
+                </>
+              }
+              navigationParent={parentKey}
+              lastInGroup={
+                index === activeBugItems.length - 1 &&
+                !activeWorkItems.length &&
+                !completedItems.length
+              }
+              activeGroup={selected || active}
+              isActive={active}
+              isRouteThread={active}
+              onThreadClick={open}
+              onThreadActivate={open}
+            />
+          );
+        })}
       {!collapsed &&
         activeWorkItems.map((item, index) =>
           renderWorkItem(
@@ -840,7 +890,7 @@ export function AssistantSidebar() {
     archivedProjects,
     archivedCoordinators,
     archivedThreads,
-    bugItems,
+    unmatchedBugItems,
     doneBugItems,
     doneCount,
   } = buildAssistantSidebarModel({
@@ -945,7 +995,7 @@ export function AssistantSidebar() {
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {(done ? !doneCount : searching && !bugItems.length && !rows.length) && (
+          {(done ? !doneCount : searching && !unmatchedBugItems.length && !rows.length) && (
             <p
               role="status"
               className="px-2 py-4 text-center text-sm text-sidebar-muted-foreground"
@@ -1005,8 +1055,8 @@ export function AssistantSidebar() {
           )}
           <BugInvestigationSection
             actions={actions}
-            key={query}
-            rows={done ? doneBugItems : bugItems}
+            key={JSON.stringify([query, done])}
+            rows={done ? doneBugItems : unmatchedBugItems}
             search={search}
             select={select}
           />
@@ -1034,12 +1084,12 @@ function BugInvestigationSection({
 
   if (!rows.length) return null;
 
-  function row({ done, card, link, dot, shell }: (typeof rows)[number]) {
+  function row({ done, card, link, dot, shell, title, label }: (typeof rows)[number]) {
     const controls = actions(
       shell,
       undefined,
       undefined,
-      done ? (card.columnStatus === "resolved" ? { resolvedBugId: card.id } : {}) : undefined,
+      done ? (card?.columnStatus === "resolved" ? { resolvedBugId: card.id } : {}) : undefined,
     );
     const active = search.thread === link.threadId && search.env === link.environmentId;
     return (
@@ -1056,12 +1106,14 @@ function BugInvestigationSection({
         >
           {dot && <SidebarProjectFolderDot dot={dot} />}
           <span className="min-w-0 flex-1 truncate">
-            {card.meegleWorkItemId && "#" + card.meegleWorkItemId + " "}
-            {card.title}
+            {label && label + " · "}
+            {title}
           </span>
-          <Badge size="sm" variant="secondary">
-            {m(bugColumnLabel(card))}
-          </Badge>
+          {card && (
+            <Badge size="sm" variant="secondary">
+              {m(bugColumnLabel(card))}
+            </Badge>
+          )}
         </button>
         {controls.rowActions}
       </div>
@@ -1069,10 +1121,9 @@ function BugInvestigationSection({
   }
   return (
     <section>
-      <CollapsibleSectionHeader
-        expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >{gt`Bug investigations`}</CollapsibleSectionHeader>
+      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {rows[0]?.done ? gt`Bug investigations` : gt`Other investigations`}
+      </CollapsibleSectionHeader>
       {expanded && rows.map(row)}
     </section>
   );

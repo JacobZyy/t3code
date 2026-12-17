@@ -1,4 +1,4 @@
-import { resolveBugProjectMapping } from "@t3tools/shared/jtaoBugProject";
+import { normalizeRepoPath, resolveBugProjectMapping } from "@t3tools/shared/jtaoBugProject";
 import type { BugOverviewSnapshot } from "../jtao/bugTypes";
 import {
   scopedProjectKey,
@@ -36,6 +36,7 @@ export interface AssistantSidebarProject {
   readonly projectKey: string;
   readonly coordinator: EnvironmentThreadShell | null;
   readonly activeChildThreads: readonly EnvironmentThreadShell[];
+  readonly activeBugItems: readonly BugItem[];
   readonly activeWorkItems: readonly WorkItemProgress[];
   readonly completedItems: readonly AssistantCompletedItem[];
   readonly standaloneThreads: readonly EnvironmentThreadShell[];
@@ -148,6 +149,29 @@ export function buildAssistantSidebarModel(input: {
   const archivedProjects: EnvironmentProject[] = [];
   const archivedCoordinators = new Map<EnvironmentProject, EnvironmentThreadShell | null>();
 
+  const investigations = bugInvestigationRows(
+    input.bugSnapshot ?? null,
+    input.shells,
+    input.threadLastVisitedAtById ?? {},
+    "",
+    true,
+    input.projects,
+  );
+  const doneBugItems: BugItem[] = [];
+  const unmatchedBugItems: BugItem[] = [];
+  const bugsByProject = new Map<EnvironmentProject, BugItem[]>();
+  for (const bug of investigations) {
+    if (bug.done) {
+      if (matchesBug(bug, query)) doneBugItems.push(bug);
+    } else if (!bug.project || bug.project.archivedAt != null) {
+      if (matchesBug(bug, query)) unmatchedBugItems.push(bug);
+    } else {
+      const items = bugsByProject.get(bug.project) ?? [];
+      items.push(bug);
+      bugsByProject.set(bug.project, items);
+    }
+  }
+
   for (const project of input.projects) {
     if (project.archivedAt != null) {
       const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
@@ -168,6 +192,7 @@ export function buildAssistantSidebarModel(input: {
     if (
       !query &&
       !coordinator &&
+      !bugsByProject.has(project) &&
       projectKey !== input.selectedProjectKey &&
       !input.draftProjectKeys?.has(projectKey)
     )
@@ -184,6 +209,11 @@ export function buildAssistantSidebarModel(input: {
     let dot = coordinator
       ? resolveSidebarFolderDot([threadRow(coordinator, input.threadLastVisitedAtById)])
       : null;
+
+    const activeBugItems = (bugsByProject.get(project) ?? []).filter((bug) => {
+      if (urgency(bug.dot) > urgency(dot)) dot = bug.dot;
+      return showAll || matchesBug(bug, query);
+    });
 
     // Search narrows the rows while the dot still describes the whole coordinator family.
     for (const shell of shells) {
@@ -226,6 +256,7 @@ export function buildAssistantSidebarModel(input: {
 
     if (
       !showAll &&
+      !activeBugItems.length &&
       !children.length &&
       !items.length &&
       !completedItems.length &&
@@ -236,6 +267,7 @@ export function buildAssistantSidebarModel(input: {
       project,
       projectKey,
       coordinator,
+      activeBugItems,
       activeChildThreads: sortedRows(children),
       activeWorkItems: sortedRows(items),
       completedItems: completedItems.sort((a, b) => completedTime(b) - completedTime(a)),
@@ -253,23 +285,36 @@ export function buildAssistantSidebarModel(input: {
         matches(shell.title),
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const investigations = bugInvestigationRows(
-    input.bugSnapshot ?? null,
-    input.shells,
-    input.threadLastVisitedAtById ?? {},
-    query,
-    true,
-  );
-  const doneBugItems = investigations.filter((row) => row.done);
   return {
     projects: rows,
     archivedProjects,
     archivedCoordinators,
     archivedThreads,
-    bugItems: investigations.filter((row) => !row.done),
+    unmatchedBugItems,
     doneBugItems,
     doneCount: archivedProjects.length + archivedThreads.length + doneBugItems.length,
   };
+}
+
+interface BugItem {
+  readonly shell: EnvironmentThreadShell;
+  readonly card: BugOverviewSnapshot["cards"][number] | undefined;
+  readonly project: EnvironmentProject | undefined;
+  readonly link: ReturnType<typeof scopeThreadRef>;
+  readonly title: string;
+  readonly label: string | undefined;
+  readonly done: boolean;
+  readonly dot: ProjectFolderDot | null;
+  readonly time: number;
+}
+
+function matchesBug({ title, label, shell, project }: BugItem, query: string) {
+  return (
+    !query ||
+    [title, label, shell.title, project?.title, project?.workspaceRoot].some((field) =>
+      field?.toLowerCase().includes(query),
+    )
+  );
 }
 
 export function bugInvestigationRows(
@@ -278,50 +323,68 @@ export function bugInvestigationRows(
   visits: Readonly<Record<string, string>>,
   query: string,
   includeArchived = false,
-) {
-  if (!snapshot) return [];
-  const live = new Map(
-    shells
-      .filter(
-        (shell) =>
-          isBugInvestigationThreadId(shell.id) &&
-          shell.deletedAt == null &&
-          (includeArchived || isActive(shell)),
-      )
-      .map((shell) => [scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)), shell]),
-  );
+  projects: readonly EnvironmentProject[] = [],
+): BugItem[] {
+  const cards = new Map<string, BugOverviewSnapshot["cards"][number]>();
+  for (const card of snapshot?.cards ?? []) {
+    for (const link of card.linkedThreads ?? []) {
+      const key = scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId));
+      if (!cards.has(key)) cards.set(key, card);
+    }
+  }
   const term = query.trim().toLowerCase();
   const seen = new Set<string>();
-  return snapshot.cards
-    .flatMap((card) => {
+  return shells
+    .flatMap((shell) => {
       if (
-        term &&
-        ![
-          card.title,
-          "#" + card.meegleWorkItemId,
-          card.meegleStoryName ||
-            resolveBugProjectMapping(card, snapshot.projects)?.meegleStoryName,
-        ].some((value) => value?.toLowerCase().includes(term))
+        !isBugInvestigationThreadId(shell.id) ||
+        shell.deletedAt != null ||
+        (!includeArchived && !isActive(shell))
       )
         return [];
-      return (card.linkedThreads ?? []).flatMap((link) => {
-        const key = scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId));
-        const shell = live.get(key);
-        if (!shell || seen.has(key)) return [];
-        seen.add(key);
-        const done = shell.archivedAt != null || card.columnStatus === "resolved";
-        return [
-          {
-            shell,
-            card,
-            link,
-            done,
-            dot: done ? null : resolveSidebarFolderDot([threadRow(shell, visits)]),
-            time: Date.parse(shell.updatedAt),
-          },
-        ];
-      });
+      const link = scopeThreadRef(shell.environmentId, shell.id);
+      const key = scopedThreadKey(link);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const card = cards.get(key);
+      const mapping =
+        card &&
+        resolveBugProjectMapping(
+          { ...card, workspaceRoot: card.workspaceRoot ?? "" },
+          snapshot?.projects ?? [],
+        );
+      const root = normalizeRepoPath(mapping?.storyWorkspaceRoot ?? "");
+      const project =
+        projects.find((p) => p.environmentId === shell.environmentId && p.id === shell.projectId) ??
+        (root
+          ? projects.find(
+              (p) =>
+                p.environmentId === shell.environmentId &&
+                p.archivedAt == null &&
+                normalizeRepoPath(p.workspaceRoot) === root,
+            )
+          : undefined);
+      const label =
+        card?.meegleStoryName || mapping?.meegleStoryName || project?.title || mapping?.name;
+      const title =
+        (card?.meegleWorkItemId ? "#" + card.meegleWorkItemId + " " : "") +
+        (card?.title || shell.title);
+      const done = shell.archivedAt != null || card?.columnStatus === "resolved";
+      return [
+        {
+          shell,
+          card,
+          link,
+          project,
+          title,
+          label,
+          done,
+          dot: done ? null : resolveSidebarFolderDot([threadRow(shell, visits)]),
+          time: Date.parse(shell.updatedAt),
+        },
+      ];
     })
+    .filter((row) => matchesBug(row, term))
     .sort((a, b) => urgency(b.dot) - urgency(a.dot) || b.time - a.time);
 }
 

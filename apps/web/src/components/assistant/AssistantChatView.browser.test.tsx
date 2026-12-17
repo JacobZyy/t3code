@@ -758,7 +758,9 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
   const coordinator = threadWithHistory("thread:assistant:triage", 1);
   const resolved = threadWithHistory("thread:bug:43", 1);
   const archived = { ...threadWithHistory("thread:bug:44", 1), archived: true };
-  using _environment = installFakeEnvironment([bug, resolved, archived, coordinator]);
+  using _environment = installFakeEnvironment([bug, resolved, archived, coordinator], {
+    acceptCommands: true,
+  });
   const card = {
     id: "bug42",
     title: "Checkout failure",
@@ -808,19 +810,49 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
   await expectCoordinatorPrompt(coordinator.id);
   refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
+  const nested = sidebar.getByRole("button", { name: /#42 Checkout failure/ });
+  const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
+  await expect.element(nested).toBeVisible();
+  expect(nested.element().getAttribute("data-sidebar-parent")).toBe(
+    toggle.element().closest("[data-sidebar-row]")?.getAttribute("data-sidebar-row"),
+  );
+  await toggle.click();
+  await expect.element(nested).not.toBeInTheDocument();
+  await toggle.click();
+  await expect.element(nested).toBeVisible();
   await sidebar.getByRole("combobox", { name: "Search threads" }).fill("Storefront");
   await sidebar.getByRole("button", { name: /Done\s*2/ }).click();
   await sidebar.getByRole("button", { name: /Old issue/ }).click();
   await expectCoordinatorPrompt(resolved.id);
-  await sidebar.getByRole("button", { name: /Archived issue/ }).click();
+  await sidebar.getByRole("button", { name: /Storefront.*Archived issue/ }).click();
   await expectCoordinatorPrompt(archived.id);
+  const filter = sidebar.getByRole("combobox", { name: "Search threads" });
+  await filter.fill("Archived issue");
+  await sidebar.getByRole("button", { name: "Restore" }).click();
+  await filter.fill("Storefront");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "thread.unarchive", threadId: archived.id }),
+    ),
+  );
   await sidebar.getByRole("button", { name: "In progress" }).click();
   await sidebar.getByRole("button", { name: /Checkout failure/ }).click();
   await expectCoordinatorPrompt(bug.id);
   expect(router.state.location.pathname).toBe("/assistant");
-  await expect.element(sidebar.getByRole("button", { name: "Bug investigations" })).toBeVisible();
+  await expect
+    .element(sidebar.getByRole("button", { name: "Bug investigations" }))
+    .not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ env: ENVIRONMENT_ID, thread: bug.id });
   await expect.element(screen.getByRole("button", { name: "Bug details" })).toBeVisible();
   expect(document.querySelector('[data-message-id="thread:assistant:triage-user-0"]')).toBeNull();
+  await nested.hover();
+  await expect.element(nested.getByRole("button", { name: "Delete" })).toBeVisible();
+  await nested.getByRole("button", { name: "Done" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "thread.archive", threadId: bug.id }),
+    ),
+  );
 });
 
 it("reads an archived coordinator from Done before restoring its project", async () => {
@@ -835,6 +867,7 @@ it("reads an archived coordinator from Done before restoring its project", async
   const router = await assistantRouter();
   await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
   await sidebar.getByRole("button", { name: /Done\s*1/ }).click();
   await sidebar.getByRole("button", { name: "Frontend" }).click();
   await expectCoordinatorPrompt(history.id);

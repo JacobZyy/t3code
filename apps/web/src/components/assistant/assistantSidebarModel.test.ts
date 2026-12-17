@@ -1,3 +1,4 @@
+import type { BugOverviewSnapshot } from "../jtao/bugTypes";
 import { setAssistantProjectArchived } from "./assistantSidebarActions";
 import { parseAssistantRouteSearch } from "./routeState";
 import {
@@ -474,4 +475,68 @@ it("keeps a running coordinator's wipe in the context menu only", () => {
     { id: "screen", label: "Clear screen", disabled: false },
   ]);
   expect(menu[1]).toMatchObject({ id: "clear", disabled: true, destructive: true });
+});
+
+it("groups investigations by environment and project, falling back to the story path without a coordinator", () => {
+  const bug = child("thread:bug:42", { remoteWorking: true, projectId: ProjectId.make("missing") });
+  const remote = { ...project, title: "Remote", environmentId: EnvironmentId.make("remote") };
+  const link = {
+    ...scopeThreadRef(bug.environmentId, bug.id),
+    bugId: "issue",
+    projectId: bug.projectId,
+    title: bug.title,
+    createdAt: earlier,
+    updatedAt: later,
+  };
+  const card: Partial<BugOverviewSnapshot["cards"][number]> = {
+    id: "issue",
+    projectId: "story",
+    title: "Checkout failure",
+    meegleWorkItemId: "42",
+    linkedThreads: [link, link],
+    columnStatus: "triaging",
+  };
+  const bugSnapshot: Pick<BugOverviewSnapshot, "projects" | "cards"> = {
+    projects: [
+      {
+        id: "story",
+        storyWorkspaceRoot: "/repo\\Frontend/",
+        meegleStoryName: "Storefront",
+      } as BugOverviewSnapshot["projects"][number],
+    ],
+    cards: [card as BugOverviewSnapshot["cards"][number]],
+  };
+  const input = {
+    projects: [remote, project],
+    shells: [bug],
+    snapshot: null,
+    bugSnapshot: bugSnapshot as BugOverviewSnapshot,
+  };
+  for (const query of ["", "#42", "storefront", "Dashboard", "checkout"]) {
+    const model = buildAssistantSidebarModel({ ...input, query });
+    expect(model.projects).toMatchObject([
+      { project, activeBugItems: [{ shell: bug }], dot: "working" },
+    ]);
+    expect(model.unmatchedBugItems).toEqual([]);
+    expect(model.doneCount).toBe(0);
+  }
+  expect(buildAssistantSidebarModel({ ...input, query: "absent" }).projects).toEqual([]);
+  const direct = { ...project, id: bug.projectId, workspaceRoot: "/other" };
+  expect(
+    buildAssistantSidebarModel({ ...input, projects: [project, direct] }).projects.map(
+      (row) => row.project,
+    ),
+  ).toEqual([direct]);
+  const archived = { ...direct, archivedAt: later };
+  expect(
+    buildAssistantSidebarModel({ ...input, projects: [remote, archived] }).unmatchedBugItems,
+  ).toMatchObject([{ shell: bug }]);
+  expect(
+    buildAssistantSidebarModel({ ...input, shells: [{ ...bug, archivedAt: later }] }),
+  ).toMatchObject({
+    projects: [],
+    archivedThreads: [],
+    doneCount: 1,
+    doneBugItems: [{ label: "Storefront" }],
+  });
 });

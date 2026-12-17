@@ -798,6 +798,7 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
   rowActions?: ReactNode;
   cardDisclosure?: ReactNode;
+  outlineIcon?: ReactNode;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1929,7 +1930,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
+            {outline ? (props.outlineIcon ?? projectFavicon) : null}
             {draftIndicator}
             {title}
             {outline ? (
