@@ -8612,6 +8612,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
 
+    const isInteractiveUserSend =
+      command.createdBy === "user" &&
+      command.scheduledTaskId === undefined &&
+      command.idleCompaction === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.notification === undefined &&
+      command.delegatedCompletion === undefined;
+    if (
+      isInteractiveUserSend &&
+      projection.thread.deletedAt === null &&
+      projection.thread.archivedAt !== null
+    ) {
+      const now = yield* DateTime.now;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.unarchived",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, archivedAt: null, updatedAt: now },
+      });
+      projection = applyToProjection(projection, event);
+    }
+
     if (projection.thread.deletedAt !== null || projection.thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,

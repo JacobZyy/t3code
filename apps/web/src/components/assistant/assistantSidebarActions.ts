@@ -1,6 +1,19 @@
 import { normalizeRepoPath } from "@t3tools/shared/jtaoBugProject";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { BugProjectConfig } from "../jtao/bugTypes";
+
+type Reveal = (project: EnvironmentProject | undefined, thread: ScopedThreadRef | null) => void;
+const listeners = new Set<Reveal>();
+export function onAssistantReveal(listener: Reveal) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export const revealAssistantItem: Reveal = (project, thread) => {
+  for (const listener of listeners) listener(project, thread);
+};
 
 export async function setAssistantProjectArchived(
   project: EnvironmentProject,

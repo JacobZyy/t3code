@@ -284,10 +284,17 @@ export function buildAssistantSidebarModel(input: {
       dot,
     });
   }
+  // Archive snapshots can briefly lag behind the live shell after a restore.
+  const liveKeys = new Set(
+    input.shells
+      .filter(isActive)
+      .map((shell) => scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id))),
+  );
   const archivedThreads = input.shells
     .filter(
       (shell) =>
         shell.archivedAt != null &&
+        !liveKeys.has(scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id))) &&
         shell.deletedAt == null &&
         !isAssistantCoordinatorThreadId(shell.id) &&
         !isBugInvestigationThreadId(shell.id) &&

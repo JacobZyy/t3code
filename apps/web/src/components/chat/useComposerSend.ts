@@ -1,3 +1,4 @@
+import { revealAssistantItem } from "../assistant/assistantSidebarActions";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -29,6 +30,7 @@ import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -1741,6 +1743,15 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (
+          isCurrentRouteThread() &&
+          !backgroundThreadRef &&
+          (activeProject.archivedAt != null ||
+            activeThread.archivedAt != null ||
+            isBugInvestigationThreadId(threadIdForSend))
+        ) {
+          revealAssistantItem(activeProject, scopeThreadRef(environmentId, threadIdForSend));
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

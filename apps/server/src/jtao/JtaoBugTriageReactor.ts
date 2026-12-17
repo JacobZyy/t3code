@@ -7,6 +7,7 @@ import {
   DEFAULT_MODEL,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
+  type OrchestrationV2DomainEvent,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -22,6 +23,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -34,6 +36,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { makeReactivation, needsReactivation, restoredProjects } from "./ProjectReactivation.ts";
 import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
 
 const optionalString = Schema.optional(Schema.String);
@@ -118,8 +121,9 @@ const encodeBugId = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const isInvestigationError = Schema.is(InvestigationError);
 
 export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
-  projects: Pick<ProjectService.ProjectService["Service"], "bootstrap" | "update">,
-  orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">,
+  projects: Pick<ProjectService.ProjectService["Service"], "bootstrap" | "update" | "getById">,
+  orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch" | "streamDomainEvents">,
+  restored: Effect.Success<typeof restoredProjects>,
 ) {
   const bridge = yield* JtaoBridgeRuntime.JtaoBridgeRuntime;
   const rawClient = yield* HttpClient.HttpClient;
@@ -342,7 +346,54 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
       Stream.runForEach((line) => decodeSnapshot(line.slice(5)).pipe(Effect.flatMap(inspect))),
     );
   });
+  const post = Effect.fn("JtaoBugTriageReactor.post")(function* (path: string, body: object) {
+    const origin = yield* bridge.ensureBackend;
+    yield* client.execute(
+      HttpClientRequest.post(origin + path).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
+    );
+  });
+  const restoreStory = Effect.fn("JtaoBugTriageReactor.restoreStory")(function* (id: ProjectId) {
+    const parent = yield* projects.getById(id);
+    if (Option.isNone(parent) || parent.value.archivedAt != null || parent.value.deletedAt !== null)
+      return;
+    const root = normalizeRepoPath(parent.value.workspaceRoot);
+    const story = (yield* overview()).projects.find(
+      (p) => p.storyWorkspaceRoot && normalizeRepoPath(p.storyWorkspaceRoot) === root,
+    );
+    if (story) yield* post("/api/bugs/projects/archive", { projectId: story.id, archived: false });
+  });
+  const activateParent = yield* makeReactivation(projects, projections);
+  const reactivate = Effect.fn("JtaoBugTriageReactor.reactivate")(function* (
+    event: OrchestrationV2DomainEvent,
+  ) {
+    const threadId = yield* activateParent(event);
+    if (!threadId || !isBugInvestigationThreadId(threadId)) return;
+    const card = (yield* overview()).cards.find(
+      (candidate) =>
+        candidate.columnStatus === "resolved" &&
+        [...(candidate.threadLinks ?? []), ...(candidate.linkedThreads ?? [])].some(
+          (link) => link.environmentId === environmentId && link.threadId === threadId,
+        ),
+    );
+    if (card && (yield* liveThread(card)))
+      yield* post("/api/bugs/move", { bugId: card.id, targetColumn: "triaging" });
+  });
   const start = Effect.fn("JtaoBugTriageReactor.start")(function* () {
+    yield* forkParked(
+      Stream.runForEach(restored, (id) =>
+        restoreStory(id).pipe(Effect.timeout("5 seconds"), Effect.ignore),
+      ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
+    );
+    yield* forkParked(
+      Stream.runForEach(
+        orchestrator.streamDomainEvents.pipe(Stream.filter(needsReactivation)),
+        (event) =>
+          reactivate(event).pipe(
+            Effect.timeout("15 seconds"),
+            Effect.catch((cause) => Effect.logWarning("Could not reactivate conversation", cause)),
+          ),
+      ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
+    );
     yield* forkParked(
       connect().pipe(
         Effect.scoped,
@@ -358,6 +409,10 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
 export const layer = Layer.effect(
   JtaoBugTriageReactor,
   Effect.gen(function* () {
-    return yield* make(yield* ProjectService.ProjectService, yield* Orchestrator.OrchestratorV2);
+    return yield* make(
+      yield* ProjectService.ProjectService,
+      yield* Orchestrator.OrchestratorV2,
+      yield* restoredProjects,
+    );
   }),
 );

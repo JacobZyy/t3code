@@ -1,3 +1,6 @@
+import { projectEnvironment } from "~/state/projects";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { revealAssistantItem } from "./assistantSidebarActions";
 import { BugChatPane } from "./BugChatPane";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -85,6 +88,7 @@ function useCoordinator(project: EnvironmentProject | undefined) {
   return {
     threadRef: hidden ? null : threadRef,
     draftId: draft?.threadId === threadId ? draftId : null,
+    writable,
     unavailable: hidden || (ready && !canOperate),
   };
 }
@@ -140,7 +144,15 @@ function CoordinatorChatView({
     void navigate({ to: "/assistant", search: { project: scopedProjectKey(projectRef) } });
   }
 
-  const { threadRef, draftId, unavailable } = useCoordinator(project);
+  const { threadRef, draftId, unavailable, writable } = useCoordinator(project);
+  const update = useOrchestrationCommand(projectEnvironment.update);
+  async function restoreProject(parent: EnvironmentProject) {
+    const result = await update({
+      environmentId: parent.environmentId,
+      input: { projectId: parent.id, archived: false },
+    });
+    if (result._tag === "Success") revealAssistantItem(parent, null);
+  }
   const association = search.workItem
     ? workItemContext(search.workItem, search.workspace)
     : search.bug
@@ -221,6 +233,14 @@ function CoordinatorChatView({
               </WorkspacePageHeader>
               {threadRef ? (
                 <PoppedOutThreadState threadRef={threadRef} />
+              ) : project?.archivedAt != null && writable ? (
+                <div className="m-auto flex flex-col items-center gap-3">
+                  <p
+                    role="status"
+                    className="text-sm text-muted-foreground"
+                  >{gt`Project archived`}</p>
+                  <Button onClick={() => void restoreProject(project)}>{gt`Restore`}</Button>
+                </div>
               ) : (
                 <p role="status" className="m-auto text-sm text-muted-foreground">
                   {!project

@@ -493,7 +493,7 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   expect(store.getDraftSessionByLogicalProjectKey(project)?.draftId).toBe(ordinary);
 
   const filter = sidebar.getByRole("combobox", { name: "Search threads" });
-  await expect.element(button(/Thread original/)).not.toBeInTheDocument();
+  await expect.element(button(/Thread original/)).toBeVisible();
   await filter.fill("original");
   await button(/Thread original/).click();
   const drawer = screen.getByRole("complementary");
@@ -914,5 +914,12 @@ it("opens a thread from the archive snapshot in the main pane and restores it", 
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({ type: "thread.unarchive", threadId: history.id }),
     ),
+  );
+  await vi.waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      project,
+      env: ENVIRONMENT_ID,
+      thread: history.id,
+    }),
   );
 });

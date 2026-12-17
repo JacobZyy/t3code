@@ -15,7 +15,11 @@ import { toastManager } from "../ui/toast";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
 import { archiveBugProject, reopenBug } from "../jtao/bugApi";
-import { setAssistantProjectArchived } from "./assistantSidebarActions";
+import {
+  setAssistantProjectArchived,
+  onAssistantReveal,
+  revealAssistantItem,
+} from "./assistantSidebarActions";
 import { refreshBugOverview, useBugOverview } from "../jtao/bugStore";
 import { bugColumnLabel } from "../jtao/bugColumns";
 import { SidebarProjectFolderDot } from "../sidebar/SidebarProjectFolderHeader";
@@ -36,6 +40,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   type ContextMenuSource,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -53,7 +58,7 @@ import {
   GitForkIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ComponentProps, type MouseEvent, useRef, useState } from "react";
+import { type ComponentProps, type MouseEvent, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -425,9 +430,11 @@ function useAssistantActions(
         : []),
     ];
     async function restore() {
-      if (project) return archiveProject(project, false);
-      if (!ref || !thread) return;
-      if (thread.archivedAt != null) {
+      const parent =
+        project ??
+        projects.find((p) => p.environmentId === environmentId && p.id === thread?.projectId);
+      if (parent?.archivedAt != null && !(await setArchived(parent, false))) return;
+      if (ref && thread?.archivedAt != null) {
         const result = await unarchiveThread(ref);
         if (result._tag === "Failure") {
           toastManager.add({ type: "error", title: gt`Failed to unarchive thread` });
@@ -442,6 +449,7 @@ function useAssistantActions(
           toastManager.add({ type: "error", title: gt`Could not reopen bug` });
         }
       }
+      revealAssistantItem(parent, project ? null : ref);
     }
     function show(position: { x: number; y: number }, source: ContextMenuSource) {
       void readLocalApi()
@@ -731,6 +739,7 @@ function ProjectRows({
   // Releasing a collapsed family can remove every child from the shell. Keep its way back in.
   const hasChildren =
     hasBugs ||
+    row.standaloneThreads.length > 0 ||
     activeChildThreads.length > 0 ||
     activeWorkItems.length > 0 ||
     completedItems.length > 0;
@@ -773,7 +782,7 @@ function ProjectRows({
         />
       ) : draftId ? (
         <CoordinatorDraftCard {...cardProps} draftId={draftId} rowActions={projectControls} />
-      ) : searching || hasBugs ? (
+      ) : searching || hasBugs || row.standaloneThreads.length > 0 || selected ? (
         <li
           className="group/sidebar-row not-first:mt-2 flex min-w-0 list-none items-center gap-0.5 rounded-md px-2 py-1 hover:bg-sidebar-row-hover has-[aria-current]:bg-sidebar-row-active"
           onContextMenu={menu}
@@ -858,7 +867,7 @@ function ProjectRows({
           {bugsExpanded && completedBugItems.map(renderBug)}
         </>
       )}
-      {searching &&
+      {!collapsed &&
         row.standaloneThreads.map((thread) => (
           <SidebarThreadRow
             {...drawerProps}
@@ -993,6 +1002,20 @@ export function AssistantSidebar() {
 
   const bridge = useBugOverview();
   const [done, setDone] = useState(false);
+  const reveal = useStableCallback(
+    (parent: EnvironmentProject | undefined, ref: ScopedThreadRef | null) => {
+      const project = parent && scopedProjectKey(scopeProjectRef(parent.environmentId, parent.id));
+      setDone(false);
+      filter("");
+      if (project) setCollapsedKeys((current) => current.filter((key) => key !== project));
+      if (ref && isBugInvestigationThreadId(ref.threadId)) select(bugThreadRoute(ref).search);
+      else if (ref && !isAssistantCoordinatorThreadId(ref.threadId))
+        select({ ...(project && { project }), env: ref.environmentId, thread: ref.threadId });
+      else if (project) select({ project });
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Listen for restores and successful sends while the Assistant sidebar is mounted.
+  useEffect(() => onAssistantReveal(reveal), [reveal]);
   const { snapshots } = useArchivedThreadSnapshots(environments.map((env) => env.environmentId));
   const allShells = [
     ...shells,

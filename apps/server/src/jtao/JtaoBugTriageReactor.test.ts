@@ -1,14 +1,23 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, type OrchestrationV2ServerCommand } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  type OrchestrationV2ServerCommand,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient } from "effect/http";
 import {
   makePersistenceLayers,
+  makeMessage,
+  messageUpdatedEvent,
   makeThread,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
@@ -34,6 +43,12 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
     const origin = "http://127.0.0.1:4321";
     const commands: OrchestrationV2ServerCommand[] = [];
     const links: (typeof Link.Type)[] = [];
+    const resume = yield* Deferred.make<void>();
+    const reopened = yield* Deferred.make<void>();
+    const posts: unknown[] = [];
+    const received = Promise.withResolvers<void>();
+    let archived = true;
+    let resolved = false;
     const snapshot = () => ({
       triageMode: "t3_thread",
       projects: [
@@ -54,7 +69,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
         assignedToMe: id !== "assist",
         title: id,
         meegleId: "123",
-        columnStatus: "triaging",
+        columnStatus: resolved && id === "mine" ? "resolved" : "triaging",
         boundaryVerdict: "unknown",
         threadLinks: links.filter((link) => link.bugId === id),
       })),
@@ -70,16 +85,40 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
         if (!links.length) current.cards.pop();
         return Response.json(current);
       }
+      if (String(url).endsWith("/move") || String(url).endsWith("/projects/archive")) {
+        posts.push([String(url), await new Response(init?.body).json()]);
+        if (posts.length === 2) received.resolve();
+        return Response.json({});
+      }
       expect(String(url)).toBe(origin + "/api/bugs/threads/link");
       if (failure) return failure;
       links.push(decodeLink(await new Response(init?.body).json()));
       return Response.json({});
     };
+    const parent = (id: ProjectId) => ({
+      id,
+      workspaceRoot: "/story",
+      title: "Story",
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: DateTime.formatIso(at),
+      updatedAt: DateTime.formatIso(at),
+      deletedAt: null,
+      archivedAt: archived ? DateTime.formatIso(at) : null,
+    });
     const layer = Layer.effect(
       Triage.JtaoBugTriageReactor,
       Triage.make(
         {
-          update: () => Effect.die("Unexpected project update"),
+          getById: (id) => Effect.succeedSome(parent(id)),
+          update: (input) =>
+            Effect.gen(function* () {
+              expect(input.archived).toBe(false);
+              expect(input.projectId).toBe(links[0]?.projectId);
+              archived = false;
+              yield* Deferred.succeed(reopened, undefined);
+              return parent(input.projectId);
+            }),
           bootstrap: (input) => {
             expect(input.workspaceRoot).toBe("/story");
             expect(input.trackedFolders).toEqual([{ name: "repo", path: "/repo" }]);
@@ -98,6 +137,18 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
           },
         },
         {
+          streamDomainEvents: Stream.fromEffect(
+            Deferred.await(resume).pipe(
+              Effect.map(() =>
+                messageUpdatedEvent(
+                  "resume",
+                  makeMessage(ThreadId.make(links[0]!.threadId), MessageId.make("resume"), at, {
+                    role: "user",
+                  }),
+                ),
+              ),
+            ),
+          ),
           dispatch: (command) =>
             Effect.gen(function* () {
               commands.push(command);
@@ -114,6 +165,9 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
               return { storedEvents: [], sequence: commands.length };
             }),
         },
+        Stream.fromEffect(
+          Deferred.await(reopened).pipe(Effect.map(() => ProjectId.make(links[0]!.projectId))),
+        ),
       ),
     ).pipe(
       Layer.provide(
@@ -176,6 +230,17 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
       expect(commands.slice(10)).toMatchObject([
         { threadId: a.threadId, text: expect.stringContaining("new evidence") },
         { threadId: a.threadId, type: "message.dispatch" },
+      ]);
+      resolved = true;
+      yield* Deferred.succeed(resume, undefined);
+      yield* Effect.promise(() => received.promise);
+      expect(posts).toContainEqual([
+        origin + "/api/bugs/move",
+        { bugId: "mine", targetColumn: "triaging" },
+      ]);
+      expect(posts).toContainEqual([
+        origin + "/api/bugs/projects/archive",
+        { projectId: "p", archived: false },
       ]);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
