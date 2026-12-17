@@ -311,6 +311,7 @@ function SidebarProviderStack(props: {
 }
 
 function SidebarThreadTooltip({
+  headline,
   thread,
   project,
   projectIconFallbacks,
@@ -326,6 +327,7 @@ function SidebarThreadTooltip({
   terminalStatus,
   terminalProcessCount,
 }: {
+  headline?: string | null;
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
@@ -355,7 +357,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={headline ?? thread.title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -808,6 +810,7 @@ type SidebarThreadRowProps = {
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
   layout: SidebarRowLayout;
+  prominentProjectName?: boolean;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
@@ -1114,9 +1117,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : formatModelSlugName(thread.modelSelection.model);
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
+  const threadTitleLine = (["top", "middle", "bottom"] as const).find((line) =>
+    props.layout[line].some((token) => token.id === "title"),
+  );
+  const projectHeadline = threadTitleLine ? null : props.projectDisplayName;
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
+      headline={projectHeadline}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
       projectDisplayName={props.projectDisplayName}
@@ -1316,9 +1324,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: projectHeadline ?? thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: projectHeadline ? null : props.projectDisplayName,
     isActive: props.isActive,
   });
 
@@ -1630,8 +1638,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectName":
         return props.projectDisplayName ? (
           <span
+            // oxlint-disable-next-line t3code/no-native-title-tooltip -- Draft cards disable the row hover card but still need the full truncated project name.
+            title={projectHeadline ?? undefined}
             className={cn(
-              "truncate font-normal text-secondary-label text-xs",
+              props.prominentProjectName
+                ? // oxlint-disable-next-line shadcn/no-arbitrary-values -- The project headline sits between the 14px thread title and 16px heading.
+                  "truncate text-[15px] font-medium text-sidebar-foreground"
+                : "truncate font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
             dir={textDirection(props.projectDisplayName)}
@@ -1731,9 +1744,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
   };
   const titleLine =
+    threadTitleLine ??
     (["top", "middle", "bottom"] as const).find((line) =>
-      props.layout[line].some((token) => token.id === "title"),
-    ) ?? "middle";
+      props.layout[line].some((token) => token.id === "projectName"),
+    ) ??
+    "top";
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;

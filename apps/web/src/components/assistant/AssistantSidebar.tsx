@@ -186,7 +186,18 @@ function useRowPresentation() {
   const configs = useServerConfigs();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const rowLayout = resolveSidebarRowLayout(useClientSettings((s) => s.sidebarRowLayout));
+  const hiddenName = rowLayout.hidden.find((token) => token.id === "projectName");
+  const projectLine = (tokens: typeof rowLayout.top) =>
+    tokens.flatMap((token) => (token.id !== "title" ? [token] : hiddenName ? [hiddenName] : []));
+  const coordinatorLayout = {
+    ...rowLayout,
+    top: projectLine(rowLayout.top),
+    middle: projectLine(rowLayout.middle),
+    bottom: projectLine(rowLayout.bottom),
+    hidden: rowLayout.hidden.filter((token) => token !== hiddenName),
+  };
   return {
+    coordinatorLayout,
     projects,
     environments,
     byProject,
@@ -556,6 +567,8 @@ function ProjectRows({
   const cardProps = {
     ...rowProps,
     ...projectActions,
+    layout: presentation.coordinatorLayout,
+    prominentProjectName: true,
     isActive: selected,
     isRouteThread: selected,
     onThreadClick: selectProject,

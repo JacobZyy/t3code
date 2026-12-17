@@ -24,13 +24,13 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string, onClearScreen = vi.fn()) {
+function header(title: string, onClearScreen = vi.fn(), id = "thread") {
   return (
     <>
       <ChatHeader
         onClearScreen={onClearScreen}
         activeThreadEnvironmentId={EnvironmentId.make("environment")}
-        activeThreadId={ThreadId.make("thread")}
+        activeThreadId={ThreadId.make(id)}
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
@@ -97,4 +97,16 @@ it("clears the screen directly and leaves context actions in the menu", async ()
   await expect
     .element(screen.getByRole("button", { name: "Clear context" }))
     .not.toBeInTheDocument();
+});
+
+it("opens coordinator actions without exposing the old title", async () => {
+  await using screen = await render(
+    header("Old conversation", vi.fn(), "thread:assistant:project"),
+  );
+  await expect.element(screen.getByText("Old conversation")).not.toBeInTheDocument();
+  const trigger = screen.getByRole("button", { name: "More actions" });
+  await expect.element(trigger).toHaveAttribute("aria-haspopup", "menu");
+  openMenu.mockClear();
+  await trigger.click();
+  expect(openMenu).toHaveBeenCalledOnce();
 });

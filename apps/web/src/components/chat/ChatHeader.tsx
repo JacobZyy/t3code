@@ -1,6 +1,7 @@
 import { EraserIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import {
+  isAssistantCoordinatorThreadId,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedProjectRef,
@@ -105,6 +106,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const coordinator = isAssistantCoordinatorThreadId(activeThreadId);
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -234,7 +236,7 @@ export const ChatHeader = memo(function ChatHeader({
   const { openMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
-    onStartRename: startRename,
+    onStartRename: coordinator ? undefined : startRename,
     onFind: onFindInThread,
     canShareWithGuest,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
@@ -360,12 +362,14 @@ export const ChatHeader = memo(function ChatHeader({
                 </SharedTooltipTrigger>
               )}
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
+            {!coordinator && (
+              <WorkspaceBreadcrumbSeparator>
+                <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+              </WorkspaceBreadcrumbSeparator>
+            )}
           </>
         ) : null}
-        {parentThreadLink ? (
+        {!coordinator && parentThreadLink ? (
           <>
             <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger
@@ -398,7 +402,23 @@ export const ChatHeader = memo(function ChatHeader({
           </>
         ) : null}
         <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-          {renamingTitle !== null ? (
+          {coordinator ? (
+            isServerThread && (
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label={
+                  activeProjectName
+                    ? gt`Thread actions for ${{ title: activeProjectName }}`
+                    : gt`More actions`
+                }
+                aria-haspopup="menu"
+                onClick={openMenuFromTitle}
+              >
+                <ChevronDownIcon aria-hidden />
+              </Button>
+            )
+          ) : renamingTitle !== null ? (
             <input
               autoFocus
               dir="auto"

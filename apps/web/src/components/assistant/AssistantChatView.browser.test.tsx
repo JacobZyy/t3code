@@ -85,14 +85,17 @@ function expectCoordinatorPrompt(id: string) {
   });
 }
 
-function expectThreadCard(row: Element, projectName: string, title: string) {
+function expectProjectCard(row: Element, projectName: string, title: string) {
   expect(row.getAttribute("data-testid")).toBe("sidebar-row-card");
   const lines = row.firstElementChild!.children;
-  expect(lines).toHaveLength(3);
+  expect(lines).toHaveLength(2);
+  expect(row.textContent).not.toContain(title);
+  expect(row.getAttribute("aria-label")).toMatch(/^render(,|$)/);
+  expect(row.getAttribute("aria-label")).not.toContain(title);
+  expect(lines[0]!.querySelector("[title=render]")?.classList.contains("text-[15px]")).toBe(true);
   expect(lines[0]!.textContent).toContain(projectName);
-  expect(lines[1]!.textContent).toBe(title);
-  expect(lines[2]!.textContent).toContain("Render scenarios");
-  expect(lines[2]!.querySelectorAll("svg")).toHaveLength(2);
+  expect(lines[1]!.textContent).toContain("Render scenarios");
+  expect(lines[1]!.querySelectorAll("svg")).toHaveLength(2);
 }
 
 it("replaces cold entry with Assistant and returns there in one Back from a Home draft", async () => {
@@ -148,7 +151,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
     locale: false,
   });
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
-  const parent = sidebar.getByRole("button", { name: /Thread thread:assistant:family/ });
+  const parent = sidebar.getByRole("button", { name: "render", exact: true });
   const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
   const agentRow = sidebar.getByRole("button", { name: /Thread audit/ });
   const sideRow = sidebar.getByRole("button", { name: /Thread design/ });
@@ -162,7 +165,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(agentRow).toBeVisible();
   await expect.element(sideRow).toBeVisible();
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
-  expectThreadCard(parent.element(), "render", coordinator.title);
+  expectProjectCard(parent.element(), "render", coordinator.title);
   expect(sidebar.getByTestId("sidebar-row-outline").elements()).toHaveLength(2);
   await expect.element(sidebar.getByRole("link", { name: "T3 Code home" })).toBeVisible();
   await expect.element(sidebar.getByRole("button", { name: "Resize Sidebar" })).toBeVisible();
@@ -458,7 +461,7 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   await expect.element(headline.getByRole("combobox", { name: "render" })).toBeEnabled();
   const cards = sidebar.getByTestId("sidebar-row-card");
   await expect.element(cards).toHaveAttribute("aria-current", "page");
-  expectThreadCard(cards.element(), "render", "New thread");
+  expectProjectCard(cards.element(), "render", "New thread");
   await expect
     .element(sidebar.getByText(/Legacy|Archived|Settled|Frontend/))
     .not.toBeInTheDocument();
@@ -551,11 +554,14 @@ it("switches assistant drafts from both project pickers, promotes once and resum
   await expectCoordinatorPrompt(id);
   await sidebar.getByTestId("assistant-completed-toggle").click();
   await expect.element(sidebar.getByRole("button", { name: /Thread investigation/ })).toBeVisible();
-  const coordinatorCard = sidebar.getByRole("button", { name: /My coordinator/ });
+  const coordinatorCard = sidebar.getByRole("button", { name: /^render(,|$)/ });
   await expect.element(coordinatorCard).toHaveAttribute("aria-current", "page");
-  expectThreadCard(coordinatorCard.element(), "render", "My coordinator");
+  expectProjectCard(coordinatorCard.element(), "render", "My coordinator");
   expect(cards.elements()).toHaveLength(1);
-  await expect.element(breadcrumb.getByRole("heading", { name: "My coordinator" })).toBeVisible();
+  await expect.element(breadcrumb.getByText("My coordinator")).not.toBeInTheDocument();
+  await expect
+    .element(breadcrumb.getByRole("button", { name: "Thread actions for render" }))
+    .toBeVisible();
 
   await sidebar.getByRole("button", { name: "New thread", exact: true }).click();
   await expect.element(headerPicker("Frontend")).toBeEnabled();
