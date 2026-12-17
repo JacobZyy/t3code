@@ -48,6 +48,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
 import { JtaoDeliveryBadge } from "./JtaoDeliveryBadge";
+import { JtaoWorktreeHealthBar } from "./JtaoWorktreeHealthBar";
 import { JtaoProjectDeliveryBar } from "./JtaoProjectDeliveryBar";
 import { JtaoWorkspacePolicyForm } from "./JtaoWorkspacePolicyForm";
 import { JtaoDeployTargetsDialog } from "./JtaoDeployTargetsDialog";
@@ -190,6 +191,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
+  const [healthOpen, setHealthOpen] = useState(false);
   const [policyPath, setPolicyPath] = useState<string | null>(null);
   const [scanPath, setScanPath] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1225,6 +1227,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                     {gt`Delivery policy for ${{ project: ws.label || ws.path }}`}
                   </MenuItem>
                 ))}
+              <MenuItem onClick={() => setHealthOpen(true)}>{gt`Worktree disk usage`}</MenuItem>
               <MenuItem disabled={workspaceBusy} onClick={showManualScan}>
                 <FolderSearchIcon aria-hidden />
                 {gt`Enter folder path to scan`}
@@ -1289,6 +1292,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       <JtaoProjectDeliveryBar
         workspaces={workspaces}
         targets={deployTargets}
+        canOperate={canOperate}
+      />
+
+      <JtaoWorktreeHealthBar
+        health={snapshot?.worktreeHealth}
+        open={healthOpen}
+        onOpenChange={setHealthOpen}
         canOperate={canOperate}
       />
 

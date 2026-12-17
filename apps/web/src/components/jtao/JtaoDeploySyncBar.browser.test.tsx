@@ -1,3 +1,6 @@
+import { JtaoMergePreview } from "./JtaoMergePreview";
+import { workItemKey } from "./format";
+import { JtaoWorktreeHealthBar } from "./JtaoWorktreeHealthBar";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -344,4 +347,73 @@ it("preserves other finish actions when switching to PR mode and marks only the 
     "/api/jtao/workitems/mark-released",
     { workspacePath, workItemId: "wi-1" },
   ]);
+});
+
+it("only prunes on an explicit operator click and reports skipped worktrees", async () => {
+  const health = {
+    status: "warning",
+    refreshing: false,
+    scannedAt: "2026-12-17T00:00:00Z",
+    freeBytes: 100,
+    totalBytes: 1000,
+    worktreeCount: 2,
+    worktreeBytes: 300,
+    worktrees: [
+      { workspacePath: "/repo", path: "/a", bytes: 100 },
+      { workspacePath: "/repo", path: "/b", bytes: 200 },
+    ],
+  } as const;
+  const bodies: string[] = [];
+  using _requests = stubRequests(async (path, request) => {
+    if (path === "/api/jtao/worktrees/health") return Response.json(health);
+    bodies.push(await request.text());
+    return Response.json({
+      removed: 1,
+      strippedCount: 0,
+      freedBytes: 100,
+      skipped: ["/b: active"],
+    });
+  });
+  const bar = (open: boolean, canOperate: boolean) => (
+    <JtaoWorktreeHealthBar
+      health={health}
+      open={open}
+      onOpenChange={vi.fn()}
+      canOperate={canOperate}
+    />
+  );
+  await using screen = await render(bar(false, false));
+  await expect.element(screen.getByText("Low disk space")).toBeVisible();
+  await expect.element(screen.getByText(/Safe prune/)).not.toBeInTheDocument();
+  await screen.rerender(bar(true, true));
+  await expect.element(screen.getByText("/repo")).toBeVisible();
+  expect(bodies).toEqual([]);
+  await screen.getByRole("button", { name: /Safe prune/ }).click();
+  await expect.element(screen.getByText("/b: active")).toBeVisible();
+  expect(bodies).toEqual([JSON.stringify({ allWorkspaces: true, stripStale: false })]);
+});
+
+it("bounds conflict chips and jumps to a peer in the same workspace", async () => {
+  const select = vi.fn();
+  await using screen = await render(
+    <JtaoMergePreview
+      item={{
+        workspacePath: "/repo",
+        mergePreview: {
+          status: "conflict",
+          primaryHead: "a",
+          sourceHead: "b",
+          conflictFiles: ["src/a.ts", "b.ts", "c.ts"],
+        },
+        overlapPeers: [{ workItemId: "wi-2", files: ["b.ts"] }],
+      }}
+      itemKeys={new Set([workItemKey("/repo", "wi-2")])}
+      onSelectItem={select}
+    />,
+  );
+  await expect.element(screen.getByText("Merge preview: conflict")).toBeVisible();
+  await expect.element(screen.getByText("a.ts")).toBeVisible();
+  await expect.element(screen.getByText("+1")).toBeVisible();
+  await screen.getByRole("button", { name: "Overlaps wi-2" }).click();
+  expect(select).toHaveBeenCalledWith("/repo", "wi-2");
 });

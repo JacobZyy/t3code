@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { m } from "../../i18n/messages";
 import {
   fetchJtaoOverview,
+  fetchWorktreeHealth,
   fetchWorkspacePolicy,
   fetchJtaoStatus,
   isJtaoApiError,
@@ -18,6 +19,7 @@ import type {
   JtaoBackendStatus,
   JtaoConnectionState,
   OverviewSnapshot,
+  WorktreeHealth,
   PushWorktreeResult,
   ScanResponse,
   SyncFromT3Response,
@@ -399,4 +401,36 @@ export function useJtaoOverview(options?: { readonly eager?: boolean }): JtaoSto
   }, [eager]);
 
   return current;
+}
+
+export function useWorktreeHealth(open: boolean, busy: boolean, snapshot?: WorktreeHealth) {
+  const [report, setReport] = useState<WorktreeHealth>();
+  const [error, setError] = useState<string>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The server returns a cached snapshot while scanning asynchronously.
+  useEffect(() => {
+    if (!open || busy) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function refresh() {
+      try {
+        const next = await fetchWorktreeHealth(controller.signal);
+        if (controller.signal.aborted) return;
+        setError(undefined);
+        setReport(next);
+        if (next.refreshing) timer = setTimeout(refresh, 3000);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(String(cause));
+      }
+    }
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [open, busy]);
+  const health =
+    report && (!snapshot || Date.parse(report.scannedAt) > Date.parse(snapshot.scannedAt))
+      ? report
+      : snapshot;
+  return { health, error };
 }

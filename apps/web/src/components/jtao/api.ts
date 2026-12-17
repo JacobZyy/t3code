@@ -7,6 +7,8 @@ import type {
   DeployTargetConfig,
   JtaoBackendStatus,
   OverviewSnapshot,
+  WorktreeHealth,
+  WorktreePruneResult,
   PushWorktreeResult,
   ScanResponse,
   SyncFromT3Response,
@@ -387,4 +389,12 @@ export async function readJtaoEventStream(
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+export function fetchWorktreeHealth(signal: AbortSignal) {
+  return requestJson<WorktreeHealth>("/worktrees/health", { signal });
+}
+
+export function pruneWorktrees(stripStale: boolean) {
+  return post<WorktreePruneResult>("/worktrees/prune", { allWorkspaces: true, stripStale });
 }

@@ -134,6 +134,8 @@ it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoHttp deploy pro
 
   it.effect.each([
     { method: "GET", path: "/deploy/status" },
+    { method: "GET", path: "/worktrees/health" },
+    { method: "POST", path: "/worktrees/prune" },
     { method: "GET", path: "/deploy/config" },
     { method: "POST", path: "/deploy/install" },
     { method: "POST", path: "/deploy/restart" },

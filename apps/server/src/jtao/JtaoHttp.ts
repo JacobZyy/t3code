@@ -32,6 +32,7 @@ const JTAO_ROUTE_PREFIX = "/api/jtao";
 
 const ALLOWED_GET_PATHS = new Set([
   "/overview",
+  "/worktrees/health",
   "/events",
   "/workitems/log",
   "/config/workspace-policy",
@@ -46,6 +47,7 @@ const ALLOWED_POST_PATHS = new Set([
   "/workitems/push",
   "/workitems/archive",
   "/workspaces/scan",
+  "/worktrees/prune",
   "/workspaces/push",
   "/workspaces/finish-action",
   "/workitems/mark-released",

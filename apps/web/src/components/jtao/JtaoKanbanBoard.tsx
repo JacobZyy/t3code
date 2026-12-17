@@ -28,6 +28,7 @@ import {
   XCircleIcon,
   ZapIcon,
 } from "lucide-react";
+import { JtaoMergePreview } from "./JtaoMergePreview";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -284,6 +285,7 @@ function KanbanCardBody(props: {
       </div>
 
       <KanbanCardContextLine item={item} columnId={columnId} />
+      {(columnId === "attention" || columnId === "running") && <JtaoMergePreview item={item} />}
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">

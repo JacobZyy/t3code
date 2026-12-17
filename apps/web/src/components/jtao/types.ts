@@ -163,6 +163,16 @@ export interface NodeProgress {
 }
 
 export interface WorkItemProgress {
+  readonly overlapPeers?: readonly {
+    readonly workItemId: string;
+    readonly files: readonly string[];
+  }[];
+  readonly mergePreview?: {
+    readonly status: "clean" | "conflict";
+    readonly primaryHead: string;
+    readonly sourceHead: string;
+    readonly conflictFiles?: readonly string[];
+  };
   readonly standardsSummary?: {
     readonly hard: number;
     readonly judgement: number;
@@ -275,7 +285,29 @@ export interface DeployTargetStatus extends Pick<
   readonly error?: string;
 }
 
+export interface WorktreeHealth {
+  readonly status: "pending" | "unknown" | "ok" | "warning" | "critical";
+  readonly refreshing: boolean;
+  readonly scannedAt: string;
+  readonly freeBytes: number;
+  readonly totalBytes: number;
+  readonly worktreeBytes: number;
+  readonly worktreeCount: number;
+  readonly worktrees:
+    | readonly { readonly workspacePath: string; readonly path: string; readonly bytes: number }[]
+    | null;
+  readonly errors?: readonly string[];
+}
+
+export interface WorktreePruneResult {
+  readonly removed: number;
+  readonly strippedCount: number;
+  readonly freedBytes: number;
+  readonly skipped: readonly string[] | null;
+}
+
 export interface OverviewSnapshot {
+  readonly worktreeHealth?: WorktreeHealth;
   readonly generatedAt: string;
   readonly workspaces: readonly WorkspaceSummary[];
   readonly deployTargets?: readonly DeployTargetStatus[];

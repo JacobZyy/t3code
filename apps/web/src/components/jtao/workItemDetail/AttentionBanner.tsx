@@ -15,6 +15,7 @@ import { Badge } from "../../ui/badge";
 import { Button, InlineButton } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { INTEGRATION_COPY, STATE_META, findFocusNode, workItemKey } from "../format";
+import { JtaoMergePreview } from "../JtaoMergePreview";
 import type {
   NodeProgress,
   WorkItemDepProgress,
@@ -99,14 +100,11 @@ interface MergeProps {
 
 function IntegrationFiles({ integration, copy }: MergeProps) {
   const gt = useGT();
-  const conflicts = integration.conflictFiles;
-  const files = conflicts?.length ? conflicts : integration.dirtyFiles;
+  const files = integration.dirtyFiles;
   if (!files?.length) return null;
   return (
     <div className="flex max-h-24 flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto">
-      <span className="font-medium">
-        {conflicts?.length ? gt`Conflicting files` : gt`Changes in the primary worktree`}
-      </span>
+      <span className="font-medium">{gt`Changes in the primary worktree`}</span>
       {files.map((file) => (
         <span key={file} className="min-w-0 font-mono text-2xs">
           <InlineButton
@@ -261,6 +259,21 @@ function IssueBanner(props: AttentionProps) {
 }
 
 export function AttentionBanner(props: AttentionProps) {
+  const gt = useGT();
+  return (
+    <>
+      <StateBanner {...props} />
+      <JtaoMergePreview
+        item={props.item}
+        itemKeys={props.itemKeys}
+        onSelectItem={props.onSelectItem}
+        onCopy={(file) => props.copy.onCopy(`file-${file}`, gt`File path`, file)}
+      />
+    </>
+  );
+}
+
+function StateBanner(props: AttentionProps) {
   switch (props.item.state) {
     case "waiting":
       return <WaitingBanner {...props} />;
