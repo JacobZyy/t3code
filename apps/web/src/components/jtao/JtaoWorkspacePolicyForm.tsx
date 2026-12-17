@@ -23,7 +23,6 @@ function newDeliveryId(actions: readonly FinishAction[]) {
 }
 
 function presetMode(kind: FinishAction["kind"]) {
-  if (kind === "open_pr") return "branch_release";
   if (kind === "deploy_target") return "local_only";
   return "merge_and_push";
 }

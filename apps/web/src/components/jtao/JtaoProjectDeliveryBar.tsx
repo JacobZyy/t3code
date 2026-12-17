@@ -1,6 +1,6 @@
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { primaryDeliveryAction, renderDeliveryPrompt } from "./format";
-import { useGT } from "gt-react";
+import { deliveryCommitCount, primaryDeliveryAction, renderDeliveryPrompt } from "./format";
+import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -24,6 +24,40 @@ import type {
 } from "./types";
 import { useStartDeliveryThread } from "./useT3JtaoBridge";
 
+function DeliveryDetails({
+  workspace,
+  release,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly release?: PendingReleaseBranch | undefined;
+}) {
+  const summary = workspace.deliverySummary;
+  const releases = summary?.pendingReleaseBranches ?? [];
+  return (
+    <div className="max-w-sm space-y-1 text-xs wrap-anywhere">
+      <div>{workspace.path}</div>
+      <code>
+        {summary?.branch}
+        {summary?.defaultBranch && summary.defaultBranch !== summary.branch && (
+          <> → {summary.defaultBranch}</>
+        )}
+      </code>
+      {!release &&
+        summary?.pendingItems
+          ?.filter((item) => !releases.some((r) => r.workItemId === item.workItemId))
+          .map((item) => <div key={item.workItemId}>{item.title}</div>)}
+      {(release ? [release] : releases).map((item) => (
+        <div key={item.workItemId}>
+          {item.title}
+          <code className="block">
+            {item.branch} · {item.commitHash}
+          </code>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Handoff({
   workspace,
   action,
@@ -38,13 +72,16 @@ function Handoff({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const provider = action?.provider || "codex";
+  const isPr = !!release || action?.kind === "open_pr";
   const template =
     action?.promptTemplate ||
     (release
       ? gt`Push branch {{branch}} at {{commitHash}} in {{workspacePath}} and open a pull request for {{workItemId}}. Return the pull request URL.`
-      : gt`Release the pending commits on {{branch}} in {{workspacePath}} and report the result.`);
+      : isPr
+        ? gt`Push {{branch}} in {{workspacePath}} and open or update a pull request against the default branch. Return the pull request URL.`
+        : gt`Release the pending commits on {{branch}} in {{workspacePath}} and report the result.`);
   const prompt = renderDeliveryPrompt(template, workspace, release);
-  const title = release ? gt`Push and open PR` : gt`Agent release`;
+  const title = isPr ? gt`Push and open PR` : gt`Agent release`;
   async function launch() {
     setBusy(true);
     setError(undefined);
@@ -63,7 +100,7 @@ function Handoff({
           <DialogTitle>{gt`Start a thread with ${{ provider }}`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <p className="text-xs wrap-anywhere text-muted-foreground">{workspace.path}</p>
+          <DeliveryDetails workspace={workspace} release={release} />
           <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">{prompt}</pre>
           {error && <p role="alert">{error}</p>}
         </DialogPanel>
@@ -79,7 +116,7 @@ function Handoff({
   );
 }
 
-function ProjectRow({
+function ProjectCard({
   workspace,
   targets,
   canOperate,
@@ -97,7 +134,9 @@ function ProjectRow({
   const releases = summary?.pendingReleaseBranches ?? [];
   const actions = workspace.finishActions ?? [];
   const primary = primaryDeliveryAction(actions);
-  const ahead = summary?.aheadCount ?? 0;
+  const ahead = deliveryCommitCount(workspace);
+  const name = workspace.label || workspace.path.split("/").at(-1) || workspace.path;
+  const formatted = ahead.toLocaleString();
 
   async function run(request: () => Promise<unknown>) {
     setBusy(true);
@@ -111,47 +150,57 @@ function ProjectRow({
     setBusy(false);
   }
   return (
-    <div className="space-y-1.5 px-3 py-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <SharedTooltipTrigger render={<strong className="truncate" />} label={workspace.path}>
-          {workspace.label || workspace.path}
-        </SharedTooltipTrigger>
-        {ahead > 0 && (
+    <div className="min-w-0 space-y-2 rounded-lg border border-border/70 bg-card/80 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-24">
+          <SharedTooltipTrigger
+            render={<h3 className="text-sm font-semibold truncate" />}
+            label={<DeliveryDetails workspace={workspace} />}
+          >
+            {name}
+          </SharedTooltipTrigger>
+          <div className="text-muted-foreground">
+            {ahead > 0
+              ? gt`${plural({ count: ahead }, { one: part`${{ formatted }} commit`, other: part`${{ formatted }} commits` })}`
+              : releases.length > 0
+                ? gt`PR`
+                : null}
+          </div>
+        </div>
+        {ahead > 0 && canOperate && (
           <>
-            <code>{summary?.branch}</code>
-            <span>{gt`Ahead by ${{ count: ahead }}`}</span>
-            {canOperate && (
-              <>
-                {" "}
-                {(!primary || primary.kind === "git_push") && (
-                  <Button
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => void run(() => pushWorkspace(workspace.path))}
-                  >{gt`Push`}</Button>
-                )}
-                {primary?.kind === "agent_handoff" && (
-                  <Handoff workspace={workspace} action={primary} />
-                )}
-                {primary?.kind === "deploy_target" &&
-                  primary.localExecutable &&
-                  !targets.some((t) => t.id === primary.targetId) && (
-                    <Button
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => void run(() => runFinishAction(workspace.path, primary.id))}
-                    >{gt`Install`}</Button>
-                  )}
-              </>
+            {(!primary || primary.kind === "git_push") && (
+              <Button
+                size="xs"
+                disabled={busy}
+                onClick={() => void run(() => pushWorkspace(workspace.path))}
+              >{gt`Push`}</Button>
             )}
+            {(primary?.kind === "agent_handoff" || primary?.kind === "open_pr") && (
+              <Handoff workspace={workspace} action={primary} />
+            )}
+            {primary?.kind === "deploy_target" &&
+              primary.localExecutable &&
+              !targets.some((t) => t.id === primary.targetId) && (
+                <Button
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => void run(() => runFinishAction(workspace.path, primary.id))}
+                >{gt`Install`}</Button>
+              )}
           </>
         )}
       </div>
-      {releases.map((release) => (
+      {releases.map((release, index) => (
         <div key={release.workItemId} className="flex flex-wrap items-center gap-2">
-          <SharedTooltipTrigger render={<code className="truncate" />} label={release.title}>
-            {release.branch}
-          </SharedTooltipTrigger>
+          {(releases.length > 1 || ahead > 0) && (
+            <SharedTooltipTrigger
+              render={<span className="text-muted-foreground" />}
+              label={<DeliveryDetails workspace={workspace} release={release} />}
+            >
+              {gt`PR`} {index + 1}
+            </SharedTooltipTrigger>
+          )}
           {canOperate && (
             <>
               <Handoff
@@ -172,7 +221,7 @@ function ProjectRow({
         </div>
       ))}
       {targets.map((target) => (
-        <DeployTargetSummary key={target.id} target={target}>
+        <DeployTargetSummary key={target.id} target={target} compact={targets.length === 1}>
           {canOperate && <DeployActions target={target} hasAnyRunningDeploy={running} />}
         </DeployTargetSummary>
       ))}
@@ -199,7 +248,7 @@ export function JtaoProjectDeliveryBar({
   for (const workspace of workspaces) {
     const summary = workspace.deliverySummary;
     if (
-      (summary?.aheadCount ?? 0) > 0 ||
+      deliveryCommitCount(workspace) > 0 ||
       summary?.pendingReleaseBranches?.length ||
       pendingPaths.has(workspace.path)
     )
@@ -219,10 +268,10 @@ export function JtaoProjectDeliveryBar({
   return (
     <section
       aria-label={gt`Project delivery`}
-      className="mx-5 mt-3 max-h-[35%] shrink-0 divide-y divide-border/65 overflow-y-auto rounded-lg border border-warning/35 bg-warning/5"
+      className="mx-5 mt-3 grid max-h-[35%] shrink-0 grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3"
     >
       {Array.from(rows.values(), (row) => (
-        <ProjectRow key={row.workspace.path} {...row} canOperate={canOperate} running={running} />
+        <ProjectCard key={row.workspace.path} {...row} canOperate={canOperate} running={running} />
       ))}
     </section>
   );

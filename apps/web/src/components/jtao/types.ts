@@ -14,7 +14,7 @@ export type IsolationMode = "worktree" | "direct" | "readonly";
 
 export type DeliveryMode = "merge_and_push" | "branch_release" | "local_only" | "report_only";
 
-export type DeliveryState = "ready_for_release";
+export type DeliveryState = "ready_for_release" | "released";
 
 export type IntegrationBlockStatus = "conflict" | "dirty-primary" | "blocked";
 
@@ -65,14 +65,19 @@ export interface PendingReleaseBranch {
   readonly commitHash: string;
 }
 
+export interface DeliverySummary {
+  readonly defaultBranch?: string;
+  readonly aheadOfDefaultCount?: number;
+  readonly pendingItems?: readonly { readonly workItemId: string; readonly title: string }[] | null;
+  readonly branch: string;
+  readonly aheadCount: number;
+  readonly pendingWorkItemIds: readonly string[] | null;
+  readonly pendingReleaseBranches: readonly PendingReleaseBranch[] | null;
+}
+
 export interface WorkspaceSummary {
   readonly finishActions?: readonly (FinishAction & { readonly localExecutable: boolean })[];
-  readonly deliverySummary?: {
-    readonly branch: string;
-    readonly aheadCount: number;
-    readonly pendingWorkItemIds: readonly string[] | null;
-    readonly pendingReleaseBranches: readonly PendingReleaseBranch[] | null;
-  };
+  readonly deliverySummary?: DeliverySummary;
   readonly path: string;
   readonly label: string;
   readonly workItemCount: number;

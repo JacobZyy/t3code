@@ -22,6 +22,14 @@ export function primaryDeliveryAction<A extends FinishAction>(actions: readonly 
   return delivery.findLast((a) => a.primary) ?? delivery[0];
 }
 
+export function deliveryCommitCount(workspace: WorkspaceSummary) {
+  const summary = workspace.deliverySummary;
+  const ahead = summary?.aheadCount ?? 0;
+  return primaryDeliveryAction(workspace.finishActions ?? [])?.kind === "open_pr"
+    ? Math.max(ahead, summary?.aheadOfDefaultCount ?? 0)
+    : ahead;
+}
+
 export function renderDeliveryPrompt(
   template: string,
   workspace: WorkspaceSummary,
@@ -33,8 +41,14 @@ export function renderDeliveryPrompt(
     workspacePath: workspace.path,
     project: workspace.label,
     branch,
+    defaultBranch: summary?.defaultBranch ?? "",
+    aheadOfDefaultCount: String(summary?.aheadOfDefaultCount ?? 0),
     aheadCount: String(summary?.aheadCount ?? 0),
-    workItemIds: summary?.pendingWorkItemIds?.join(", ") ?? "",
+    workItemIds:
+      (summary?.pendingWorkItemIds?.length
+        ? summary.pendingWorkItemIds
+        : summary?.pendingItems?.map((item) => item.workItemId)
+      )?.join(", ") ?? "",
     workItemId: release?.workItemId ?? "",
     commitHash: release?.commitHash ?? "",
     title: release?.title ?? "",

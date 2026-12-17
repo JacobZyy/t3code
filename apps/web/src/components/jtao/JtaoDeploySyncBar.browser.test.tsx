@@ -292,6 +292,51 @@ it("pushes once per workspace and previews the configured handoff without execut
   expect(calls).toHaveLength(1);
 });
 
+it("groups pushed commits awaiting a PR in one project card and keeps details off its face", async () => {
+  const branch = "jtao/project/jtao-wt-runsolo123";
+  const workspace = {
+    path: APP.workspacePath,
+    label: "Demo",
+    workItemCount: 2,
+    finishActions: [
+      { id: "review", kind: "open_pr", primary: true, localExecutable: false },
+    ] as const,
+    deliverySummary: {
+      branch,
+      defaultBranch: "main",
+      aheadCount: 0,
+      aheadOfDefaultCount: 2,
+      pendingWorkItemIds: null,
+      pendingReleaseBranches: null,
+      pendingItems: [
+        { workItemId: "one", title: "Fix sidebar" },
+        { workItemId: "two", title: "Fix theme" },
+      ],
+    },
+  };
+  await using screen = await render(
+    <JtaoProjectDeliveryBar
+      targets={[]}
+      workspaces={[workspace, { ...workspace, path: "/clean", label: "Clean", finishActions: [] }]}
+      canOperate
+    />,
+  );
+  const grid = screen.getByRole("region");
+  expect(getComputedStyle(grid.element()).display).toBe("grid");
+  expect(grid.element().children).toHaveLength(1);
+  await expect.element(grid.getByText("2 commits")).toBeVisible();
+  expect(grid.element().textContent).not.toMatch(/jtao-wt|Fix sidebar|Fix theme|Mark released/);
+  await grid.getByRole("heading", { name: "Demo" }).hover();
+  await expect.element(page.getByText(branch, { exact: false })).toBeVisible();
+  await expect.element(page.getByText("Fix theme")).toBeVisible();
+  await grid.getByRole("button", { name: "Push and open PR" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText(branch + " → main")).toBeVisible();
+  await expect.element(dialog.getByText(/Fix sidebar/)).toBeVisible();
+  await expect.element(dialog.getByText(/Fix theme/)).toBeVisible();
+  await expect.element(dialog.getByText(/open or update a pull request/)).toBeVisible();
+});
+
 it("preserves other finish actions when switching to PR mode and marks only the selected release", async () => {
   const calls: unknown[] = [];
   const workspacePath = "/repo a&b";
@@ -317,7 +362,7 @@ it("preserves other finish actions when switching to PR mode and marks only the 
       "/api/jtao/config/workspace-policy",
       {
         workspacePath,
-        deliveryMode: "branch_release",
+        deliveryMode: "merge_and_push",
         finishActions: [{ id: "ship", kind: "open_pr", primary: true }, other],
       },
     ],
@@ -337,6 +382,7 @@ it("preserves other finish actions when switching to PR mode and marks only the 
   await screen.rerender(
     <JtaoProjectDeliveryBar targets={[]} workspaces={[workspace]} canOperate />,
   );
+  expect(screen.getByRole("region").element().textContent).not.toMatch(/feature\/one|abcdef|One/);
   await screen.getByRole("button", { name: "Push and open PR" }).click();
   await expect.element(page.getByText(/Push branch feature\/one at abcdef/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();

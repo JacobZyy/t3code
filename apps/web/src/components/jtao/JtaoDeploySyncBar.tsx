@@ -57,8 +57,10 @@ function DeployState({ target }: { readonly target: DeployTargetStatus }) {
 export function DeployTargetSummary({
   target,
   children,
+  compact = false,
 }: {
   readonly target: DeployTargetStatus;
+  readonly compact?: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -71,8 +73,14 @@ export function DeployTargetSummary({
   return (
     <article aria-label={target.label || target.id} className="min-w-0 space-y-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2">
-          <span className="truncate font-semibold">{target.label || target.id}</span>
+        <div
+          className={
+            compact
+              ? "flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-2"
+              : "flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2"
+          }
+        >
+          {!compact && <span className="truncate font-semibold">{target.label || target.id}</span>}
           <DeployState target={target} />
           {count > 0 || target.syncState === "outdated" ? (
             <InlineButton
@@ -81,7 +89,7 @@ export function DeployTargetSummary({
               onClick={() => setShowCommits(!showCommits)}
             >
               <GitCommitHorizontalIcon className="size-3.5" />
-              {gt`Pending commits`}
+              <span className={compact ? "sr-only" : undefined}>{gt`Pending commits`}</span>
               <span className="font-mono tabular-nums">{count}</span>
               {target.pendingCommits.length > 0 && (
                 <ChevronDownIcon className={showCommits ? "size-3 rotate-180" : "size-3"} />
