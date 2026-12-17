@@ -48,6 +48,7 @@ import {
   BugIcon,
   CheckIcon,
   ChevronDownIcon,
+  EllipsisIcon,
   EraserIcon,
   GitForkIcon,
   Trash2Icon,
@@ -104,9 +105,11 @@ import {
   type SidebarProviderEntry,
 } from "../sidebar/SidebarThreadRow";
 import { resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
+import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Button } from "../ui/button";
-import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
+import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import {
+  workItemDot,
   assistantHoverActions,
   bugInvestigationRows,
   buildAssistantSidebarModel,
@@ -187,8 +190,14 @@ function useRowPresentation() {
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const rowLayout = resolveSidebarRowLayout(useClientSettings((s) => s.sidebarRowLayout));
   const hiddenName = rowLayout.hidden.find((token) => token.id === "projectName");
-  const projectLine = (tokens: typeof rowLayout.top) =>
-    tokens.flatMap((token) => (token.id !== "title" ? [token] : hiddenName ? [hiddenName] : []));
+  const projectLine = (tokens: typeof rowLayout.top) => {
+    const line = tokens.flatMap((token) =>
+      token.id !== "title" ? [token] : hiddenName ? [hiddenName] : [],
+    );
+    return line.some((token) => token.id === "projectName")
+      ? line.filter((token) => token.id !== "spacer")
+      : line;
+  };
   const coordinatorLayout = {
     ...rowLayout,
     top: projectLine(rowLayout.top),
@@ -247,25 +256,29 @@ function WorkItemRow({
   item,
   parentKey,
   selected,
+  active,
   lastInGroup,
   onOpen,
 }: {
   item: WorkItemProgress;
   parentKey: string | undefined;
   selected: boolean;
+  active: boolean;
   lastInGroup: boolean;
   onOpen: () => void;
 }) {
   const resolve = useMessages();
+  const dot = workItemDot(item);
   return (
     <li className="relative list-none ps-5">
       <SidebarOutlineConnector activeGroup={selected} lastInGroup={lastInGroup} />
       <button
         type="button"
+        aria-current={active ? "page" : undefined}
         data-sidebar-row={workItemKey(item.workspacePath, item.id)}
         data-sidebar-parent={parentKey}
         onClick={onOpen}
-        className="group/sidebar-row relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md px-2.5 py-1.5 ps-3 text-left text-sidebar-muted-foreground/75 outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="group/sidebar-row aria-current:bg-sidebar-row-active aria-current:text-sidebar-foreground relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md px-2.5 py-1.5 ps-3 text-left text-sidebar-muted-foreground/75 outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex h-6 min-w-0 items-center gap-2.5">
           <GitForkIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
@@ -277,6 +290,7 @@ function WorkItemRow({
           </span>
         </span>
         <span className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
+          {dot && <SidebarProjectFolderDot dot={dot} />}
           <span className="truncate">{effectiveStateLabel(item, resolve)}</span>
           <span className="ms-auto shrink-0 tabular-nums">
             <RelativeTimeLabel timestamp={item.updatedAt} />
@@ -286,6 +300,9 @@ function WorkItemRow({
     </li>
   );
 }
+
+const revealActions =
+  "pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
 
 function useAssistantActions(
   search: AssistantRouteSearch,
@@ -445,26 +462,32 @@ function useAssistantActions(
       },
       rowActions: history ? (
         <>
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() => void restore()}
-          >{gt`Restore`}</Button>
+          <span className={revealActions}>
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              onClick={(event) => {
+                event.stopPropagation();
+                void restore();
+              }}
+            >{gt`Restore`}</Button>
+          </span>
           {items.length > 0 && (
             <Button
               variant="ghost-muted"
-              size="icon-micro"
+              size="icon-xs"
               aria-label={gt`More actions`}
-              onClick={(event) =>
-                show({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
-              }
+              onClick={(event) => {
+                event.stopPropagation();
+                show({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+              }}
             >
-              …
+              <EllipsisIcon aria-hidden />
             </Button>
           )}
         </>
       ) : (
-        <span className="hidden shrink-0 items-center group-hover/sidebar-row:flex group-focus-within/sidebar-row:flex [@media(hover:none)]:flex">
+        <span className={revealActions}>
           {assistantHoverActions(items, gt`Clear screen`).map((item) => {
             const Icon =
               item.id === "done" ? CheckIcon : item.id === "screen" ? EraserIcon : Trash2Icon;
@@ -476,7 +499,7 @@ function useAssistantActions(
                 label={item.disabled ? gt`Wait for the run to finish` : label}
               >
                 <Button
-                  size="icon-micro"
+                  size="icon-xs"
                   variant="ghost-muted"
                   aria-label={label}
                   disabled={item.disabled}
@@ -499,6 +522,48 @@ function useAssistantActions(
 }
 type RowActions = ReturnType<typeof useAssistantActions>["actions"];
 
+function CompletedToggle({
+  label,
+  count,
+  rowKey,
+  parentKey,
+  expanded,
+  toggle,
+  activeGroup,
+  lastInGroup,
+}: {
+  label: string;
+  count: number;
+  rowKey: string;
+  parentKey: string;
+  expanded: boolean;
+  toggle: () => void;
+  activeGroup: boolean;
+  lastInGroup: boolean;
+}) {
+  return (
+    <li className="relative list-none ps-5">
+      <SidebarOutlineConnector activeGroup={activeGroup} lastInGroup={lastInGroup} />
+      <button
+        type="button"
+        data-sidebar-row={rowKey}
+        data-sidebar-parent={parentKey}
+        data-testid="assistant-completed-toggle"
+        aria-expanded={expanded}
+        onClick={toggle}
+        className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-xs text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
+        />
+        <span className="truncate">{label}</span>
+        <span className="shrink-0 tabular-nums">{count}</span>
+      </button>
+    </li>
+  );
+}
+
 function ProjectRows({
   actions,
   row,
@@ -507,7 +572,7 @@ function ProjectRows({
   search,
   searching,
   collapsed,
-  completedExpanded,
+  isExpanded,
   toggleCompleted,
   toggle,
   select,
@@ -520,7 +585,7 @@ function ProjectRows({
   search: AssistantRouteSearch;
   searching: boolean;
   collapsed: boolean;
-  completedExpanded: boolean;
+  isExpanded: (key: string) => boolean;
   toggleCompleted: (key: string) => void;
   toggle: (key: string) => void;
   select: (next: AssistantRouteSearch) => void;
@@ -533,11 +598,20 @@ function ProjectRows({
     coordinator,
     activeChildThreads,
     activeBugItems,
+    completedBugItems,
     activeWorkItems,
     completedItems,
   } = row;
   const selected = (search.project ?? search.inboxProject) === projectKey;
   const { environmentId } = project;
+  const isCurrentBug = ({ link }: AssistantSidebarProject["activeBugItems"][number]) =>
+    search.thread === link.threadId && search.env === link.environmentId;
+  const currentCompletedBug = completedBugItems.some(isCurrentBug);
+  const activeGroup = selected || currentCompletedBug || activeBugItems.some(isCurrentBug);
+  const hasBugs = activeBugItems.length + completedBugItems.length > 0;
+  const bugKey = "completed-bugs:" + projectKey;
+  const bugsExpanded = currentCompletedBug || isExpanded(bugKey);
+  const completedExpanded = isExpanded(projectKey);
   const coordinatorRef =
     coordinator && !collapsed ? scopeThreadRef(environmentId, coordinator.id) : null;
   useOpenThreadFamily(coordinatorRef, true);
@@ -602,7 +676,7 @@ function ProjectRows({
       variant="outline"
       navigationParent={navigationParent}
       lastInGroup={lastInGroup}
-      activeGroup={selected}
+      activeGroup={activeGroup}
       isActive={thread.id === drawerId}
       isRouteThread={thread.id === drawerId}
     />
@@ -616,15 +690,47 @@ function ProjectRows({
       key={workItemKey(item.workspacePath, item.id)}
       item={item}
       parentKey={parentKey}
-      selected={selected}
+      selected={activeGroup}
+      active={selected && search.workItem === item.id && search.workspace === item.workspacePath}
       lastInGroup={lastInGroup}
       onOpen={() => openItem(item, projectKey)}
     />
   );
 
+  function renderBug(bug: AssistantSidebarProject["activeBugItems"][number], index: number) {
+    const { shell, title, link, card, done } = bug;
+    const active = isCurrentBug(bug);
+    const open = () => select(bugThreadRoute(link).search);
+    return (
+      <SidebarThreadRow
+        {...rowProps}
+        {...actions(
+          shell,
+          undefined,
+          undefined,
+          done ? (card?.columnStatus === "resolved" ? { resolvedBugId: card.id } : {}) : undefined,
+        )}
+        key={shell.id}
+        thread={{ ...shell, title }}
+        variant="outline"
+        outlineIcon={<BugIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />}
+        navigationParent={done ? bugKey : parentKey}
+        lastInGroup={
+          done
+            ? index === completedBugItems.length - 1
+            : !completedBugItems.length && index === activeBugItems.length - 1
+        }
+        activeGroup={activeGroup}
+        isActive={active}
+        isRouteThread={active}
+        onThreadClick={open}
+        onThreadActivate={open}
+      />
+    );
+  }
   // Releasing a collapsed family can remove every child from the shell. Keep its way back in.
   const hasChildren =
-    activeBugItems.length > 0 ||
+    hasBugs ||
     activeChildThreads.length > 0 ||
     activeWorkItems.length > 0 ||
     completedItems.length > 0;
@@ -632,7 +738,7 @@ function ProjectRows({
     hasChildren || (coordinator && collapsed) ? (
       <Button
         type="button"
-        size="icon-micro"
+        size="icon-xs"
         variant="ghost-muted"
         aria-label={gt`Sessions and work items in ${{ project: projectDisplayName }}`}
         aria-expanded={!collapsed}
@@ -649,6 +755,12 @@ function ProjectRows({
       </Button>
     ) : null;
 
+  const projectControls = (
+    <span className="ms-auto flex shrink-0 items-center gap-0.5">
+      {disclosure}
+      {projectActions.rowActions}
+    </span>
+  );
   return (
     <>
       {coordinator ? (
@@ -657,22 +769,32 @@ function ProjectRows({
           key={coordinator.id}
           thread={coordinator}
           variant="card"
-          cardDisclosure={disclosure}
+          rowActions={projectControls}
         />
       ) : draftId ? (
-        <CoordinatorDraftCard {...cardProps} draftId={draftId} cardDisclosure={disclosure} />
-      ) : searching || activeBugItems.length ? (
-        <li className="group/sidebar-row flex list-none items-center" onContextMenu={menu}>
-          <SidebarMenuButton type="button" data-sidebar-row={projectKey} onClick={selectProject}>
+        <CoordinatorDraftCard {...cardProps} draftId={draftId} rowActions={projectControls} />
+      ) : searching || hasBugs ? (
+        <li
+          className="group/sidebar-row not-first:mt-2 flex min-w-0 list-none items-center gap-0.5 rounded-md px-2 py-1 hover:bg-sidebar-row-hover has-[aria-current]:bg-sidebar-row-active"
+          onContextMenu={menu}
+        >
+          <button
+            aria-current={selected ? "page" : undefined}
+            className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-start text-sm font-medium text-sidebar-foreground"
+            type="button"
+            data-sidebar-row={projectKey}
+            onClick={selectProject}
+          >
             <ProjectFavicon
               project={project}
               fallbackProjects={group?.projectIconFallbacks ?? []}
               className="size-4 shrink-0"
             />
-            <span dir={textDirection(projectDisplayName)}>{projectDisplayName}</span>
-          </SidebarMenuButton>
-          {disclosure}
-          {projectActions.rowActions}
+            <span className="min-w-0 flex-1 truncate" dir={textDirection(projectDisplayName)}>
+              {projectDisplayName}
+            </span>
+          </button>
+          {projectControls}
         </li>
       ) : null}
       {!collapsed &&
@@ -681,81 +803,61 @@ function ProjectRows({
             thread,
             parentKey,
             index === activeChildThreads.length - 1 &&
-              !activeBugItems.length &&
+              !hasBugs &&
               !activeWorkItems.length &&
               !completedItems.length,
           ),
         )}
-      {!collapsed &&
-        activeBugItems.map(({ shell, title, link, dot }, index) => {
-          const active = search.thread === link.threadId && search.env === link.environmentId;
-          const open = () => select(bugThreadRoute(link).search);
-          return (
-            <SidebarThreadRow
-              {...rowProps}
-              {...actions(shell)}
-              key={shell.id}
-              thread={{ ...shell, title }}
-              variant="outline"
-              outlineIcon={
-                <>
-                  <BugIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-                  {dot && <SidebarProjectFolderDot dot={dot} />}
-                </>
-              }
-              navigationParent={parentKey}
-              lastInGroup={
-                index === activeBugItems.length - 1 &&
-                !activeWorkItems.length &&
-                !completedItems.length
-              }
-              activeGroup={selected || active}
-              isActive={active}
-              isRouteThread={active}
-              onThreadClick={open}
-              onThreadActivate={open}
-            />
-          );
-        })}
+
       {!collapsed &&
         activeWorkItems.map((item, index) =>
           renderWorkItem(
             item,
             parentKey,
-            index === activeWorkItems.length - 1 && !completedItems.length,
+            index === activeWorkItems.length - 1 && !completedItems.length && !hasBugs,
           ),
         )}
       {!collapsed && completedItems.length > 0 && (
-        <li className="relative list-none ps-5">
-          <SidebarOutlineConnector activeGroup={selected} lastInGroup={!visibleCompleted.length} />
-          <button
-            type="button"
-            data-sidebar-row={completedKey}
-            data-sidebar-parent={parentKey}
-            data-testid="assistant-completed-toggle"
-            aria-expanded={completedExpanded}
-            onClick={() => toggleCompleted(projectKey)}
-            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-4 shrink-0 transition-transform",
-                !completedExpanded && "-rotate-90",
-              )}
-            />
-            <span className="truncate">{gt`Completed`}</span>
-            <span className="shrink-0 text-xs tabular-nums">{completedItems.length}</span>
-          </button>
-        </li>
+        <CompletedToggle
+          label={gt`Completed`}
+          count={completedItems.length}
+          rowKey={completedKey}
+          parentKey={parentKey}
+          expanded={completedExpanded}
+          toggle={() => toggleCompleted(projectKey)}
+          activeGroup={activeGroup}
+          lastInGroup={!visibleCompleted.length && !hasBugs}
+        />
       )}
       {!collapsed &&
         visibleCompleted.map((entry, index) => {
-          const last = index === visibleCompleted.length - 1;
+          const last = index === visibleCompleted.length - 1 && !hasBugs;
           return entry.kind === "thread"
             ? renderThread(entry.thread, completedKey, last)
             : renderWorkItem(entry.item, completedKey, last);
         })}
+      {!collapsed && hasBugs && (
+        <>
+          <li className="relative list-none ps-5">
+            <SidebarOutlineConnector activeGroup={activeGroup} lastInGroup={false} />
+            <h3 className="flex h-7 items-center px-3 text-xs font-medium text-sidebar-muted-foreground">{gt`Bug triage`}</h3>
+          </li>
+          {activeBugItems.map(renderBug)}
+          {completedBugItems.length > 0 && (
+            <CompletedToggle
+              label={gt`Completed triage`}
+              count={completedBugItems.length}
+              rowKey={bugKey}
+              parentKey={parentKey}
+              expanded={bugsExpanded}
+              toggle={() => toggleCompleted(bugKey)}
+              activeGroup={activeGroup}
+              lastInGroup={!bugsExpanded}
+            />
+          )}
+          {bugsExpanded && completedBugItems.map(renderBug)}
+        </>
+      )}
       {searching &&
         row.standaloneThreads.map((thread) => (
           <SidebarThreadRow
@@ -929,7 +1031,7 @@ export function AssistantSidebar() {
     return (
       <div
         key={projectKey ?? (ref && scopedThreadKey(ref))}
-        className="flex items-center"
+        className="group/sidebar-row flex min-w-0 items-center gap-0.5"
         onContextMenu={controls.menu}
       >
         <button
@@ -986,23 +1088,31 @@ export function AssistantSidebar() {
               activeSearchResultIndex={0}
               onClearSearch={clearSearch}
             />
-            <div className="mt-1 flex gap-1 rounded-lg bg-muted p-1">
-              {[false, true].map((value) => (
-                <button
-                  type="button"
-                  key={String(value)}
-                  aria-pressed={done === value}
-                  className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md py-1 text-sm text-sidebar-muted-foreground hover:text-sidebar-foreground aria-pressed:bg-background aria-pressed:text-sidebar-foreground aria-pressed:shadow-xs"
-                  onClick={() => setDone(value)}
-                >
-                  {value ? gt({ context: "completed sidebar projects" })`Done` : gt`In progress`}
-                  {value && (
-                    <Badge size="sm" variant="secondary">
-                      {doneCount}
-                    </Badge>
-                  )}
-                </button>
-              ))}
+            <div className="mt-1">
+              <ToggleGroup
+                variant="segmented"
+                size="segmented"
+                className="w-full"
+                value={[done ? "done" : "active"]}
+                onValueChange={([value]) => {
+                  if (value) setDone(value === "done");
+                }}
+              >
+                {[false, true].map((value) => (
+                  <Toggle
+                    key={String(value)}
+                    value={value ? "done" : "active"}
+                    className="min-w-0 flex-1"
+                  >
+                    {value ? gt({ context: "completed sidebar projects" })`Done` : gt`In progress`}
+                    {value && (
+                      <Badge size="sm" variant="secondary">
+                        {doneCount}
+                      </Badge>
+                    )}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
             </div>
           </SidebarGroup>
         }
@@ -1019,7 +1129,7 @@ export function AssistantSidebar() {
           {done ? (
             <>
               {archivedProjects.length > 0 && (
-                <section>
+                <section className="not-first:mt-2 not-first:border-t not-first:border-sidebar-border not-first:pt-2">
                   <h3 className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`Projects`}</h3>
                   {archivedProjects.map((project) =>
                     historyRow(archivedCoordinators.get(project) ?? null, project),
@@ -1027,7 +1137,7 @@ export function AssistantSidebar() {
                 </section>
               )}
               {archivedThreads.length > 0 && (
-                <section>
+                <section className="not-first:mt-2 not-first:border-t not-first:border-sidebar-border not-first:pt-2">
                   <h3 className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`Threads`}</h3>
                   {archivedThreads.map((thread) => historyRow(thread))}
                 </section>
@@ -1053,10 +1163,10 @@ export function AssistantSidebar() {
                       ? collapsedMatches.has(row.projectKey)
                       : collapsedKeys.includes(row.projectKey)
                   }
-                  completedExpanded={
+                  isExpanded={(key) =>
                     searching
-                      ? !collapsedCompletedMatches.has(row.projectKey)
-                      : expandedCompleted.includes(row.projectKey)
+                      ? !collapsedCompletedMatches.has(key)
+                      : expandedCompleted.includes(key)
                   }
                   toggleCompleted={toggleCompleted}
                   toggle={toggle}
@@ -1133,7 +1243,7 @@ function BugInvestigationSection({
     );
   }
   return (
-    <section>
+    <section className="not-first:mt-2 not-first:border-t not-first:border-sidebar-border not-first:pt-2">
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {rows[0]?.done ? gt`Bug investigations` : gt`Other investigations`}
       </CollapsibleSectionHeader>

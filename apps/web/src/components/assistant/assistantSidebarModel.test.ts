@@ -521,6 +521,22 @@ it("groups investigations by environment and project, falling back to the story 
     expect(model.doneCount).toBe(0);
   }
   expect(buildAssistantSidebarModel({ ...input, query: "absent" }).projects).toEqual([]);
+  expect(
+    buildAssistantSidebarModel({
+      ...input,
+      query: "checkout",
+      bugSnapshot: {
+        ...input.bugSnapshot,
+        cards: input.bugSnapshot.cards.map((card) => ({
+          ...card,
+          columnStatus: "resolved" as const,
+        })),
+      },
+    }),
+  ).toMatchObject({
+    projects: [{ project, activeBugItems: [], completedBugItems: [{ shell: bug }], dot: null }],
+    doneCount: 1,
+  });
   const direct = { ...project, id: bug.projectId, workspaceRoot: "/other" };
   expect(
     buildAssistantSidebarModel({ ...input, projects: [project, direct] }).projects.map(
@@ -534,7 +550,9 @@ it("groups investigations by environment and project, falling back to the story 
   expect(
     buildAssistantSidebarModel({ ...input, shells: [{ ...bug, archivedAt: later }] }),
   ).toMatchObject({
-    projects: [],
+    projects: [
+      { project, activeBugItems: [], completedBugItems: [{ shell: { id: bug.id } }], dot: null },
+    ],
     archivedThreads: [],
     doneCount: 1,
     doneBugItems: [{ label: "Storefront" }],

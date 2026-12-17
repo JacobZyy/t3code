@@ -819,6 +819,12 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
   const nested = sidebar.getByRole("button", { name: /#42 Checkout failure/ });
   const toggle = sidebar.getByRole("button", { name: "Sessions and work items in render" });
   await expect.element(nested).toBeVisible();
+  await expect.element(sidebar.getByRole("heading", { name: "Bug triage" })).toBeVisible();
+  const triage = sidebar.getByRole("button", { name: "Completed triage 2" });
+  await expect.element(triage).toHaveAttribute("aria-expanded", "false");
+  await triage.click();
+  await expect.element(sidebar.getByRole("button", { name: /Old issue/ })).toBeVisible();
+  await triage.click();
   expect(nested.element().getAttribute("data-sidebar-parent")).toBe(
     toggle.element().closest("[data-sidebar-row]")?.getAttribute("data-sidebar-row"),
   );
@@ -827,21 +833,24 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
   await toggle.click();
   await expect.element(nested).toBeVisible();
   await sidebar.getByRole("combobox", { name: "Search threads" }).fill("Storefront");
+  await expect.element(triage).toHaveAttribute("aria-expanded", "true");
   await sidebar.getByRole("button", { name: /Done\s*2/ }).click();
   await sidebar.getByRole("button", { name: /Old issue/ }).click();
   await expectCoordinatorPrompt(resolved.id);
   await sidebar.getByRole("button", { name: /Storefront.*Archived issue/ }).click();
   await expectCoordinatorPrompt(archived.id);
   const filter = sidebar.getByRole("combobox", { name: "Search threads" });
-  await filter.fill("Archived issue");
-  await sidebar.getByRole("button", { name: "Restore" }).click();
-  await filter.fill("Storefront");
+  await filter.fill("");
+  await sidebar.getByRole("button", { name: "In progress" }).click();
+  await expect.element(triage).toHaveAttribute("aria-expanded", "true");
+  const archivedRow = sidebar.getByRole("button", { name: /Archived issue/ });
+  await archivedRow.hover();
+  await archivedRow.getByRole("button", { name: "Restore" }).click();
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({ type: "thread.unarchive", threadId: archived.id }),
     ),
   );
-  await sidebar.getByRole("button", { name: "In progress" }).click();
   await sidebar.getByRole("button", { name: /Checkout failure/ }).click();
   await expectCoordinatorPrompt(bug.id);
   expect(router.state.location.pathname).toBe("/assistant");

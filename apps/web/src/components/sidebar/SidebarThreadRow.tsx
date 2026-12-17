@@ -1643,9 +1643,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className={cn(
               props.prominentProjectName
                 ? // oxlint-disable-next-line shadcn/no-arbitrary-values -- The project headline sits between the 14px thread title and 16px heading.
-                  "truncate text-[15px] font-medium text-sidebar-foreground"
+                  "min-w-0 flex-1 truncate text-[15px] font-medium text-sidebar-foreground"
                 : "truncate font-normal text-secondary-label text-xs",
-              sidebarRowItemFlexClassName(token, titleStretches),
+              !props.prominentProjectName && sidebarRowItemFlexClassName(token, titleStretches),
             )}
             dir={textDirection(props.projectDisplayName)}
           >
@@ -2124,6 +2124,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        props.prominentProjectName && "not-first:mt-2",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2143,7 +2144,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
-            className={rowSurfaceClassName}
+            className={cn(rowSurfaceClassName, props.prominentProjectName && "block min-w-0")}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}

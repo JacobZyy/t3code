@@ -36,6 +36,7 @@ export interface AssistantSidebarProject {
   readonly projectKey: string;
   readonly coordinator: EnvironmentThreadShell | null;
   readonly activeChildThreads: readonly EnvironmentThreadShell[];
+  readonly completedBugItems: readonly BugItem[];
   readonly activeBugItems: readonly BugItem[];
   readonly activeWorkItems: readonly WorkItemProgress[];
   readonly completedItems: readonly AssistantCompletedItem[];
@@ -103,7 +104,7 @@ function threadRow(
   return lastVisitedAt === thread.lastVisitedAt ? thread : { ...thread, lastVisitedAt };
 }
 
-function workItemDot(item: WorkItemProgress): ProjectFolderDot | null {
+export function workItemDot(item: WorkItemProgress): ProjectFolderDot | null {
   if (item.state === "done" || item.state === "cancelled") return null;
   if (matchesJtaoFilter(item, "attention")) return "attention";
   if (
@@ -163,8 +164,9 @@ export function buildAssistantSidebarModel(input: {
   for (const bug of investigations) {
     if (bug.done) {
       if (matchesBug(bug, query)) doneBugItems.push(bug);
-    } else if (!bug.project || bug.project.archivedAt != null) {
-      if (matchesBug(bug, query)) unmatchedBugItems.push(bug);
+    }
+    if (!bug.project || bug.project.archivedAt != null) {
+      if (!bug.done && matchesBug(bug, query)) unmatchedBugItems.push(bug);
     } else {
       const items = bugsByProject.get(bug.project) ?? [];
       items.push(bug);
@@ -210,10 +212,14 @@ export function buildAssistantSidebarModel(input: {
       ? resolveSidebarFolderDot([threadRow(coordinator, input.threadLastVisitedAtById)])
       : null;
 
-    const activeBugItems = (bugsByProject.get(project) ?? []).filter((bug) => {
+    const activeBugItems: BugItem[] = [];
+    const completedBugItems: BugItem[] = [];
+    for (const bug of bugsByProject.get(project) ?? []) {
       if (urgency(bug.dot) > urgency(dot)) dot = bug.dot;
-      return showAll || matchesBug(bug, query);
-    });
+      if (!showAll && !matchesBug(bug, query)) continue;
+      if (bug.done) completedBugItems.push(bug);
+      else activeBugItems.push(bug);
+    }
 
     // Search narrows the rows while the dot still describes the whole coordinator family.
     for (const shell of shells) {
@@ -257,6 +263,7 @@ export function buildAssistantSidebarModel(input: {
     if (
       !showAll &&
       !activeBugItems.length &&
+      !completedBugItems.length &&
       !children.length &&
       !items.length &&
       !completedItems.length &&
@@ -268,6 +275,7 @@ export function buildAssistantSidebarModel(input: {
       projectKey,
       coordinator,
       activeBugItems,
+      completedBugItems,
       activeChildThreads: sortedRows(children),
       activeWorkItems: sortedRows(items),
       completedItems: completedItems.sort((a, b) => completedTime(b) - completedTime(a)),
