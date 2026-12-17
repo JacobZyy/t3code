@@ -98,7 +98,7 @@ function Conversation({
   const { environmentId, threadId } = threadRef;
   const detail = useEnvironmentThread(environmentId, threadId);
   const projection = Option.getOrNull(detail.data);
-  const canSend = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const fetchSlice = useAtomCommand(orchestrationEnvironment.relatedContextSlice, {
     reportFailure: false,
   });
@@ -114,6 +114,7 @@ function Conversation({
     association.kind === "bug"
       ? snapshot?.cards.find((c) => c.id === association.bugId)
       : undefined;
+  const canSend = canOperate && !card?.assistOnly;
   const query =
     association.kind === "work-item"
       ? { workItemId: association.workItemId }

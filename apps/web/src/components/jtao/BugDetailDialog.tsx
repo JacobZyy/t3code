@@ -353,7 +353,7 @@ export function BugDetailDialog({
   // Link changes don't bump the bug timestamp. Prefer the streaming overview on ties.
   const card =
     data?.card && Date.parse(data.card.updatedAt) > Date.parse(selectedCard.updatedAt)
-      ? { ...selectedCard, ...data.card }
+      ? { ...selectedCard, ...data.card, assistOnly: selectedCard.assistOnly ?? false }
       : !selectedCard.matchedRepos?.length &&
           data?.card?.matchedRepos?.length &&
           data.card.updatedAt === selectedCard.updatedAt
@@ -373,7 +373,9 @@ export function BugDetailDialog({
   const storyUrl = project?.meegleStoryUrl;
   const fields = detail?.displayFields ?? [];
   const assignees = detail?.operators?.map(userName).filter(Boolean).join(", ");
-  const operators = detail?.currentOperators?.map(userName).filter(Boolean).join(", ");
+  const operators =
+    selectedCard.currentOperatorNames?.join(", ") ||
+    detail?.currentOperators?.map(userName).filter(Boolean).join(", ");
   const description =
     detail?.cleanDescription ??
     card.description.replace(/<!--[\s\S]*?-->|!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "").trim();
@@ -609,7 +611,7 @@ export function BugDetailDialog({
           </Button>
           <Button variant="outline" onClick={() => onStartThread(mappedCard)}>
             <MessageSquarePlusIcon aria-hidden />
-            <T>Intervene in a T3 thread</T>
+            {card.assistOnly ? <T>Help analyze</T> : <T>Intervene in a T3 thread</T>}
           </Button>
           {canDispatch && (
             <Button

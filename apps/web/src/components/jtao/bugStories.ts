@@ -28,8 +28,10 @@ export type BugStory = ReturnType<typeof storyGroup>;
 
 function addCard(group: BugStory, card: BugCard) {
   group.cards.push(card);
-  if (card.columnStatus !== "resolved") group.unresolved++;
-  if (card.columnStatus === "needs_human") group.needsHuman = true;
+  if (!card.assistOnly) {
+    if (card.columnStatus !== "resolved") group.unresolved++;
+    if (card.columnStatus === "needs_human") group.needsHuman = true;
+  }
   if (group.storyId) {
     if (!group.name) group.name = card.meegleStoryName?.trim() ?? "";
     group.lastActivity = Math.max(

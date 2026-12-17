@@ -150,7 +150,7 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   const bugLabel = gt`Feishu Bug Governance`;
   const bugCounts = bugs.snapshot?.counts;
   const bugTooltip = bugCounts
-    ? gt`Feishu Bug Governance · Total ${{ total: bugCounts.total }} · Needs my input ${{ needsHuman: bugCounts.needsHuman }} · Awaiting my retest ${{ pendingVerify: bugCounts.pendingVerify }}`
+    ? gt`Feishu Bug Governance · Total ${{ total: bugCounts.total - (bugCounts.assistOnly ?? 0) }} · Needs my input ${{ needsHuman: bugCounts.needsHuman }} · Awaiting my retest ${{ pendingVerify: bugCounts.pendingVerify }}`
     : bugLabel;
   const bugsNeedInput = (bugCounts?.needsHuman ?? 0) > 0;
   const bugsNeedRetest = (bugCounts?.pendingVerify ?? 0) > 0;

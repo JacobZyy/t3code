@@ -150,6 +150,8 @@ export interface BugCard {
   readonly title: string;
   readonly description: string;
   readonly reporter: string;
+  readonly assistOnly?: boolean;
+  readonly currentOperatorNames?: readonly string[];
   readonly columnStatus: BugColumnStatus;
   readonly boundaryVerdict: BugBoundaryVerdict;
   readonly boundaryReason: string;
@@ -221,6 +223,7 @@ export interface BugDetailResponse {
 }
 
 interface BugCounts {
+  readonly assistOnly?: number;
   readonly total: number;
   readonly triaging: number;
   readonly fixing: number;

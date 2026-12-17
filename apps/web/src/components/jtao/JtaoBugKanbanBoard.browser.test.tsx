@@ -37,6 +37,8 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { ToastProvider } from "../ui/toast";
 import { JtaoBugKanbanBoard } from "./JtaoBugKanbanBoard";
+import { useBugStories } from "./bugStories";
+import { refreshBugOverview } from "./bugStore";
 import type {
   BotRegistrationStatus,
   BugBridgeConfig,
@@ -1385,6 +1387,13 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   await fixing.getByRole("button", { name: "Resolve" }).click();
   await expect.element(reason).toHaveValue(BUG.resolutionReasonDraft);
   await expect.element(reply).not.toBeChecked();
+  const advanced = dialog.getByRole("button", { name: "Advanced options" });
+  await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
+  await advanced.click();
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }))
+    .toHaveValue("");
+  await dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }).fill("123");
   await reply.click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(resolve).not.toHaveBeenCalled();
@@ -1396,12 +1405,7 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   await resolved.hover();
   await commands.pointerUp();
   await expect.element(dialog.getByText("Auto-fixing")).toBeVisible();
-  const advanced = dialog.getByRole("button", { name: "Advanced options" });
   await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
-  await advanced.click();
-  await expect
-    .element(dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }))
-    .toHaveValue("");
   await expect.element(reply).not.toBeChecked();
   await reason.fill("Retested checkout. The address edit keeps the selected variant.");
   await dialog.getByRole("button", { name: "Confirm resolution" }).click();
@@ -1699,9 +1703,18 @@ it("keeps bug navigation and selection separate from work items", async () => {
     triageSummary: "",
     decisionQuestions: ["Should the full name wrap?"],
   } satisfies BugCard;
-  using _fetch = stubBugRequests(() => bugSnapshot([BUG, needsInput]), {
-    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card: needsInput }),
-  });
+  const snapshot = bugSnapshot([BUG, needsInput]);
+  const assist = { ...BUG, id: "assist", title: "Order history", assistOnly: true };
+  using _fetch = stubBugRequests(
+    () => ({
+      ...snapshot,
+      cards: [...snapshot.cards, assist],
+      counts: { ...snapshot.counts, total: 3, assistOnly: 1 },
+    }),
+    {
+      "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card: needsInput }),
+    },
+  );
   await using screen = await render(
     <SharedTooltipProvider>
       <BugNavigationView />
@@ -1760,7 +1773,7 @@ it("keeps bug navigation and selection separate from work items", async () => {
   expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
   await bugs.click();
   expect(router.state.location.href).toBe("/jtao?mode=bugs");
-  await expect.element(screen.locator.getByRole("region")).toHaveLength(6);
+  await expect.element(screen.locator.getByRole("region")).toHaveLength(7);
 });
 
 it("intersects the active status with the session, story or single repository across work item views", async () => {
@@ -1996,7 +2009,7 @@ it("isolates story boards in a shared repo and keeps archived bugs accessible", 
     .element(select("Track orders").getByRole("img", { name: "Needs my input" }))
     .toBeVisible();
   await expect.element(articles).toHaveLength(2);
-  await expect.element(board.getByRole("region")).toHaveLength(6);
+  await expect.element(board.getByRole("region")).toHaveLength(7);
   expect(router.state.location.search).toEqual({ mode: "bugs", story: "commerce:124" });
   await select("Bind story").click();
   const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
@@ -2223,4 +2236,66 @@ it("dispatches a Solo fix for verified frontend bugs from the card and detail di
         .getByRole("article", { name: readyCard.title }),
     )
     .toBeVisible();
+});
+
+it("keeps assistance read-only until reassignment and opens only an analysis draft", async () => {
+  const { environmentId, id: projectId } = LOCAL_PROJECT;
+  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
+  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
+  let card: BugCard = {
+    ...BUG,
+    columnStatus: "needs_human",
+    assistOnly: true,
+    currentOperatorNames: ["Alex", "Lee"],
+  };
+  const link = vi.fn(() => Response.json(card));
+  using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/threads/link": link,
+    "/api/jtao-bridge/bugs/detail": () =>
+      Response.json({
+        ok: true,
+        cached: true,
+        card,
+        detail: { workItemId: "42", cleanDescription: "Cached issue" },
+      }),
+  });
+  function Counts() {
+    const { selected } = useBugStories();
+    return <output>{JSON.stringify([selected.unresolved, selected.needsHuman])}</output>;
+  }
+  await using screen = await render(
+    <>
+      <Counts />
+      <LocalBugBoard />
+    </>,
+  );
+  const column = screen.getByRole("region", { name: "Can assist" });
+  await expect.element(column.getByText(/Alex, Lee/)).toBeVisible();
+  await expect.element(screen.getByText("[0,false]")).toBeInTheDocument();
+  const writes = /Move bug|Resolve|Dispatch Solo|Re-triage|Intervene|Link thread|Link work item/i;
+  await expect.element(column.getByRole("button", { name: writes })).not.toBeInTheDocument();
+  await column.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  await expect.element(dialog.getByText("Cached issue")).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: writes })).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("tab", { name: "Conversation" })).toBeVisible();
+  expect(screen.router!.state.location.pathname).not.toBe("/assistant");
+  await dialog.getByRole("button", { name: "Help analyze" }).click();
+  using draft = readBugDraft(projectId);
+  expect(draft.prompt).toContain("Read-only analysis");
+  expect(draft.prompt).toContain("Alex, Lee");
+  expect(draft.prompt).toContain("Do not modify files");
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(draft.draftId)?.associations,
+  ).toMatchObject([{ kind: "bug", bugId: BUG.id }]);
+  expect(screen.router!.state.location.pathname).toBe("/assistant");
+  expect(link).not.toHaveBeenCalled();
+  card = BUG;
+  await act(async () => {
+    await refreshBugOverview();
+  });
+  await expect.element(screen.getByText("[1,false]")).toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: BUG.title })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Resolve" })).toBeVisible();
+  await expect.element(column.getByText(BUG.title)).not.toBeInTheDocument();
 });

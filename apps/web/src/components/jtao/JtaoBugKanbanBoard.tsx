@@ -19,6 +19,7 @@ import {
   ClipboardCheckIcon,
   CloudDownloadIcon,
   GripVerticalIcon,
+  HandHelpingIcon,
   InboxIcon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
@@ -73,11 +74,17 @@ const COLUMNS = [
     icon: CheckCircle2Icon,
     tone: "text-success-foreground",
   },
+  { id: "assist", label: msg("Can assist"), icon: HandHelpingIcon, tone: "text-info-foreground" },
 ] as const;
+
+function boardColumn(card: BugCard) {
+  return card.assistOnly ? "assist" : card.columnStatus;
+}
 
 type BugDialog = { kind: "detail" | "resolve"; id: string };
 
 function isResolvable(card: BugCard) {
+  if (card.assistOnly) return false;
   return (
     card.externalSyncStatus === "sync_failed" ||
     (card.columnStatus !== "resolved" && card.externalSyncStatus !== "syncing")
@@ -167,13 +174,18 @@ function BugBoardCard({
           </Badge>
         )}
       </div>
+      {card.assistOnly && (
+        <p className="text-xs wrap-anywhere text-muted-foreground">
+          {gt`Current operators`}: {card.currentOperatorNames?.join(", ") || gt`Unknown`}
+        </p>
+      )}
       <BugLinks card={card} canOperate={canOperate} />
       {(card.columnStatus !== "resolved" || (retry && canOperate)) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {card.columnStatus !== "resolved" && (
             <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
               <MessageSquarePlusIcon aria-hidden />
-              <T>Intervene in a T3 thread</T>
+              {card.assistOnly ? <T>Help analyze</T> : <T>Intervene in a T3 thread</T>}
             </Button>
           )}
           {canOperate && canDispatchSoloFix(card) && (
@@ -254,7 +266,7 @@ function BugBoardColumn({
             key={card.id}
             card={card}
             focused={focusedBugId === card.id}
-            canOperate={canOperate}
+            canOperate={canOperate && !card.assistOnly}
             dispatching={dispatchingIds.has(card.id)}
             onDispatchFix={onDispatchFix}
             onOpenDialog={onOpenDialog}
@@ -310,9 +322,13 @@ export function JtaoBugKanbanBoard({
   const nextSync = nextPollAt && parseTimestampDate(nextPollAt)?.toTimeString().slice(0, 5);
   const draggedCard = cards.find((card) => card.id === draggingId);
   const selectedCard = cards.find((card) => card.id === dialog?.id);
-  if (dialog && !selectedCard) setDialog(null);
-  const sourceColumn = COLUMNS.find((column) => column.id === selectedCard?.columnStatus);
-  const buckets: Record<BugColumnStatus, BugCard[]> = {
+  if (dialog && (!selectedCard || (dialog.kind === "resolve" && selectedCard.assistOnly)))
+    setDialog(null);
+  const sourceColumn = COLUMNS.find(
+    (column) => selectedCard && column.id === boardColumn(selectedCard),
+  );
+  const buckets: Record<BugColumnStatus | "assist", BugCard[]> = {
+    assist: [],
     triaging: [],
     fixing: [],
     needs_human: [],
@@ -320,7 +336,7 @@ export function JtaoBugKanbanBoard({
     pending_verify: [],
     resolved: [],
   };
-  for (const card of cards) buckets[card.columnStatus].push(card);
+  for (const card of cards) buckets[boardColumn(card)].push(card);
 
   async function syncBoard() {
     if (!canOperate || syncing) return;
@@ -354,7 +370,7 @@ export function JtaoBugKanbanBoard({
   }
 
   async function dispatchFix(card: BugCard) {
-    if (!canOperate || dispatchingIds.has(card.id)) return false;
+    if (!canOperate || card.assistOnly || dispatchingIds.has(card.id)) return false;
     setDispatchingIds((current) => new Set(current).add(card.id));
     let dispatched = false;
     try {
@@ -483,7 +499,7 @@ export function JtaoBugKanbanBoard({
             onDragEnd={handleDrop}
           >
             <div key={selectedKey} className="min-h-0 flex-1 overflow-x-auto">
-              <div className="grid h-full grid-cols-[repeat(6,minmax(20rem,1fr))] gap-2.5">
+              <div className="grid h-full grid-cols-[repeat(7,minmax(20rem,1fr))] gap-2.5">
                 {COLUMNS.map((column) => (
                   <BugBoardColumn
                     key={column.id}
@@ -524,7 +540,7 @@ export function JtaoBugKanbanBoard({
             card={selectedCard}
             projects={snapshot.projects}
             sourceColumnLabel={m(sourceColumn.label)}
-            canOperate={canOperate}
+            canOperate={canOperate && !selectedCard.assistOnly}
             canResolve={canOperate && isResolvable(selectedCard)}
             dispatching={dispatchingIds.has(selectedCard.id)}
             onClose={() => setDialog(null)}
@@ -536,7 +552,7 @@ export function JtaoBugKanbanBoard({
             }}
           />
         )}
-        {dialog?.kind === "resolve" && selectedCard && sourceColumn && (
+        {dialog?.kind === "resolve" && selectedCard && !selectedCard.assistOnly && sourceColumn && (
           <BugResolveDialog
             key={`${selectedCard.id}:${selectedCard.meegleProjectKey}`}
             card={selectedCard}
