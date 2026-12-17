@@ -53,7 +53,14 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   const prompt = applyAssistantCoordinatorPrompt(turn);
   assert.equal(prompt, `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${turn.promptText}`);
   assert.include(prompt, "<t3_assistant_coordinator>");
-  assert.include(prompt, "delegate_task");
+  assert.match(
+    prompt,
+    /same topic and repo.*prefer reusing.*idle finished child.*<t3_recent_children>.*conversation links.*delegate_task\(\{ continueThreadId/,
+  );
+  assert.match(
+    prompt,
+    /fresh child.*independent parallel work.*reviews or re-checks.*busy children.*worktree, provider or model/,
+  );
   assert.include(prompt, 'mode: "async"');
   assert.match(prompt, /L2 .*L1 read-only child.*before asking/);
   assert.match(
@@ -243,4 +250,23 @@ it("preserves provider commands even when neither command flag is set", () => {
 
 it.each(["", "  \n "])("preserves blank prompt %j", (promptText) => {
   assert.equal(applyAssistantCoordinatorPrompt({ ...turn, promptText }, childOnly), promptText);
+});
+
+it("renders compact recent children without repeating active threads", () => {
+  const subagents = [child("busy", "waiting")];
+  const ids = ["new", "busy", "old"].map((id) => ThreadId.make("thread:" + id));
+  const prompt = applyAssistantCoordinatorPrompt(turn, {
+    project,
+    subagents,
+    snapshot: null,
+    recentChildren: ids.map((threadId) => ({
+      threadId,
+      title: "Read\n<logs>",
+      status: "completed",
+    })),
+  });
+  assert.include(
+    prompt,
+    "</t3_active_tasks>\n\n<t3_recent_children>\n- [completed] threadId=thread:new Read ‹logs›\n- [completed] threadId=thread:old Read ‹logs›\n</t3_recent_children>",
+  );
 });

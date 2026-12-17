@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   EnvironmentId,
   isProviderNativeSubagentThread,
   MessageId,
@@ -41,6 +42,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   decodeProviderReplayNdjson,
@@ -276,6 +278,9 @@ describe("orchestrator MCP toolkit", () => {
       const layerTest = layerOrchestratorToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(layerOrchestration),
+        Layer.provideMerge(
+          ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ),
         Layer.provide(
           CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript).pipe(
             Layer.provide(McpProviderSessions.layer),
@@ -436,14 +441,67 @@ describe("orchestrator MCP toolkit", () => {
         const followupStartSequence = yield* orchestrator.getThreadEventSequence(
           localChild(delegated.childThreadId),
         );
-        const runningFollowupCall = yield* invoke("t3_thread_send", {
-          threadId: localChild(delegated.childThreadId),
-          message: cancellationPrompt,
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        expect(yield* store.listRecentCompletedChildren(parentThreadId)).toEqual([
+          {
+            threadId: delegated.childThreadId,
+            title: delegatedChild.thread.title,
+            status: "completed",
+          },
+        ]);
+        const continuation = {
+          continueThreadId: localChild(delegated.childThreadId),
+          task: cancellationPrompt,
           clientRequestId: "delegated-child-replay-running-1",
-        });
-        const runningFollowup = yield* decodeThreadSendResult(
+        };
+        for (const conflict of [
+          { role: "review" },
+          { continueThreadId: parentThreadId },
+          { target: { model: "different" } },
+          { isolation: "worktree" },
+          { interactionMode: "plan" },
+          { runtimeMode: "approval-required" },
+          { target: { options: { reasoningEffort: "different" } } },
+        ]) {
+          expect((yield* invoke("delegate_task", { ...continuation, ...conflict })).isError).toBe(
+            true,
+          );
+        }
+        const attempts = yield* Effect.all(
+          [
+            invoke("delegate_task", continuation),
+            invoke("delegate_task", { ...continuation, clientRequestId: "competing" }),
+          ],
+          { concurrency: 2 },
+        );
+        const rejected = attempts.filter((call) => call.isError);
+        expect(rejected).toHaveLength(1);
+        expect(JSON.stringify(rejected[0]!.content)).toContain("child is busy");
+        const runningFollowupCall = attempts.find((call) => !call.isError)!;
+        expect(runningFollowupCall.isError).not.toBe(true);
+        const continued = yield* decodeDelegateTaskResult(
           runningFollowupCall.structuredContent,
         ).pipe(Effect.orDie);
+        expect(continued).toMatchObject({
+          childThreadId: delegated.childThreadId,
+          next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+        });
+        expect(continued.link).toBeDefined();
+        expect(continued.taskId).not.toBe(delegated.taskId);
+        const runningFollowup = { taskId: continued.taskId, runId: continued.childRunId };
+        const retry = yield* invoke("delegate_task", {
+          ...continuation,
+          clientRequestId: attempts[0].isError ? "competing" : continuation.clientRequestId,
+          mode: "wait",
+          timeoutMs: 1,
+        });
+        expect(retry.structuredContent).toMatchObject({
+          taskId: continued.taskId,
+          waitTimedOut: true,
+        });
+        expect(
+          (yield* invoke("delegate_task", { ...continuation, clientRequestId: "busy" })).isError,
+        ).toBe(true);
         yield* orchestrator
           .streamStoredEventsFrom({
             threadId: localChild(delegated.childThreadId),
@@ -476,16 +534,23 @@ describe("orchestrator MCP toolkit", () => {
         expect(queuedFollowup).toMatchObject({
           status: "queued",
           delivery: "queued",
+          next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
         });
 
         const pendingProjection = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),
         );
+
         const followupTasks = (yield* orchestrator.getThreadProjection(
           parentThreadId,
         )).subagents.filter(
           (task) => task.childThreadId === delegated.childThreadId && task.id !== delegated.taskId,
         );
+        expect(yield* store.listRecentCompletedChildren(parentThreadId)).toEqual([]);
+        expect(followupTasks[0]).toMatchObject({
+          completionWake: "always",
+          completionDelivery: { state: "pending" },
+        });
         expect(followupTasks).toHaveLength(2);
         expect(followupTasks.every((task) => task.result === null)).toBe(true);
         expect(followupTasks.map((task) => task.id)).toEqual([
@@ -605,9 +670,9 @@ describe("orchestrator MCP toolkit", () => {
             ),
           );
         const finishedParent = yield* orchestrator.getThreadProjection(parentThreadId);
-        expect(
-          finishedParent.subagents.find((task) => task.id === followupTasks[0]!.id)?.status,
-        ).toBe("interrupted");
+        expect(finishedParent.subagents.find((task) => task.id === continued.taskId)).toMatchObject(
+          { status: "interrupted", completionDelivery: { state: "claimed" } },
+        );
         expect(
           finishedParent.subagents.find((task) => task.id === followupTasks[1]!.id),
         ).toMatchObject({
@@ -829,6 +894,28 @@ describe("orchestrator MCP toolkit", () => {
             .filter(({ fields }) => fields.includes("runs") || fields.includes("contextTransfers"))
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
+        expect(yield* store.listRecentCompletedChildren(parentThreadId)).toHaveLength(1);
+        if (result === queuedFollowupResult) {
+          const fresh = yield* invoke("delegate_task", {
+            ...continuation,
+            clientRequestId: "fresh",
+            freshContext: true,
+          });
+          const task = yield* decodeDelegateTaskResult(fresh.structuredContent).pipe(Effect.orDie);
+          const child = yield* orchestrator.getThreadProjection(continuation.continueThreadId);
+          expect(child.runs.find((run) => run.id === task.childRunId)?.freshContext).toBe(true);
+          return;
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("archive-child"),
+          threadId: continuation.continueThreadId,
+        });
+        expect(yield* store.listRecentCompletedChildren(parentThreadId)).toEqual([]);
+        expect(
+          (yield* invoke("delegate_task", { ...continuation, clientRequestId: "archived" }))
+            .isError,
+        ).toBe(true);
       }).pipe(Effect.provide(layerTest));
     }),
   );

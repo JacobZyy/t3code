@@ -1,3 +1,4 @@
+import { CHILD_BUSY_RUN_STATUSES, isTerminalTaskStatus } from "./delegatedTaskStatus.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -345,6 +346,15 @@ export class OrchestratorProviderAdapterError extends Schema.TaggedError<Orchest
   }
 }
 
+export class OrchestratorChildBusyError extends Schema.TaggedError<OrchestratorChildBusyError>()(
+  "OrchestratorChildBusyError",
+  { commandId: CommandId, threadId: ThreadId },
+) {
+  override get message(): string {
+    return "This child is busy or unavailable. Wait for completion or omit continueThreadId to start a fresh child.";
+  }
+}
+
 export class OrchestratorSubagentThreadReadOnlyError extends Schema.TaggedError<OrchestratorSubagentThreadReadOnlyError>()(
   "OrchestratorSubagentThreadReadOnlyError",
   { commandId: CommandId, threadId: ThreadId },
@@ -467,6 +477,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorProviderAdapterError,
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorCommandIdConflictError,
+  OrchestratorChildBusyError,
   OrchestratorSubagentThreadReadOnlyError,
   OrchestratorThreadMovedError,
   OrchestratorThreadAboveModeLimitError,
@@ -479,8 +490,11 @@ export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }> & {
   readonly allowAlreadySettled?: true;
 };
-type DispatchCommand =
-  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
+export type DispatchCommand =
+  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" | "message.dispatch" }>
+  | (Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }> & {
+      readonly requireIdleChild?: true;
+    })
   | RunInterruptCommand;
 
 export interface OrchestratorV2DispatchResult {
@@ -19102,6 +19116,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     if (Option.isSome(existingReceipt)) {
       return yield* replayCommandReceipt(command, existingReceipt.value);
+    }
+
+    // Admit a continuation under the child's dispatch lock, after replay and before queue release.
+    if (command.type === "message.dispatch" && command.requireIdleChild) {
+      const child = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], {
+          runStatuses: CHILD_BUSY_RUN_STATUSES,
+          runtimeRequestStatuses: ["pending"],
+        })
+        .pipe(mapDispatchError(command));
+      const parentId = child.thread.lineage.parentThreadId;
+      const tasks =
+        parentId === null || parentId !== command.senderThreadId
+          ? []
+          : (yield* projectionStore
+              .getThreadRecords(parentId, ["subagents"], {
+                subagentChildThreadIds: [command.threadId],
+              })
+              .pipe(mapDispatchError(command))).subagents.filter(
+              (task) => task.origin === "app_owned" && task.childThreadId === command.threadId,
+            );
+      if (
+        child.thread.archivedAt !== null ||
+        child.thread.deletedAt != null ||
+        child.thread.lineage.relationshipToParent !== "subagent" ||
+        child.runs.length ||
+        child.runtimeRequests.length ||
+        !tasks.length ||
+        tasks.some((task) => !isTerminalTaskStatus(task.status))
+      ) {
+        return yield* new OrchestratorChildBusyError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+        });
+      }
     }
 
     // Recheck under the lock; the user may have raised modes since sender preflight.

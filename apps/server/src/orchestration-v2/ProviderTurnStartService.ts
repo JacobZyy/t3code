@@ -950,7 +950,10 @@ export const layer: Layer.Layer<
               Effect.orElseSucceed(() => undefined),
             )
           : leaseProject;
-      return { subagents, project, snapshot };
+      const recentChildren = yield* projectionStore
+        .listRecentCompletedChildren(thread.id)
+        .pipe(Effect.orElseSucceed(() => []));
+      return { subagents, project, snapshot, recentChildren };
     });
 
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (

@@ -1,3 +1,4 @@
+import { CHILD_BUSY_RUN_STATUSES, TERMINAL_TASK_STATUSES } from "./delegatedTaskStatus.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
@@ -737,6 +738,14 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getSubagentCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
+  readonly listRecentCompletedChildren: (threadId: ThreadId) => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly title: string;
+      readonly status: "completed";
+    }>,
+    ProjectionStoreV2Error
+  >;
   /** Child threads of the thread's app-owned tasks, in task order, without decoding the tasks. */
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
@@ -8700,6 +8709,42 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.map((rows) => rows[0]?.count ?? 0),
         Effect.mapError(controlReadError(threadId)),
       );
+    const listRecentCompletedChildren: ProjectionStoreV2Shape["listRecentCompletedChildren"] = (
+      threadId,
+    ) =>
+      sql<{ readonly thread_id: string; readonly title: string }>`
+        WITH tasks AS (
+          SELECT child_thread_id, status, updated_at,
+            ROW_NUMBER() OVER (PARTITION BY child_thread_id ORDER BY updated_at DESC, rowid DESC) AS position,
+            MAX(status NOT IN ${sql.in(TERMINAL_TASK_STATUSES)}) OVER (PARTITION BY child_thread_id) AS busy
+          FROM orchestration_v2_projection_subagents
+          WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
+        )
+        SELECT child.thread_id, child.title
+        FROM tasks JOIN orchestration_v2_projection_threads child ON child.thread_id = tasks.child_thread_id
+        WHERE tasks.position = 1 AND tasks.status = 'completed' AND NOT tasks.busy
+          AND child.archived_at IS NULL AND child.deleted_at IS NULL
+          AND json_extract(child.payload_json, '$.lineage.parentThreadId') = ${threadId}
+          AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs
+            WHERE thread_id = child.thread_id AND status IN ${sql.in(CHILD_BUSY_RUN_STATUSES)}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests
+            WHERE thread_id = child.thread_id AND status = 'pending'
+          )
+        ORDER BY tasks.updated_at DESC, child.thread_id LIMIT 5
+      `.pipe(
+        Effect.map((rows) =>
+          rows.map((row) => ({
+            threadId: ThreadId.make(row.thread_id),
+            title: row.title,
+            status: "completed" as const,
+          })),
+        ),
+        Effect.mapError(controlReadError(threadId)),
+      );
     const listAppOwnedChildThreadIds: ProjectionStoreV2Shape["listAppOwnedChildThreadIds"] = (
       threadId,
     ) =>
@@ -13082,6 +13127,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),
+      listRecentCompletedChildren: readOnReader(listRecentCompletedChildren),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),

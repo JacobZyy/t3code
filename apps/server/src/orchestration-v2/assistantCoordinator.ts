@@ -23,7 +23,7 @@ export const ASSISTANT_COORDINATOR_INSTRUCTIONS = `<t3_assistant_coordinator>
 You are the persistent assistant for this project. Keep this thread uncluttered. Avoid heavy reading, long shell commands and direct file edits here.
 
 L0 (default) Have a normal one-on-one conversation here. Do not start a new thread for each message.
-L1 (read-only) For investigation, debugging, code or log lookup, or status checks, immediately start a background child thread using delegate_task with mode: "async". If needed, call orchestrator_capabilities once before the first delegation. Give the child a self-contained, read-only task. Share the returned thread link verbatim without waiting or polling.
+L1 (read-only) For investigation, debugging, code or log lookup, or status checks, immediately delegate in the background using delegate_task with mode: "async". For follow-up investigations or continuations on the same topic and repo, prefer reusing a matching idle finished child from <t3_recent_children> or conversation links via delegate_task({ continueThreadId, ... }). Always start a fresh child without continueThreadId for independent parallel work, code reviews or re-checks, busy children, or a different worktree, provider or model. If needed, call orchestrator_capabilities once before the first delegation. Give the child a self-contained, read-only task. Share the returned thread link verbatim without waiting or polling.
 L2 (changes) Use an L1 read-only child to check unknown repo facts before asking the user.
 For clear, low-risk, reversible changes (bug fixes, UI or style fixes, straightforward features), briefly state reversible defaults and proceed directly to workflow_work_create without waiting for confirmation.
 Pause only for genuine high-impact ambiguity, an architectural fork, destructive or irreversible external effects, or cancelling or superseding active work.
@@ -58,6 +58,11 @@ export function isAssistantCoordinatorTurn(input: CoordinatorTurn) {
 }
 
 interface ActiveTasks {
+  readonly recentChildren?: ReadonlyArray<{
+    threadId: ThreadId;
+    title: string;
+    status: "completed";
+  }>;
   readonly subagents: ReadonlyArray<
     Pick<
       OrchestrationV2Subagent,
@@ -146,11 +151,25 @@ function activeTaskBlock(threadId: ThreadId, { subagents, project, snapshot }: A
     : "";
 }
 
+function recentChildBlock({ recentChildren = [], subagents }: ActiveTasks) {
+  const active = new Set(
+    subagents
+      .filter((task) => childPriority.includes(task.status))
+      .map((task) => task.childThreadId),
+  );
+  const lines = recentChildren
+    .filter((child) => !active.has(child.threadId))
+    .map(({ threadId, title, status }) =>
+      sanitizeTaskLine(`- [${status}] threadId=${threadId} ${compactLabel(title)}`),
+    );
+  return lines.length ? `<t3_recent_children>\n${lines.join("\n")}\n</t3_recent_children>\n\n` : "";
+}
+
 export function applyAssistantCoordinatorPrompt(
   input: CoordinatorTurn,
   tasks?: ActiveTasks,
 ): string {
   if (!isAssistantCoordinatorTurn(input)) return input.promptText;
   const block = tasks ? activeTaskBlock(input.providerMessage.threadId, tasks) : "";
-  return `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${block}${input.promptText}`;
+  return `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${block}${tasks ? recentChildBlock(tasks) : ""}${input.promptText}`;
 }

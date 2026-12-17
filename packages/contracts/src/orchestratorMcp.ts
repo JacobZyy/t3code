@@ -191,6 +191,18 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
+  continueThreadId: Schema.optional(
+    ThreadId.annotate({
+      description:
+        'Reuse your idle, finished child thread for a same-topic follow-up. Never for role: "review", re-checks or busy children. Keep checkout, provider, model and modes unchanged.',
+    }),
+  ),
+  freshContext: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "With continueThreadId, start a new provider session without earlier context in the same thread.",
+    }),
+  ),
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
@@ -643,6 +655,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   messageId: MessageId,
   runId: RunId,
   taskId: Schema.optional(NodeId),
+  next: Schema.optional(OrchestratorMcpRunningTaskNext),
   status: OrchestrationV2RunStatus,
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
   /** With `steered`: whether the provider has read the message yet. */
