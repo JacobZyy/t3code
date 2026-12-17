@@ -49,24 +49,39 @@ export function contextReplyChainRunIds(
 }
 
 // Older MCP results can be a JSON string or a text content block.
-function toolWorkItemId(value: unknown, depth = 0): string | undefined {
-  if (depth > 5) return;
+function toolWorkItemId(value: unknown, generic = false, depth = 0): string | undefined {
+  // MCP result.content[].text can itself encode a JSON data.workItem envelope.
+  if (depth > 8) return;
   if (typeof value === "string" && /^\s*(?:\[|\{)/.test(value)) {
     try {
-      return toolWorkItemId(JSON.parse(value), depth + 1);
+      return toolWorkItemId(JSON.parse(value), generic, depth + 1);
     } catch {
       return;
     }
   }
   if (!value || typeof value !== "object") return;
-  if (Array.isArray(value)) return toolWorkItemId(value[0], depth + 1);
+  if (Array.isArray(value)) {
+    for (const block of value) {
+      const id = toolWorkItemId(block, generic, depth + 1);
+      if (id) return id;
+    }
+    return;
+  }
   const data = value as Record<string, unknown>;
-  for (const key of ["work_item_id", "id"]) {
+  for (const key of generic ? ["id"] : ["work_item_id", "workItemId"]) {
     const id = data[key];
     if (typeof id === "string" && id.trim()) return id.trim();
   }
-  for (const key of ["structuredContent", "result", "data", "work_item", "content", "text"]) {
-    const id = toolWorkItemId(data[key], depth + 1);
+  for (const key of [
+    "structuredContent",
+    "result",
+    "data",
+    "work_item",
+    "workItem",
+    "content",
+    "text",
+  ]) {
+    const id = toolWorkItemId(data[key], generic, depth + 1);
     if (id) return id;
   }
   return undefined;
@@ -152,7 +167,12 @@ export function buildContextReplyChainIndex(
       item.type === "dynamic_tool" &&
       /(?:^|__|[./:])(?:scheduler|workflow)_/.test(item.toolName ?? "")
     ) {
-      const workItemId = toolWorkItemId(item.input) ?? toolWorkItemId(item.output);
+      const workItemId =
+        toolWorkItemId(item.input) ??
+        toolWorkItemId(item.output) ??
+        (/(?:^|__|[./:])workflow_work_create$/.test(item.toolName ?? "")
+          ? toolWorkItemId(item.output, true)
+          : undefined);
       if (workItemId) group("work:" + workItemId, id);
     }
     if (item.type === "subagent" && item.childThreadId) group("child:" + item.childThreadId, id);

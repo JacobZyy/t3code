@@ -5,6 +5,11 @@ import type {
   RelatedContextSlice,
   RunId,
 } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_ID_LENGTH,
+  RELATED_RESPONSE_PREVIEW_LENGTH,
+} from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { collectRelatedContextRuns } from "@t3tools/shared/contextReplyChain";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 
@@ -25,6 +30,25 @@ export function buildRelatedContextSlice(
   // Reserve the envelope and count separators as each row is admitted.
   let remaining = MAX_BYTES - 128;
   const rowBytes = (row: unknown) => Buffer.byteLength(JSON.stringify(row)) + 1;
+  const related = new Set(ids);
+  const answer = projection.turnItems.findLast(
+    (item) => item.type === "assistant_message" && item.runId && related.has(item.runId),
+  );
+  let latestResponse: RelatedContextSlice["latestResponse"];
+  if (
+    answer?.type === "assistant_message" &&
+    answer.id.length <= ASSISTANT_CITATION_MAX_ID_LENGTH &&
+    answer.messageId.length <= ASSISTANT_CITATION_MAX_ID_LENGTH
+  ) {
+    const text = answer.text.trimStart();
+    const limit = RELATED_RESPONSE_PREVIEW_LENGTH;
+    latestResponse = {
+      id: answer.id,
+      messageId: answer.messageId,
+      text: text.slice(0, splitsSurrogatePair(text, limit) ? limit - 1 : limit),
+    };
+    remaining -= rowBytes(latestResponse);
+  }
   const candidates = projection.runs.filter((run) => selected.has(run.id));
   const byId = new Map(candidates.map((run) => [run.id, run]));
   const entryByRun = new Map<RunId, string>();
@@ -67,5 +91,12 @@ export function buildRelatedContextSlice(
     runs.push(run);
     anchors.push({ runId: run.id, entryId });
   }
-  return { runs, turnItems, anchors, totalRunCount: ids.length, truncated };
+  return {
+    runs,
+    turnItems,
+    anchors,
+    totalRunCount: ids.length,
+    truncated,
+    ...(latestResponse && { latestResponse }),
+  };
 }

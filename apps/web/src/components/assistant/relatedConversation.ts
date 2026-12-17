@@ -39,9 +39,10 @@ export function bugContext(id: string, title = id): BugContextRecord {
 export function relatedReplyContext(
   ref: ScopedThreadRef,
   association: Association,
-  slice: Pick<RelatedContextSlice, "turnItems">,
+  slice: Pick<RelatedContextSlice, "turnItems" | "latestResponse">,
 ) {
-  const latest = slice.turnItems.findLast((item) => item.type === "assistant_message");
+  const latest =
+    slice.latestResponse ?? slice.turnItems.findLast((item) => item.type === "assistant_message");
   const opening =
     latest && captureAssistantMessageOpening(null, latest.text.trim() || latest.messageId);
   const replyTo =
@@ -53,6 +54,50 @@ export function relatedReplyContext(
       subagents: [],
     });
   return { version: 1 as const, records: replyTo ? [association, replyTo] : [association] };
+}
+
+export function createRelatedConversationLoader(load: (signal: AbortSignal) => Promise<void>) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = false;
+  let pending = false;
+  let lastKey: string | undefined;
+
+  async function read() {
+    active = true;
+    pending = false;
+    try {
+      await load(controller.signal);
+    } finally {
+      active = false;
+      if (pending && !controller.signal.aborted) schedule();
+    }
+  }
+
+  function schedule() {
+    if (active) {
+      pending = true;
+    } else if (timer === undefined) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        void read();
+      }, 200);
+    }
+  }
+
+  return {
+    refresh(key: string) {
+      if (key === lastKey) return;
+      const initial = lastKey === undefined;
+      lastKey = key;
+      if (initial) void read();
+      else schedule();
+    },
+    dispose() {
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
 }
 
 export function associationSearch(association: Association | null, narrow: boolean) {

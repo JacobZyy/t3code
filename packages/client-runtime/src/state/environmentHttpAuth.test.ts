@@ -107,6 +107,14 @@ const THREAD = {
   snapshotSequence: 2,
   projection: v2Projection,
 } satisfies OrchestrationV2ThreadDetailSnapshot;
+const RELATED_SLICE = {
+  runs: [],
+  turnItems: [],
+  anchors: [],
+  totalRunCount: 1,
+  truncated: true,
+  latestResponse: { id: "large", messageId: "answer", text: "Opening" },
+};
 const TRANSCRIPT = {
   threadId: v2Projection.thread.id,
   title: v2Projection.thread.title,
@@ -247,8 +255,8 @@ const LOADERS: ReadonlyArray<{
     name: "related context",
     method: "POST",
     path: `/api/orchestration/threads/${TRANSCRIPT.threadId}/related-context`,
-    response: { runs: [], turnItems: [], anchors: [], totalRunCount: 0, truncated: false },
-    expected: { runs: [], turnItems: [], anchors: [], totalRunCount: 0, truncated: false },
+    response: RELATED_SLICE,
+    expected: RELATED_SLICE,
     load: (input: HttpInput) =>
       fetchEnvironmentRelatedContextSlice({
         ...input,

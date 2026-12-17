@@ -11,7 +11,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { newMessageId } from "~/lib/utils";
 import { formatInlineContextReference } from "~/lib/composerContextReferences";
@@ -27,7 +27,12 @@ import { ReadOnlyThreadTimeline } from "../chat/ReadOnlyThreadTimeline";
 import { useBugOverview } from "../jtao/bugStore";
 import { Button } from "../ui/button";
 import { resolveAssistantCoordinatorThread } from "./assistantSidebarModel";
-import { associationSearch, type Association, relatedReplyContext } from "./relatedConversation";
+import {
+  associationSearch,
+  type Association,
+  createRelatedConversationLoader,
+  relatedReplyContext,
+} from "./relatedConversation";
 
 function isNarrowAssistant() {
   const width =
@@ -125,22 +130,23 @@ function Conversation({
             .slice(0, 128),
         };
   const requestKey = JSON.stringify([query, detail.sequence, refresh]);
-  const load = useStableCallback(async (key: string, signal: AbortSignal) => {
-    if (key !== requestKey) return;
+  const load = useStableCallback(async (signal: AbortSignal) => {
     const result = await fetchSlice({ environmentId, input: { threadId, ...query } }, { signal });
     if (signal.aborted) return;
     setFailed(result._tag === "Failure");
     if (result._tag === "Success") setSlice(result.value);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Coalesce streamed deltas and cancel stale history reads when the coordinator changes.
+  const loader = useRef<ReturnType<typeof createRelatedConversationLoader> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The keyed conversation owns the lifetime of its HTTP reads.
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => void load(requestKey, controller.signal), 200);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [load, requestKey]);
+    const current = createRelatedConversationLoader(load);
+    loader.current = current;
+    return () => current.dispose();
+  }, [load]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh history on coordinator updates without interrupting an active read.
+  useEffect(() => {
+    loader.current?.refresh(requestKey);
+  }, [requestKey]);
   const anchor = slice?.anchors.at(-1);
   async function send() {
     if (!projection || !slice || !canSend || sending || !text.trim()) return;

@@ -150,6 +150,11 @@ describe("orchestration V2 wire projection", () => {
     expect(slice.truncated).toBe(true);
     expect(slice.anchors).toEqual([{ runId, entryId: messageId }]);
     expect(slice.turnItems.map((item) => item.id)).toEqual([base.id, "user"]);
+    expect(slice.latestResponse).toEqual({
+      id: "large",
+      messageId: "answer",
+      text: "界".repeat(512),
+    });
     expect(Buffer.byteLength(JSON.stringify(slice))).toBeLessThanOrEqual(1024 * 1024);
   });
 

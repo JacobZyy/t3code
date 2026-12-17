@@ -16,6 +16,29 @@ import {
 } from "./contextReplyChain.ts";
 import { parseForgetComposerCommand } from "./composerTrigger.ts";
 
+it("prefers explicit work IDs across envelopes and ignores unrelated IDs", () => {
+  const tools = [
+    { toolName: "workflow_work_create", output: { id: "rpc", result: { work_item_id: "w" } } },
+    {
+      toolName: "workflow_work_create",
+      output: { structuredContent: { id: "rpc" }, data: { workItem: { workItemId: "w" } } },
+    },
+    {
+      toolName: "workflow_work_create",
+      output: { id: "rpc", result: { content: [{ text: '{"data":{"work_item_id":"w"}}' }] } },
+    },
+    { toolName: "workflow_status", input: { id: "w" }, output: { id: "w" } },
+    { toolName: "scheduler_solo_start", output: { result: { id: "w" } } },
+  ];
+  const runs = tools.map((_, i) => ({ id: "r" + i, ordinal: i + 1, userMessageId: "m" + i }));
+  const projection = {
+    runs,
+    turnItems: tools.map((tool, i) => ({ type: "dynamic_tool", runId: runs[i]!.id, ...tool })),
+  } as unknown as OrchestrationV2ThreadProjection;
+  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(["r0", "r1", "r2"]);
+  expect(collectRelatedContextRuns(projection, { workItemId: "rpc" })).toEqual([]);
+});
+
 it("finds cleared creation results, structured references, replies and milestones in projection order", () => {
   const ids = Array.from({ length: 8 }, (_, i) => RunId.make("r" + i));
   const projection = {
