@@ -44,7 +44,7 @@ const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
 
 const ConfirmActionTool = Tool.make("t3_confirm_action", {
   description:
-    "Ask the user to choose before proceeding. Put the recommended option first. Returns immediately. End your turn and wait for the answer as a new message.",
+    "Use when pausing for confirmation or ending any turn with concrete follow-up choices, including after an L1 investigation summary. Put the recommended option first. Returns immediately. End your turn and wait for the answer as a new message.",
   parameters: Schema.Struct({
     header: TrimmedNonEmptyString.check(Schema.isMaxLength(48)).annotate({
       description: "Short heading in the user’s language.",
@@ -74,6 +74,7 @@ const ConfirmActionTool = Tool.make("t3_confirm_action", {
   ],
 })
   .annotate(Tool.Title, "Ask for confirmation")
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)

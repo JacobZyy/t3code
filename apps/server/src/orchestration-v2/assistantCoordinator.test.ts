@@ -66,8 +66,11 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   );
   assert.match(
     prompt,
-    /t3_confirm_action before ending.*2–4.*clickable options, recommended option first/,
+    /Whenever any turn ends.*confirmation.*pick an option.*follow-up actions.*scope choices.*t3_confirm_action/,
   );
+  assert.match(prompt, /after summarizing an L1 read-only child investigation.*three repos.*two/);
+  assert.match(prompt, /Never make prose offers.*say the word.*let me know.*说一声我就/);
+  assert.match(prompt, /2–4.*clickable options, recommended option first/);
   assert.notInclude(prompt, "wait for their explicit confirmation");
   assert.match(prompt, /Before workflow_work_create.*acceptance criteria.*non-goals.*verify_spec/);
   assert.match(prompt, /coding nodes.*Stop Hook.*repo-wide checks.*final verify node/);
