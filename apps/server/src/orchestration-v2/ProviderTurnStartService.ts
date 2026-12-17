@@ -935,6 +935,7 @@ export const layer: Layer.Layer<
     const readActiveTasks = Effect.fn("ProviderTurnStartService.readActiveTasks")(function* (
       thread: OrchestrationV2ThreadProjection["thread"],
       leaseProject: Project | undefined,
+      userTurn: boolean,
     ) {
       const { subagents } = yield* projectionStore
         .getThreadRecords(thread.id, ["subagents"], {
@@ -953,7 +954,12 @@ export const layer: Layer.Layer<
       const recentChildren = yield* projectionStore
         .listRecentCompletedChildren(thread.id)
         .pipe(Effect.orElseSucceed(() => []));
-      return { subagents, project, snapshot, recentChildren };
+      const recentRecaps = userTurn
+        ? yield* projectionStore
+            .listRecentTakeoverRecaps(thread.id)
+            .pipe(Effect.orElseSucceed(() => []))
+        : [];
+      return { subagents, project, snapshot, recentChildren, recentRecaps };
     });
 
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (
@@ -1795,7 +1801,11 @@ export const layer: Layer.Layer<
       const coordinatedPrompt = applyAssistantCoordinatorPrompt(
         coordinatorTurn,
         isAssistantCoordinatorTurn(coordinatorTurn)
-          ? yield* readActiveTasks(projection.thread, leaseProject)
+          ? yield* readActiveTasks(
+              projection.thread,
+              leaseProject,
+              providerMessage.createdBy === "user",
+            )
           : undefined,
       );
       // Part of the user text, so every way a turn starts carries it, after the user's own words.

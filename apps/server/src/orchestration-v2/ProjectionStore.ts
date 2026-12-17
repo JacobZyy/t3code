@@ -1,6 +1,7 @@
 import { CHILD_BUSY_RUN_STATUSES, TERMINAL_TASK_STATUSES } from "./delegatedTaskStatus.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
+  ASSISTANT_COORDINATOR_THREAD_PREFIX,
   isIntermediateCheckpointBaseline,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
@@ -710,6 +711,8 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
+export const TAKEOVER_RECAP_PREFIX = "turn-item:takeover-recap:";
+
 export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -741,6 +744,12 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getSubagentCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
+  readonly findLiveAssistantCoordinator: (
+    projectId: ProjectId,
+  ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
+  readonly listRecentTakeoverRecaps: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   readonly listRecentCompletedChildren: (threadId: ThreadId) => Effect.Effect<
     ReadonlyArray<{
       readonly threadId: ThreadId;
@@ -12368,6 +12377,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
 
+    const findLiveAssistantCoordinator = Effect.fn("ProjectionStore.findLiveAssistantCoordinator")(
+      function* (projectId: ProjectId) {
+        const rows = yield* sql<{ thread_id: string }>`
+        SELECT thread_id FROM orchestration_v2_projection_threads
+        WHERE project_id = ${projectId} AND thread_id GLOB ${ASSISTANT_COORDINATOR_THREAD_PREFIX + "*"}
+          AND archived_at IS NULL AND deleted_at IS NULL
+        ORDER BY updated_at DESC, thread_id LIMIT 1
+      `.pipe(Effect.mapError(shellSnapshotReadError));
+        return rows[0] ? ThreadId.make(rows[0].thread_id) : null;
+      },
+    );
+
+    const listRecentTakeoverRecaps = Effect.fn("ProjectionStore.listRecentTakeoverRecaps")(
+      function* (threadId: ThreadId) {
+        const rows = yield* sql<{ message: string }>`
+        SELECT json_extract(payload_json, '$.message') AS message
+        FROM orchestration_v2_projection_turn_items
+        WHERE thread_id = ${threadId} AND type = 'system_notice'
+          AND turn_item_id GLOB ${TAKEOVER_RECAP_PREFIX + "*"}
+        ORDER BY updated_at DESC, rowid DESC LIMIT 5
+      `.pipe(Effect.mapError(controlReadError(threadId)));
+        return rows.map((row) => row.message);
+      },
+    );
+
     const getLiveSessionCwds: ProjectionStoreV2Shape["getLiveSessionCwds"] = () =>
       sql<{ readonly thread_id: ThreadId; readonly cwd: string }>`
         SELECT binding.thread_id, json_extract(session.payload_json, '$.cwd') AS cwd
@@ -13155,6 +13189,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),
+      findLiveAssistantCoordinator: readOnReader(findLiveAssistantCoordinator),
+      listRecentTakeoverRecaps: readOnReader(listRecentTakeoverRecaps),
       listRecentCompletedChildren: readOnReader(listRecentCompletedChildren),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
