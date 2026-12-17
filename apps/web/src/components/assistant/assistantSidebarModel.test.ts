@@ -1,3 +1,4 @@
+import { parseAssistantRouteSearch } from "./routeState";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -115,6 +116,7 @@ describe("Assistant sidebar", () => {
       projects: [empty, remote, project, inactive, retired],
       shells: [
         ...shells,
+        { ...local, id: ThreadId.make("thread:bug:test") },
         remoteChat,
         child("other environment", { environmentId: remote.environmentId }),
         { ...archived, projectId: inactive.id },
@@ -374,4 +376,16 @@ describe("Assistant sidebar", () => {
     expect(search("legacy")).toEqual([]);
     expect(search("unmatched")).toEqual([]);
   });
+});
+
+it("opens a bug without retaining a coordinator or a drawer", () => {
+  expect(
+    parseAssistantRouteSearch({
+      project: "old",
+      env: "local",
+      thread: "thread:bug:42",
+      bug: "42",
+      focus: "old",
+    }),
+  ).toEqual({ env: "local", thread: "thread:bug:42" });
 });

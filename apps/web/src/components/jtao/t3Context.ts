@@ -1,8 +1,12 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts";
-import { fileBasename } from "@t3tools/shared/path";
-import type { BugCard, BugProjectConfig } from "./bugTypes";
+import { normalizeRepoPath } from "@t3tools/shared/jtaoBugProject";
+export {
+  normalizeRepoPath,
+  buildBugStoryProjectPlan,
+  resolveBugStoryProjectPlan,
+  resolveBugProjectMapping,
+} from "@t3tools/shared/jtaoBugProject";
 import { effectiveStateLabel, findFocusNode, nodeStatusText } from "./format";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
 
@@ -19,84 +23,6 @@ export interface ResolvedRepoScope {
   readonly mode: "manual" | "session" | "all";
   readonly workspacePaths: readonly string[] | null;
   readonly label: string | null;
-}
-
-export function normalizeRepoPath(raw: string): string {
-  const replaced = raw.trim().replaceAll("\\", "/");
-  if (replaced.length <= 1) return replaced;
-  return replaced.replace(/\/+$/, "") || "/";
-}
-
-export function resolveBugProjectMapping(card: BugCard, projects: readonly BugProjectConfig[]) {
-  if (card.projectId) {
-    const project = projects.find((candidate) => candidate.id === card.projectId);
-    if (project) return project;
-  }
-  if (card.meegleStoryId) {
-    const story = projects.filter(
-      (project) =>
-        project.meegleProjectKey === card.meegleProjectKey &&
-        project.meegleStoryId === card.meegleStoryId,
-    );
-    return story.length === 1 ? story[0] : undefined;
-  }
-  if (card.projectId) return undefined;
-
-  const candidates = projects.filter(
-    (project) =>
-      project.enabled &&
-      (!card.meegleProjectKey || project.meegleProjectKey === card.meegleProjectKey),
-  );
-  if (card.sourceChatId) {
-    const stories = candidates.filter(
-      (project) => project.meegleStoryId && project.feishuChatIds.includes(card.sourceChatId),
-    );
-    if (stories.length > 0) return stories.length === 1 ? stories[0] : undefined;
-  }
-
-  // A repository or Feishu space can identify a legacy repo mapping, never a particular story.
-  const repos = candidates.filter((project) => !project.meegleStoryId);
-  const root = normalizeRepoPath(card.workspaceRoot);
-  if (root) {
-    const matches = repos.filter(
-      (project) =>
-        normalizeRepoPath(project.workspaceRoot) === root ||
-        project.boundRepos?.some((repo) => normalizeRepoPath(repo.workspaceRoot ?? "") === root),
-    );
-    if (matches.length === 1) return matches[0];
-  }
-  const matches = card.meegleProjectKey
-    ? repos
-    : repos.filter((project) => project.feishuChatIds.includes(card.sourceChatId));
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-export function resolveBugStoryProjectPlan(card: BugCard, projects: readonly BugProjectConfig[]) {
-  return buildBugStoryProjectPlan(resolveBugProjectMapping(card, projects));
-}
-
-export function buildBugStoryProjectPlan(mapping: BugProjectConfig | undefined) {
-  const workspaceRoot = mapping?.storyWorkspaceRoot?.trim();
-  if (!mapping || !workspaceRoot) return null;
-
-  const folders = new Map<string, ProjectTrackedFolder>();
-  const addRepo = (rawPath?: string, repoName?: string) => {
-    const path = rawPath?.trim();
-    if (!path || folders.size >= PROJECT_TRACKED_FOLDERS_MAX) return;
-    const key = normalizeRepoPath(path);
-    if (folders.has(key)) return;
-    const name = (repoName?.trim() || fileBasename(path)).slice(0, 128).trimEnd();
-    folders.set(key, { path, name });
-  };
-  for (const repo of mapping.boundRepos ?? []) addRepo(repo.workspaceRoot, repo.name);
-  addRepo(mapping.workspaceRoot);
-
-  if (!mapping.meegleStoryName && !mapping.meegleStoryId && folders.size <= 1) return null;
-  return {
-    title: mapping.meegleStoryName?.trim() || mapping.name,
-    workspaceRoot,
-    trackedFolders: Array.from(folders.values()),
-  };
 }
 
 export function pathsOverlap(a: string, b: string): boolean {

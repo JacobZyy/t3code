@@ -1,3 +1,4 @@
+import { bugInvestigationRows } from "../assistant/assistantSidebarModel";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
@@ -19,7 +20,6 @@ import { commands, page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { Route as JtaoRoute } from "../../routes/_chat.jtao";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
@@ -27,10 +27,6 @@ import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
-import {
-  assistantCoordinatorLogicalKey,
-  ensureAssistantCoordinatorDraft,
-} from "../assistant/assistantCoordinatorDraft";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -49,7 +45,6 @@ import type {
   BugProjectConfig,
   BugResolveFieldsResponse,
   BugSyncResult,
-  BugThreadLink,
 } from "./bugTypes";
 import { refreshJtaoOverview } from "./jtaoStore";
 import { parseJtaoRouteSearch, rememberBugsHref, rememberJtaoHref } from "./routeState";
@@ -185,24 +180,6 @@ function LocalBugBoard({ canOperate = true }: { canOperate?: boolean }) {
   );
 }
 
-function readBugDraft(projectId: ProjectId) {
-  const drafts = useComposerDraftStore.getState();
-  const key = assistantCoordinatorLogicalKey({
-    environmentId: LOCAL_PROJECT.environmentId,
-    projectId,
-  });
-  const id = drafts.logicalProjectDraftThreadKeyByLogicalProjectKey[key];
-  const draftId = id && DraftId.make(id);
-  const draft = draftId && drafts.getDraftSession(draftId);
-  if (!draftId || !draft) throw new Error(`No draft for project ${projectId}`);
-  return {
-    ...draft,
-    draftId,
-    prompt: drafts.getComposerDraft(draftId)?.prompt,
-    [Symbol.dispose]: () => drafts.clearDraftThread(draftId),
-  };
-}
-
 const LARK_HEALTH: BugBridgeHealth["lark"] = {
   mode: "lark_cli",
   connected: true,
@@ -289,201 +266,60 @@ function stubBugRequests(
   });
 }
 
-it.each([
-  {
-    meegleWorkItemId: "42",
-    meegleUrl: "https://project.feishu.cn/commerce/bug/detail/42",
-    heading: `Investigate bug: #42 ${BUG.title}`,
-  },
-  { meegleWorkItemId: "", meegleUrl: "", heading: `Investigate bug: ${BUG.title}` },
-])(
-  "opens and links a compact single-repo draft for $heading when the story has no workspace",
-  async ({ meegleWorkItemId, meegleUrl, heading }) => {
-    let card: BugCard = { ...BUG, meegleWorkItemId, meegleUrl };
-    const { environmentId, id: projectId } = LOCAL_PROJECT;
-    using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
-    using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
-    const link = vi.fn(async (request: Request) => {
-      const payload: Omit<BugThreadLink, "createdAt" | "updatedAt"> = await request.clone().json();
-      card = {
-        ...card,
-        linkedThreads: [{ ...payload, createdAt: BUG.createdAt, updatedAt: BUG.updatedAt }],
-      };
-      return Response.json(card);
-    });
-    using _fetch = stubBugRequests(() => ({ ...bugSnapshot([card]), projects: [STORY] }), {
-      "/api/jtao-bridge/bugs/threads/link": link,
-    });
-    await using screen = await render(<LocalBugBoard />);
-
-    await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
-
-    using draft = readBugDraft(projectId);
-    const linkedDraft = screen.getByRole("button", { name: heading, exact: true });
-    await expect.element(linkedDraft).toBeVisible();
-    expect(link).toHaveBeenCalledTimes(1);
-    const request = link.mock.calls[0]![0];
-    expect(request.method).toBe("POST");
-    expect(await request.json()).toEqual({
-      bugId: card.id,
-      environmentId,
-      threadId: draft.threadId,
-      projectId,
-      title: card.title,
-    });
-    expect(draft.threadId).toMatch(/^thread:assistant:/);
-    expect(draft.envMode).toBe("local");
-    expect(draft.prompt).not.toContain(card.description);
-    expect(draft.prompt?.split("\n")).toEqual([
-      heading,
-      ...(meegleUrl ? [`Feishu issue: ${meegleUrl}`] : []),
-      `Local card: ${card.id} — run \`jtao-bridge bug show ${card.id}\` for full description, triage evidence, repo/branch mapping, and linked work items (add \`--live\` for latest Meegle status and comments).`,
-    ]);
-    const router = screen.router!;
-    expect(router.state.location.pathname).toBe("/assistant");
-    expect(router.state.location.search).toEqual({ project: "local:commerce" });
-    await act(() => router.navigate({ to: "/jtao", search: { mode: "bugs" } }));
-    await linkedDraft.click();
-    expect(router.state.location).toMatchObject({
-      pathname: "/assistant",
-      search: { project: "local:commerce" },
-    });
-  },
-);
-
-it("appends bug context once to the existing coordinator without losing unsent text", async () => {
+it.each([true, false])("opens a bug investigation with live link %s", async (live) => {
   const { environmentId, id: projectId } = LOCAL_PROJECT;
-  const threadId = ThreadId.make("thread:assistant:commerce");
+  const threadId = ThreadId.make("thread:bug:42");
   const ref = { environmentId, threadId };
-  const projectRef = { environmentId, projectId };
   using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
-  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
-  using _threads = seedAtom(environmentThreadShells.threadShellsForProjectRefsAtom([projectRef]), [
-    makeThreadFixture({ environmentId, projectId, id: threadId }),
-  ]);
-  const link = vi.fn((_request: Request) => Response.json(BUG));
-  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
-    "/api/jtao-bridge/bugs/threads/link": link,
-  });
-  const store = useComposerDraftStore.getState();
-  store.setPrompt(ref, "Unsent notes  ");
-  using _cleanup = { [Symbol.dispose]: () => store.setPrompt(ref, "") };
-  await using screen = await render(<LocalBugBoard />);
-  const intervene = screen.getByRole("button", { name: "Intervene in a T3 thread" });
-  await intervene.click();
-  const prompt = store.getComposerDraft(ref)?.prompt;
-  expect(prompt).toMatch(/^Unsent notes  \n\nInvestigate bug:/);
-  await intervene.click();
-  expect(store.getComposerDraft(ref)?.prompt).toBe(prompt);
-  expect(store.getComposerDraft(ref)?.associations).toMatchObject([{ kind: "bug", bugId: BUG.id }]);
-  expect(screen.router!.state.location).toMatchObject({
-    pathname: "/assistant",
-    search: { project: "local:commerce" },
-  });
-  expect(await link.mock.calls[0]![0].json()).toMatchObject({ environmentId, projectId, threadId });
-});
-
-it("creates a local story project with each bound checkout once and opens its draft", async () => {
-  const { environmentId } = LOCAL_PROJECT;
-  const storyWorkspaceRoot = "/stories/checkout";
-  const story = {
-    ...STORY,
-    workspaceRoot: "/repos/shared",
-    storyWorkspaceRoot,
-    meegleStoryId: "123",
-    meegleStoryName: " Improve checkout ",
-  };
-  const project = {
-    ...LOCAL_PROJECT,
-    workspaceRoot: storyWorkspaceRoot,
-    title: STORY.meegleStoryName,
-  };
-  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
-  using projects = seedAtom(environmentProjects.projectsAtom, [
-    LOCAL_PROJECT,
-    { ...project, id: ProjectId.make("old"), archivedAt: BUG.updatedAt },
-    { ...project, environmentId: EnvironmentId.make("remote") },
-  ]);
-  using create = vi
-    .spyOn(projectEnvironment.create, "run")
-    .mockImplementation((_, { input }) =>
-      Effect.succeed({ ...project, id: input.projectId, deletedAt: null }),
-    );
-  using _fetch = stubBugRequests(() => ({
-    ...bugSnapshot([{ ...BUG, projectId: story.id }]),
-    projects: [{ ...PROJECT, id: "other", meegleStoryId: "124" }, story],
-  }));
-  await using screen = await render(<LocalBugBoard />);
-  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
-
-  expect(create).toHaveBeenCalledTimes(1);
-  const { projectId } = create.mock.calls[0]![1].input;
-  expect(create.mock.calls[0]![1]).toEqual({
-    environmentId,
-    input: {
-      projectId,
-      title: "Improve checkout",
-      workspaceRoot: storyWorkspaceRoot,
-      createWorkspaceRootIfMissing: true,
-      defaultModelSelection: null,
-      trackedFolders: [
-        { path: BUG.workspaceRoot, name: "checkout-web" },
-        { path: "/repos/api", name: "checkout-api" },
-        { path: "/repos/shared", name: "shared" },
-      ],
-    },
-  });
-  const ref = { environmentId, projectId };
-  expect(
-    useComposerDraftStore.getState().logicalProjectDraftThreadKeyByLogicalProjectKey[
-      assistantCoordinatorLogicalKey(ref)
-    ],
-  ).toBeUndefined();
-  const created = { ...project, id: projectId };
-  projects.set([LOCAL_PROJECT, created]);
-  using _created = seedAtom(environmentProjects.projectAtom(ref), created);
-  await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/assistant"));
-  using draft = readBugDraft(projectId);
-  expect(draft.envMode).toBe("local");
-  expect(draft.prompt?.split("\n").at(-1)).toBe(
-    `Story repos & branches: see \`STORY_REPOS.md\` or run \`jtao-bridge bug show ${BUG.id}\`.`,
+  using _thread = seedAtom(
+    environmentThreadShells.threadShellAtom(ref),
+    live ? makeThreadFixture({ environmentId, projectId, id: threadId }) : null,
   );
-});
-
-it("reuses the story project and adds only missing repos without replacing manual folders", async () => {
-  const { environmentId } = LOCAL_PROJECT;
-  const story = { ...STORY, storyWorkspaceRoot: "/stories/checkout" };
-  const project = {
-    ...LOCAL_PROJECT,
-    id: ProjectId.make("story"),
-    title: story.meegleStoryName,
-    workspaceRoot: `${story.storyWorkspaceRoot}/`,
-    trackedFolders: [
-      { path: `${BUG.workspaceRoot}/`, name: "Custom web name" },
-      { path: "/repos/manual", name: "Manual" },
+  const card = {
+    ...BUG,
+    linkedThreads: [
+      {
+        ...ref,
+        bugId: BUG.id,
+        projectId,
+        title: BUG.title,
+        createdAt: BUG.createdAt,
+        updatedAt: BUG.updatedAt,
+      },
     ],
   };
-  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
-  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT, project]);
-  using update = vi
-    .spyOn(projectEnvironment.update, "run")
-    .mockReturnValue(Effect.succeed({ ...project, deletedAt: null }));
-  using _fetch = stubBugRequests(() => ({ ...bugSnapshot([BUG]), projects: [story] }));
-  await using screen = await render(<LocalBugBoard />);
-  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
-
-  expect(update).toHaveBeenCalledTimes(1);
-  expect(update.mock.calls[0]![1]).toEqual({
-    environmentId,
-    input: {
-      projectId: project.id,
-      trackFolders: [{ path: "/repos/api", name: "checkout-api" }],
-    },
+  const shell = makeThreadFixture({ environmentId, projectId, id: threadId });
+  const snapshot = bugSnapshot([
+    { ...card, meegleStoryName: "Checkout story", meegleWorkItemId: "42" },
+  ]);
+  for (const query of ["#42", "CHECKOUT STORY", BUG.title, "no such issue"]) {
+    expect(
+      bugInvestigationRows(
+        snapshot,
+        live ? [shell] : [{ ...shell, archivedAt: BUG.updatedAt }],
+        {},
+        query,
+      ),
+    ).toHaveLength(live && query !== "no such issue" ? 1 : 0);
+  }
+  const investigate = vi.fn((_request: Request) => Response.json(ref));
+  using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/investigate": investigate,
   });
-  using draft = readBugDraft(project.id);
-  expect(draft.envMode).toBe("local");
+  await using screen = await render(<LocalBugBoard />);
+  await expect
+    .element(screen.getByRole("button", { name: "Dispatch Solo" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open investigation chat" }).click();
+  await vi.waitFor(() =>
+    expect(screen.router!.state.location).toMatchObject({
+      pathname: "/assistant",
+      search: { env: environmentId, thread: threadId },
+    }),
+  );
+  expect(investigate).toHaveBeenCalledTimes(live ? 0 : 1);
+  if (!live) expect(await investigate.mock.calls[0]![0].json()).toEqual({ bugId: BUG.id });
 });
-
 function linkedWorkItem(link: typeof ACTIVE_LINK) {
   return {
     id: link.workItemId,
@@ -495,51 +331,7 @@ function linkedWorkItem(link: typeof ACTIVE_LINK) {
   };
 }
 
-it("keeps active worktree and branch context in Assistant even when linking fails", async () => {
-  const { environmentId, id: projectId } = LOCAL_PROJECT;
-  const worktreePath = "/worktrees/fix-checkout";
-  using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
-  using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
-  const existing = ensureAssistantCoordinatorDraft({ environmentId, projectId });
-  useComposerDraftStore.getState().setPrompt(existing.draftId, "Unsent worktree notes");
-  const link = Promise.withResolvers<Response>();
-  using _fetch = stubBugRequests(
-    () => ({
-      ...bugSnapshot([{ ...BUG, linkedWorkItems: [ACTIVE_LINK] }]),
-      projects: [{ ...STORY, storyWorkspaceRoot: "/stories/checkout" }],
-    }),
-    {
-      "/api/jtao/overview": () =>
-        Response.json({
-          workspaces: [],
-          items: [{ ...linkedWorkItem(ACTIVE_LINK), worktreePath }],
-        }),
-      "/api/jtao-bridge/bugs/threads/link": () => link.promise,
-    },
-  );
-  await refreshJtaoOverview();
-  await using screen = await render(
-    <ToastProvider>
-      <LocalBugBoard />
-    </ToastProvider>,
-  );
-  await screen.getByRole("button", { name: "Intervene in a T3 thread" }).click();
-
-  using draft = readBugDraft(projectId);
-  expect(draft).toMatchObject(existing);
-  expect(draft.prompt).toMatch(/^Unsent worktree notes\n\nInvestigate bug:/);
-  expect(draft.envMode).toBe("local");
-  expect(draft.prompt).toContain(
-    `Active worktree: ${worktreePath} (branch: ${ACTIVE_LINK.branch})`,
-  );
-  expect(draft.prompt).not.toContain("STORY_REPOS.md");
-  expect(screen.router!.state.location.pathname).toBe("/assistant");
-  link.resolve(Response.json({ error: "Bridge offline" }, { status: 503 }));
-  await expect.element(page.getByText("Bridge offline")).toBeVisible();
-  expect(screen.router!.state.location.pathname).toBe("/assistant");
-});
-
-it("links, opens and unlinks threads and work items by environment and workspace", async () => {
+it("manages threads and opens read-only work items by environment and workspace", async () => {
   await page.viewport(1440, 960);
   const { environmentId, id: projectId } = LOCAL_PROJECT;
   const threadId = ThreadId.make("checkout");
@@ -564,7 +356,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
   };
   const addedThread = { ...thread, environmentId, title: current.title };
   const item = { ...ACTIVE_LINK, workspacePath: "/repos/api", title: "Check API response" };
-  let card: BugCard = { ...BUG, linkedThreads: [thread], linkedWorkItems: [ACTIVE_LINK] };
+  let card: BugCard = { ...BUG, linkedThreads: [thread], linkedWorkItems: [ACTIVE_LINK, item] };
   await using _target = await visitHomeThread(current);
   using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
   using _shells = seedThreads(recent, current, live, {
@@ -586,11 +378,7 @@ it("links, opens and unlinks threads and work items by environment and workspace
       Response.json({ ok: true, card, detail: { workItemId: "42" } }),
     "/api/jtao-bridge/bugs/threads/link": (request) =>
       save(request, { linkedThreads: [thread, addedThread] }),
-    "/api/jtao-bridge/bugs/workitems/link": (request) =>
-      save(request, { linkedWorkItems: [ACTIVE_LINK, item] }),
     "/api/jtao-bridge/bugs/threads/unlink": (request) => save(request, { linkedThreads: [thread] }),
-    "/api/jtao-bridge/bugs/workitems/unlink": (request) =>
-      save(request, { linkedWorkItems: [ACTIVE_LINK] }),
   });
   await refreshJtaoOverview();
   await using screen = await render(<LocalBugBoard canOperate={false} />, {
@@ -613,9 +401,6 @@ it("links, opens and unlinks threads and work items by environment and workspace
   await expect.element(menu.getByText("Archived")).not.toBeInTheDocument();
   await menu.getByRole("menuitem", { name: /Fix address changes.*Current thread/ }).click();
   await expect.element(dialog.getByText(current.title)).toBeVisible();
-  await dialog.getByRole("button", { name: "Link existing work item" }).click();
-  await expect.element(menu.getByText(ACTIVE_LINK.title)).not.toBeInTheDocument();
-  await menu.getByText(item.title).click();
   await expect.element(dialog.getByText(item.title)).toBeVisible();
   async function expectLinks(view: typeof dialog) {
     await expect.element(view.getByText("Linked threads")).toBeVisible();
@@ -645,20 +430,17 @@ it("links, opens and unlinks threads and work items by environment and workspace
   });
   await article.getByRole("button", { name: BUG.title }).click();
   const unlinkThread = dialog.getByRole("button", { name: `Unlink thread ${current.title}` });
-  const unlinkItem = dialog.getByRole("button", { name: `Unlink work item ${item.title}` });
+  await expect
+    .element(dialog.getByRole("button", { name: /Unlink work item|Link existing work item/ }))
+    .not.toBeInTheDocument();
   await expect.element(unlinkThread).toHaveTextContent("Unlink");
-  await expect.element(unlinkItem).toHaveTextContent("Unlink");
   await unlinkThread.click();
   await expect.element(dialog.getByText(current.title)).not.toBeInTheDocument();
-  await unlinkItem.click();
-  await expect.element(dialog.getByText(item.title)).not.toBeInTheDocument();
   await expect.element(dialog.getByText(ACTIVE_LINK.title)).toBeVisible();
   await expect.element(dialog.getByText(live.title)).toBeVisible();
   expect(posts).toEqual([
     ["POST", { bugId: BUG.id, environmentId, threadId, projectId, title: current.title }],
-    ["POST", { bugId: BUG.id, ...item }],
     ["POST", { bugId: BUG.id, environmentId, threadId }],
-    ["POST", { bugId: BUG.id, workspacePath: item.workspacePath, workItemId: item.workItemId }],
   ]);
 });
 
@@ -1012,7 +794,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   await expect.element(dialog.getByText(card.triageSummary)).toBeVisible();
   await expect.element(dialog.getByText(card.boundaryReason)).toBeVisible();
   await expect
-    .element(dialog.getByRole("button", { name: "Intervene in a T3 thread" }))
+    .element(dialog.getByRole("button", { name: "Open investigation chat" }))
     .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Close" })).toBeVisible();
   await dialog.getByRole("button", { name: "Resolve" }).click();
@@ -1082,7 +864,7 @@ it("re-triages the open bug and refreshes its workspace matches, column and live
   );
   using _fetch = stubBugRequests(() => ({ ...bugSnapshot([card]), projects: [STORY] }), {
     "/api/jtao-bridge/bugs/detail": detail,
-    "/api/jtao-bridge/bugs/triage": triage,
+    "/api/jtao-bridge/bugs/investigate": triage,
   });
   await using screen = await render(
     <ToastProvider>
@@ -1102,7 +884,7 @@ it("re-triages the open bug and refreshes its workspace matches, column and live
   expect(triage).toHaveBeenCalledTimes(1);
   const request = triage.mock.calls[0]![0];
   expect(request.method).toBe("POST");
-  expect(await request.json()).toEqual({ bugId: BUG.id });
+  expect(await request.json()).toEqual({ bugId: BUG.id, retriage: true });
   card = {
     ...card,
     columnStatus: "needs_human",
@@ -1585,7 +1367,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(interval).toBeDisabled();
   await expect.element(assigned).toBeDisabled();
   await expect.element(mute).toBeDisabled();
-  await expect.element(autoDispatch).toBeDisabled();
+  await expect.element(autoDispatch).not.toBeInTheDocument();
   await expect.element(form).not.toBeInTheDocument();
   await screen.rerender(<LocalBugBoard />);
 
@@ -1594,12 +1376,10 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(interval).toHaveValue(20);
   await expect.element(assigned).toBeChecked();
   await expect.element(mute).toBeChecked();
-  await expect.element(autoDispatch).not.toBeChecked();
   await interval.fill("0");
   await expect.element(save).toBeEnabled();
   await assigned.click();
   await mute.click();
-  await autoDispatch.click();
   await name.fill("Checkout QA");
   await story.fill(storyUrl);
   await bindButton.click();
@@ -1659,7 +1439,6 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     meeglePollIntervalMinutes: 0,
     onlyAssignedToMe: false,
     groupChatMuted: false,
-    autoDispatchFix: true,
     projects: [
       { ...bound, name: "Checkout QA", targetBranch: "release/checkout" },
       expect.objectContaining({ name: "Payments", deliveryMode: "merge_and_push" }),
@@ -1670,7 +1449,6 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(interval).toHaveValue(0);
   await expect.element(assigned).not.toBeChecked();
   await expect.element(mute).not.toBeChecked();
-  await expect.element(autoDispatch).toBeChecked();
   await mute.click();
   await save.click();
   await expect.element(drawer).not.toBeInTheDocument();
@@ -2162,83 +1940,7 @@ it("polls Feishu registration through completion and refreshes settings without 
   expect(fetchOverview).toHaveBeenCalledTimes(1);
 });
 
-it("dispatches a Solo fix for verified frontend bugs from the card and detail dialog", async () => {
-  await page.viewport(1280, 900);
-  const readyCard: BugCard = {
-    ...BUG,
-    id: "bug_ready",
-    title: "Hide batch actions on All tab",
-    columnStatus: "triaging",
-    boundaryVerdict: "frontend_local",
-    evidenceRefs: ["file:src/AllProducts.tsx:48"],
-    workspaceRoot: "/repos/commerce",
-    linkedWorkItems: [],
-  };
-  const needsHumanCard: BugCard = {
-    ...BUG,
-    id: "bug_human",
-    title: "Payment page fails",
-    columnStatus: "needs_human",
-    boundaryVerdict: "needs_human",
-    evidenceRefs: [],
-    linkedWorkItems: [],
-  };
-  let cards: readonly BugCard[] = [readyCard, needsHumanCard];
-  const dispatch = vi.fn(async (request: Request) => {
-    expect(request.method).toBe("POST");
-    const body = (await request.json()) as { bugId: string };
-    expect(body).toEqual({ bugId: readyCard.id });
-    const updated: BugCard = {
-      ...readyCard,
-      columnStatus: "fixing",
-      linkedWorkItems: [
-        {
-          workspacePath: "/repos/commerce",
-          workItemId: "fix-ready-1",
-          title: readyCard.title,
-          state: "running",
-          branch: "",
-          commitHash: "",
-        },
-      ],
-      updatedAt: "2026-12-14T15:00:00Z",
-    };
-    cards = [updated, needsHumanCard];
-    return Response.json(updated);
-  });
-  using _fetch = stubBugRequests(() => bugSnapshot(cards), {
-    "/api/jtao-bridge/bugs/dispatch-fix": dispatch,
-    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card: cards[0] }),
-    "/api/jtao-bridge/bugs/overview": () => Response.json(bugSnapshot(cards)),
-  });
-
-  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
-  const readyArticle = screen.getByRole("article", { name: readyCard.title });
-  const humanArticle = screen.getByRole("article", { name: needsHumanCard.title });
-  await expect.element(readyArticle.getByRole("button", { name: "Dispatch Solo" })).toBeVisible();
-  await expect
-    .element(humanArticle.getByRole("button", { name: "Dispatch Solo" }))
-    .not.toBeInTheDocument();
-
-  await readyArticle.getByRole("button", { name: readyCard.title }).click();
-  const dialog = page.getByRole("dialog", { name: readyCard.title });
-  await dialog.getByRole("button", { name: "Dispatch Solo" }).click();
-
-  await expect
-    .element(dialog.getByRole("button", { name: "Dispatch Solo" }))
-    .not.toBeInTheDocument();
-  await dialog.getByRole("button", { name: "Close" }).click();
-  expect(dispatch).toHaveBeenCalledTimes(1);
-  await expect
-    .element(
-      screen
-        .getByRole("region", { name: /Auto-fixing/ })
-        .getByRole("article", { name: readyCard.title }),
-    )
-    .toBeVisible();
-});
-
-it("keeps assistance read-only until reassignment and opens only an analysis draft", async () => {
+it("keeps assistance read-only until reassignment and opens the investigation chat", async () => {
   const { environmentId, id: projectId } = LOCAL_PROJECT;
   using _primary = seedAtom(primaryEnvironmentIdAtom, environmentId);
   using _projects = seedAtom(environmentProjects.projectsAtom, [LOCAL_PROJECT]);
@@ -2251,6 +1953,8 @@ it("keeps assistance read-only until reassignment and opens only an analysis dra
   const link = vi.fn(() => Response.json(card));
   using _fetch = stubBugRequests(() => bugSnapshot([card]), {
     "/api/jtao-bridge/bugs/threads/link": link,
+    "/api/jtao-bridge/bugs/investigate": () =>
+      Response.json({ environmentId, projectId, threadId: "thread:bug:assist" }),
     "/api/jtao-bridge/bugs/detail": () =>
       Response.json({
         ok: true,
@@ -2281,14 +1985,12 @@ it("keeps assistance read-only until reassignment and opens only an analysis dra
   await expect.element(dialog.getByRole("tab", { name: "Conversation" })).toBeVisible();
   expect(screen.router!.state.location.pathname).not.toBe("/assistant");
   await dialog.getByRole("button", { name: "Help analyze" }).click();
-  using draft = readBugDraft(projectId);
-  expect(draft.prompt).toContain("Read-only analysis");
-  expect(draft.prompt).toContain("Alex, Lee");
-  expect(draft.prompt).toContain("Do not modify files");
-  expect(
-    useComposerDraftStore.getState().getComposerDraft(draft.draftId)?.associations,
-  ).toMatchObject([{ kind: "bug", bugId: BUG.id }]);
-  expect(screen.router!.state.location.pathname).toBe("/assistant");
+  await vi.waitFor(() =>
+    expect(screen.router!.state.location).toMatchObject({
+      pathname: "/assistant",
+      search: { env: environmentId, thread: "thread:bug:assist" },
+    }),
+  );
   expect(link).not.toHaveBeenCalled();
   card = BUG;
   await act(async () => {

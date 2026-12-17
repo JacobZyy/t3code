@@ -1,5 +1,9 @@
+import { useNavigate } from "@tanstack/react-router";
+import { useOpenThreadFamily } from "../ThreadRouteView";
+import { bugThreadRoute } from "../assistant/routeState";
+import ChatView from "../ChatView";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isAssistantCoordinatorThreadId } from "@t3tools/contracts";
+import { isBugInvestigationThreadId, isAssistantCoordinatorThreadId } from "@t3tools/contracts";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { RelatedConversationPanel } from "../assistant/RelatedConversationPanel";
@@ -18,6 +22,28 @@ export function DetailConversation(
   const primary = usePrimaryEnvironmentId();
   const projects = useProjects().filter((p) => p.archivedAt == null);
   const bug = "card" in props ? props : null;
+  const navigate = useNavigate();
+  const investigation = bug?.card.linkedThreads?.find((l) =>
+    isBugInvestigationThreadId(l.threadId),
+  );
+  const ref = investigation
+    ? { environmentId: investigation.environmentId, threadId: investigation.threadId }
+    : null;
+  useOpenThreadFamily(ref, true);
+  if (ref) {
+    const openFull = () => {
+      void navigate(bugThreadRoute(ref));
+    };
+    return (
+      <div className="flex h-[55dvh] min-h-0 flex-col contain-layout">
+        <ChatView
+          {...ref}
+          routeKind="server"
+          embedded={{ hostRef: ref, openToolDiff: openFull, runShellCommand: openFull }}
+        />
+      </div>
+    );
+  }
   const link =
     bug?.card.linkedThreads?.find((l) => isAssistantCoordinatorThreadId(l.threadId)) ??
     bug?.card.linkedThreads?.[0];

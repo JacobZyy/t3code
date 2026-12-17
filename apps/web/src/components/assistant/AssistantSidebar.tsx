@@ -1,3 +1,8 @@
+import { useBugOverview } from "../jtao/bugStore";
+import { bugColumnLabel } from "../jtao/bugColumns";
+import { SidebarProjectFolderDot } from "../sidebar/SidebarProjectFolderHeader";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { Badge } from "../ui/badge";
 import { useAtomValue } from "@effect/atom-react";
 import {
   scopedProjectKey,
@@ -70,8 +75,12 @@ import {
 import { resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import { Button } from "../ui/button";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
-import { buildAssistantSidebarModel, type AssistantSidebarProject } from "./assistantSidebarModel";
-import { parseAssistantRouteSearch, type AssistantRouteSearch } from "./routeState";
+import {
+  bugInvestigationRows,
+  buildAssistantSidebarModel,
+  type AssistantSidebarProject,
+} from "./assistantSidebarModel";
+import { bugThreadRoute, parseAssistantRouteSearch, type AssistantRouteSearch } from "./routeState";
 
 const projectKeysSchema = Schema.Array(Schema.String);
 const EMPTY_PROVIDERS: ReadonlyMap<string, SidebarProviderEntry> = new Map();
@@ -568,6 +577,7 @@ export function AssistantSidebar() {
     select({ workspace: item.workspacePath, workItem: item.id, project: projectKey });
   });
 
+  const bugs = bugInvestigationRows(useBugOverview().snapshot, shells, visits, query);
   const rows = buildAssistantSidebarModel({
     projects,
     shells,
@@ -617,7 +627,7 @@ export function AssistantSidebar() {
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {searching && rows.length === 0 && (
+          {searching && !bugs.length && rows.length === 0 && (
             <p
               role="status"
               className="px-2 py-4 text-center text-sm text-sidebar-muted-foreground"
@@ -625,11 +635,7 @@ export function AssistantSidebar() {
               {gt`No results found.`}
             </p>
           )}
-          <ul
-            ref={attachSidebarTree}
-            role="presentation"
-            className="relative flex flex-1 flex-col gap-px"
-          >
+          <ul ref={attachSidebarTree} role="presentation" className="relative flex flex-col gap-px">
             {rows.map((row) => (
               <ProjectRows
                 key={row.projectKey}
@@ -655,9 +661,78 @@ export function AssistantSidebar() {
               />
             ))}
           </ul>
+          <BugInvestigationSection
+            key={query}
+            rows={bugs}
+            search={search}
+            select={select}
+            searching={searching}
+          />
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
     </div>
+  );
+}
+
+function BugInvestigationSection({
+  rows,
+  select,
+  search,
+  searching,
+}: {
+  rows: ReturnType<typeof bugInvestigationRows>;
+  select: (next: AssistantRouteSearch) => void;
+  search: AssistantRouteSearch;
+  searching: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [expanded, setExpanded] = useState(true);
+  const [resolved, setResolved] = useState(searching);
+  if (!rows.length) return null;
+  const done = rows.filter(({ card }) => card.columnStatus === "resolved");
+  function row({ card, link, dot }: (typeof rows)[number]) {
+    const active = search.thread === link.threadId && search.env === link.environmentId;
+    return (
+      <button
+        type="button"
+        key={card.id}
+        aria-current={active ? "page" : undefined}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-sidebar-row-hover aria-current:bg-sidebar-row-active"
+        onClick={() => select(bugThreadRoute(link).search)}
+      >
+        {dot && <SidebarProjectFolderDot dot={dot} />}
+        <span className="min-w-0 flex-1 truncate">
+          {card.meegleWorkItemId && "#" + card.meegleWorkItemId + " "}
+          {card.title}
+        </span>
+        <Badge size="sm" variant="secondary">
+          {m(bugColumnLabel(card))}
+        </Badge>
+      </button>
+    );
+  }
+  return (
+    <section>
+      <CollapsibleSectionHeader
+        expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >{gt`Bug investigations`}</CollapsibleSectionHeader>
+      {expanded && (
+        <>
+          {rows.filter(({ card }) => card.columnStatus !== "resolved").map(row)}
+          {done.length > 0 && (
+            <>
+              <CollapsibleSectionHeader
+                expanded={resolved}
+                onClick={() => setResolved(!resolved)}
+              >{gt`Resolved`}</CollapsibleSectionHeader>
+              {resolved && done.map(row)}
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

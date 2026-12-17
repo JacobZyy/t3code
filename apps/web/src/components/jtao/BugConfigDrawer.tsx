@@ -63,12 +63,6 @@ const SYNC_OPTIONS = [
     label: msg("Mute group chats"),
     help: msg("Update statuses and add comments in Feishu Project without posting to group chats."),
   },
-  {
-    key: "autoDispatchFix",
-    defaultChecked: false,
-    label: msg("Auto-dispatch Solo fixes"),
-    help: msg("Automatically start a jtao Solo fix when triage verifies a local frontend cause."),
-  },
 ] as const;
 
 const PROJECT_FIELDS = [

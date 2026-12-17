@@ -12,19 +12,12 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
-  CheckCircle2Icon,
-  CircleHelpIcon,
-  ClipboardCheckIcon,
   CloudDownloadIcon,
   GripVerticalIcon,
-  HandHelpingIcon,
-  InboxIcon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
-  ShieldAlertIcon,
-  WrenchIcon,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
@@ -37,60 +30,17 @@ import { Button, InlineButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { dispatchBugFix, syncBugs } from "./bugApi";
+import { syncBugs } from "./bugApi";
 import { useBugStories } from "./bugStories";
 import type { BugCard, BugColumnStatus } from "./bugTypes";
 import { BugConfigDrawer } from "./BugConfigDrawer";
-import { BugDetailDialog, canDispatchSoloFix } from "./BugDetailDialog";
+import { BugDetailDialog } from "./BugDetailDialog";
 import { BugIssueLink, BugLinks } from "./BugLinks";
 import { BugResolveDialog } from "./BugResolveDialog";
 import { parseJtaoRouteSearch } from "./routeState";
 import { refreshBugBoard, useStartBugThread } from "./useT3JtaoBridge";
 
-const COLUMNS = [
-  { id: "triaging", label: msg("New / Triaging"), icon: InboxIcon, tone: "text-muted-foreground" },
-  { id: "fixing", label: msg("Auto-fixing"), icon: WrenchIcon, tone: "text-info-foreground" },
-  {
-    id: "needs_human",
-    label: msg("Needs my input"),
-    icon: CircleHelpIcon,
-    tone: "text-warning-foreground",
-  },
-  {
-    id: "out_of_scope",
-    label: msg("Outside ownership"),
-    icon: ShieldAlertIcon,
-    tone: "text-destructive-foreground",
-  },
-  {
-    id: "pending_verify",
-    label: msg("Awaiting my retest"),
-    icon: ClipboardCheckIcon,
-    tone: "text-warning-foreground",
-  },
-  {
-    id: "resolved",
-    label: msg("Resolved"),
-    icon: CheckCircle2Icon,
-    tone: "text-success-foreground",
-  },
-  { id: "assist", label: msg("Can assist"), icon: HandHelpingIcon, tone: "text-info-foreground" },
-] as const;
-
-function boardColumn(card: BugCard) {
-  return card.assistOnly ? "assist" : card.columnStatus;
-}
-
-type BugDialog = { kind: "detail" | "resolve"; id: string };
-
-function isResolvable(card: BugCard) {
-  if (card.assistOnly) return false;
-  return (
-    card.externalSyncStatus === "sync_failed" ||
-    (card.columnStatus !== "resolved" && card.externalSyncStatus !== "syncing")
-  );
-}
-
+import { COLUMNS, boardColumn, isResolvable, type BugDialog } from "./bugColumns";
 function revealLinkedBug(heading: HTMLHeadingElement | null) {
   heading?.scrollIntoView({ block: "nearest", inline: "nearest" });
   heading?.focus({ preventScroll: true });
@@ -100,16 +50,12 @@ function BugBoardCard({
   card,
   focused,
   canOperate,
-  dispatching,
-  onDispatchFix,
   onOpenDialog,
   onStartThread,
 }: {
   readonly card: BugCard;
   readonly focused: boolean;
   readonly canOperate: boolean;
-  readonly dispatching: boolean;
-  readonly onDispatchFix: (card: BugCard) => void;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
@@ -185,19 +131,7 @@ function BugBoardCard({
           {card.columnStatus !== "resolved" && (
             <Button variant="ghost" size="xs-multiline" onClick={() => onStartThread(card)}>
               <MessageSquarePlusIcon aria-hidden />
-              {card.assistOnly ? <T>Help analyze</T> : <T>Intervene in a T3 thread</T>}
-            </Button>
-          )}
-          {canOperate && canDispatchSoloFix(card) && (
-            <Button
-              variant="outline"
-              size="xs-multiline"
-              disabled={dispatching}
-              aria-busy={dispatching}
-              onClick={() => onDispatchFix(card)}
-            >
-              {dispatching ? <Spinner aria-hidden /> : <WrenchIcon aria-hidden />}
-              <T>Dispatch Solo</T>
+              {card.assistOnly ? <T>Help analyze</T> : <T>Open investigation chat</T>}
             </Button>
           )}
           {canOperate && (
@@ -221,8 +155,6 @@ function BugBoardColumn({
   cards,
   focusedBugId,
   canOperate,
-  dispatchingIds,
-  onDispatchFix,
   onOpenDialog,
   onStartThread,
 }: {
@@ -230,8 +162,6 @@ function BugBoardColumn({
   readonly cards: readonly BugCard[];
   readonly focusedBugId: string | undefined;
   readonly canOperate: boolean;
-  readonly dispatchingIds: ReadonlySet<string>;
-  readonly onDispatchFix: (card: BugCard) => void;
   readonly onOpenDialog: (dialog: BugDialog) => void;
   readonly onStartThread: (card: BugCard) => void;
 }) {
@@ -267,8 +197,6 @@ function BugBoardColumn({
             card={card}
             focused={focusedBugId === card.id}
             canOperate={canOperate && !card.assistOnly}
-            dispatching={dispatchingIds.has(card.id)}
-            onDispatchFix={onDispatchFix}
             onOpenDialog={onOpenDialog}
             onStartThread={onStartThread}
           />
@@ -298,7 +226,6 @@ export function JtaoBugKanbanBoard({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<BugDialog | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [dispatchingIds, setDispatchingIds] = useState<ReadonlySet<string>>(() => new Set());
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -367,34 +294,6 @@ export function JtaoBugKanbanBoard({
       });
     }
     setSyncing(false);
-  }
-
-  async function dispatchFix(card: BugCard) {
-    if (!canOperate || card.assistOnly || dispatchingIds.has(card.id)) return false;
-    setDispatchingIds((current) => new Set(current).add(card.id));
-    let dispatched = false;
-    try {
-      await dispatchBugFix({ bugId: card.id });
-      await refreshBugBoard();
-      toastManager.add({
-        type: "success",
-        title: gt`Solo fix dispatched`,
-        description: card.title,
-      });
-      dispatched = true;
-    } catch (cause) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not dispatch Solo fix`,
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
-    setDispatchingIds((current) => {
-      const next = new Set(current);
-      next.delete(card.id);
-      return next;
-    });
-    return dispatched;
   }
 
   function handleDrop({ active, over }: DragEndEvent) {
@@ -507,10 +406,8 @@ export function JtaoBugKanbanBoard({
                     cards={buckets[column.id]}
                     focusedBugId={focusedBugId}
                     canOperate={canOperate}
-                    dispatchingIds={dispatchingIds}
-                    onDispatchFix={(card) => void dispatchFix(card)}
                     onOpenDialog={setDialog}
-                    onStartThread={(card) => void startBugThread(card, snapshot.projects)}
+                    onStartThread={(card) => void startBugThread(card)}
                   />
                 ))}
               </div>
@@ -542,13 +439,11 @@ export function JtaoBugKanbanBoard({
             sourceColumnLabel={m(sourceColumn.label)}
             canOperate={canOperate && !selectedCard.assistOnly}
             canResolve={canOperate && isResolvable(selectedCard)}
-            dispatching={dispatchingIds.has(selectedCard.id)}
             onClose={() => setDialog(null)}
-            onDispatchFix={dispatchFix}
             onResolve={() => setDialog({ kind: "resolve", id: selectedCard.id })}
             onStartThread={(card) => {
               setDialog(null);
-              void startBugThread(card, snapshot.projects);
+              void startBugThread(card);
             }}
           />
         )}

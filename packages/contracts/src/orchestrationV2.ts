@@ -144,6 +144,10 @@ export const linkOriginIsFenced = (origin: OrchestrationV2LinkOrigin) =>
 /** Whether a thread arrived here through a move from a linked environment. */
 export const isMovedThreadId = (threadId: string) => threadId.startsWith("thread:import:");
 
+export const BUG_INVESTIGATION_THREAD_PREFIX = "thread:bug:";
+export const isBugInvestigationThreadId = (threadId: string): boolean =>
+  threadId.startsWith(BUG_INVESTIGATION_THREAD_PREFIX);
+
 export const ASSISTANT_COORDINATOR_THREAD_PREFIX = "thread:assistant:";
 export const isAssistantCoordinatorThreadId = (threadId: string) =>
   threadId.startsWith(ASSISTANT_COORDINATOR_THREAD_PREFIX);

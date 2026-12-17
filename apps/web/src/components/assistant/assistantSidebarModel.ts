@@ -1,3 +1,5 @@
+import { resolveBugProjectMapping } from "@t3tools/shared/jtaoBugProject";
+import type { BugOverviewSnapshot } from "../jtao/bugTypes";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -10,7 +12,11 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import type { ProjectFolderDot } from "@t3tools/client-runtime/state/thread-list";
 import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
-import { isAssistantCoordinatorThreadId, isListedThreadLineage } from "@t3tools/contracts";
+import {
+  isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
+  isListedThreadLineage,
+} from "@t3tools/contracts";
 import { groupBy } from "effect/Array";
 
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -166,7 +172,7 @@ export function buildAssistantSidebarModel(input: {
 
     // Search narrows the rows while the dot still describes the whole coordinator family.
     for (const shell of shells) {
-      if (!isActive(shell)) continue;
+      if (!isActive(shell) || isBugInvestigationThreadId(shell.id)) continue;
       if (coordinator && shell.lineage.parentThreadId === coordinator.id) {
         const row = threadRow(shell, input.threadLastVisitedAtById);
         const childDot = resolveSidebarFolderDot([row]);
@@ -223,4 +229,46 @@ export function buildAssistantSidebarModel(input: {
     });
   }
   return rows;
+}
+
+export function bugInvestigationRows(
+  snapshot: BugOverviewSnapshot | null,
+  shells: readonly EnvironmentThreadShell[],
+  visits: Readonly<Record<string, string>>,
+  query: string,
+) {
+  if (!snapshot) return [];
+  const live = new Map(
+    shells
+      .filter((shell) => isBugInvestigationThreadId(shell.id) && isActive(shell))
+      .map((shell) => [scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)), shell]),
+  );
+  const term = query.trim().toLowerCase();
+  return snapshot.cards
+    .flatMap((card) => {
+      if (
+        term &&
+        ![
+          card.title,
+          "#" + card.meegleWorkItemId,
+          card.meegleStoryName ||
+            resolveBugProjectMapping(card, snapshot.projects)?.meegleStoryName,
+        ].some((value) => value?.toLowerCase().includes(term))
+      )
+        return [];
+      for (const link of card.linkedThreads ?? []) {
+        const shell = live.get(scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId)));
+        if (shell)
+          return [
+            {
+              card,
+              link,
+              dot: resolveSidebarFolderDot([threadRow(shell, visits)]),
+              time: Date.parse(shell.updatedAt),
+            },
+          ];
+      }
+      return [];
+    })
+    .sort((a, b) => urgency(b.dot) - urgency(a.dot) || b.time - a.time);
 }

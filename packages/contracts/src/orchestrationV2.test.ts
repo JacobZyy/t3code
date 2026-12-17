@@ -3,6 +3,9 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
+  BUG_INVESTIGATION_THREAD_PREFIX,
+  isBugInvestigationThreadId,
+  isAssistantCoordinatorThreadId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -705,4 +708,12 @@ describe("thread stream text-delta contract", () => {
       acceptTextDeltas: true,
     });
   });
+});
+
+it("keeps bug investigations separate from assistant coordinators", () => {
+  const id = BUG_INVESTIGATION_THREAD_PREFIX + "123";
+  expect(id).toBe("thread:bug:123");
+  expect(isBugInvestigationThreadId(id)).toBe(true);
+  expect(isAssistantCoordinatorThreadId(id)).toBe(false);
+  expect(isBugInvestigationThreadId("thread:assistant:123")).toBe(false);
 });

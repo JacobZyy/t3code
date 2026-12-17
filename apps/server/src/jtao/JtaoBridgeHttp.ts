@@ -2,6 +2,7 @@ import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3to
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   FetchHttpClient,
@@ -14,6 +15,7 @@ import {
 
 import * as SessionStore from "../auth/SessionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
+import * as BugTriage from "./JtaoBugTriageReactor.ts";
 import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
 import { authenticateRequest, jsonResponse } from "./JtaoHttp.ts";
 
@@ -47,12 +49,31 @@ const ALLOWED_POST_PATHS = new Set([
 ]);
 
 const handler = Effect.fn("JtaoBridgeHttp.handle")(
-  function* (runtime: JtaoBridgeRuntime.JtaoBridgeRuntime["Service"]) {
+  function* (
+    runtime: JtaoBridgeRuntime.JtaoBridgeRuntime["Service"],
+    triage: BugTriage.JtaoBugTriageReactor["Service"],
+  ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = requestUrl(request);
     if (Option.isNone(url)) return jsonResponse({ error: "Bad Request" }, 400);
 
     const path = url.value.pathname.slice(ROUTE_PREFIX.length);
+    if (path === "/bugs/investigate") {
+      if (request.method !== "POST") return jsonResponse({ error: "Method Not Allowed" }, 405);
+      yield* authenticateRequest(AuthOrchestrationOperateScope);
+      const input = yield* request.json.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(BugTriage.Investigation)),
+        Effect.option,
+      );
+      if (Option.isNone(input))
+        return jsonResponse({ error: "Invalid investigation request." }, 400);
+      return yield* triage.investigate(input.value).pipe(
+        Effect.match({
+          onFailure: (error) => jsonResponse({ error: error.message }, 502),
+          onSuccess: (result) => jsonResponse(result),
+        }),
+      );
+    }
     if (path === "/restart") {
       if (request.method !== "POST") return jsonResponse({ error: "Method Not Allowed" }, 405);
       yield* authenticateRequest(AuthOrchestrationOperateScope);
@@ -114,7 +135,8 @@ const handler = Effect.fn("JtaoBridgeHttp.handle")(
 );
 
 export const layer = Layer.unwrap(
-  Effect.map(JtaoBridgeRuntime.JtaoBridgeRuntime, (runtime) =>
-    HttpRouter.add("*", `${ROUTE_PREFIX}/*`, handler(runtime)),
+  Effect.map(
+    Effect.all([JtaoBridgeRuntime.JtaoBridgeRuntime, BugTriage.JtaoBugTriageReactor]),
+    ([runtime, triage]) => HttpRouter.add("*", `${ROUTE_PREFIX}/*`, handler(runtime, triage)),
   ),
 ).pipe(Layer.provide(JtaoBridgeRuntime.layer));

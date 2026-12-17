@@ -750,3 +750,47 @@ it("previews bubble skins for both roles in Appearance and resets them", async (
   expect(avatars()).toHaveLength(2);
   expect(preview.textContent).not.toContain("👩‍💻");
 });
+
+it("opens a bug from Assistant search in place of the coordinator", async () => {
+  const bug = threadWithHistory("thread:bug:42", 1);
+  const coordinator = threadWithHistory("thread:assistant:triage", 1);
+  using _environment = installFakeEnvironment([bug, coordinator]);
+  const card = {
+    id: "bug42",
+    title: "Checkout failure",
+    meegleWorkItemId: "42",
+    meegleStoryName: "Storefront",
+    meegleUrl: "https://project.feishu.cn/bugs/42",
+    columnStatus: "triaging",
+    linkedThreads: [{ environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID, threadId: bug.id }],
+  };
+  const fetch = globalThis.fetch;
+  using _bugs = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname !== "/api/jtao-bridge/bugs/events") return fetch(input, init);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              "event: snapshot\ndata: " + JSON.stringify({ projects: [], cards: [card] }) + "\n\n",
+            ),
+          );
+          request.signal.addEventListener("abort", () => controller.close(), { once: true });
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  });
+  const router = await assistantRouter();
+  await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
+  const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  await expectCoordinatorPrompt(coordinator.id);
+  await sidebar.getByRole("combobox", { name: "Search threads" }).fill("Storefront");
+  await sidebar.getByRole("button", { name: /Checkout failure/ }).click();
+  await expectCoordinatorPrompt(bug.id);
+  expect(router.state.location.pathname).toBe("/assistant");
+  await expect.element(sidebar.getByRole("button", { name: "Bug investigations" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Bug details" })).toBeVisible();
+  expect(document.querySelector('[data-message-id="thread:assistant:triage-user-0"]')).toBeNull();
+});

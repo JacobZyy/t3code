@@ -1,3 +1,4 @@
+import { BugChatPane } from "./BugChatPane";
 import { useAtomValue } from "@effect/atom-react";
 import {
   scopedProjectKey,
@@ -88,6 +89,18 @@ function useCoordinator(project: EnvironmentProject | undefined) {
 }
 
 export function AssistantChatView({
+  bugThread,
+  ...props
+}: Parameters<typeof CoordinatorChatView>[0] & { bugThread?: ScopedThreadRef | null }) {
+  return bugThread ? (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+      <BugChatPane key={threadKey(bugThread)} thread={bugThread} />
+    </SidebarInset>
+  ) : (
+    <CoordinatorChatView {...props} />
+  );
+}
+function CoordinatorChatView({
   projectKey,
   inboxProject,
   drawerRef,

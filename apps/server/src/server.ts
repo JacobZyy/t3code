@@ -129,6 +129,8 @@ import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
+import * as JtaoBugTriageReactor from "./jtao/JtaoBugTriageReactor.ts";
+import * as JtaoBridgeRuntime from "./jtao/JtaoBridgeRuntime.ts";
 import * as JtaoBridgeHttp from "./jtao/JtaoBridgeHttp.ts";
 import * as JtaoHttp from "./jtao/JtaoHttp.ts";
 import * as JtaoMilestoneReactor from "./jtao/JtaoMilestoneReactor.ts";
@@ -1017,7 +1019,17 @@ const layerMakeRoutes = Layer.mergeAll(
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     JtaoHttp.routeLayer,
-    JtaoBridgeHttp.layer,
+    Layer.merge(
+      JtaoBridgeHttp.layer,
+      Layer.effectDiscard(
+        JtaoBugTriageReactor.JtaoBugTriageReactor.use((service) => service.start()),
+      ),
+    ).pipe(
+      Layer.provide(JtaoBugTriageReactor.layer),
+      Layer.provide(JtaoBridgeRuntime.layer),
+      Layer.provide(ProjectionStoreV2.layer),
+      Layer.provide(RuntimeLayer.layerProjectService),
+    ),
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,

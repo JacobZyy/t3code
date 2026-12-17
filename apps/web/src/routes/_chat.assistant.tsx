@@ -1,4 +1,4 @@
-import { isAssistantCoordinatorThreadId } from "@t3tools/contracts";
+import { isAssistantCoordinatorThreadId, isBugInvestigationThreadId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AssistantChatView } from "../components/assistant/AssistantChatView";
@@ -23,12 +23,14 @@ function AssistantPage() {
       ? null
       : resolveThreadRouteRef({ environmentId: env, threadId: thread });
 
+  const bugThread = threadRef && isBugInvestigationThreadId(threadRef.threadId) ? threadRef : null;
   return (
     <AssistantChatView
       search={search}
       projectKey={project}
       inboxProject={inboxProject}
-      drawerRef={threadRef}
+      bugThread={bugThread}
+      drawerRef={bugThread ? null : threadRef}
     />
   );
 }

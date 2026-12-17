@@ -22,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/state/entities";
 import {
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -135,14 +136,16 @@ export function useHiddenThreadKeys(): ReadonlySet<string> {
 
 function chatListAtom(source: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) {
   return Atom.map(source, (shells) =>
-    shells.filter((shell) => !isAssistantCoordinatorThreadId(shell.id)),
+    shells.filter(
+      (shell) => !isAssistantCoordinatorThreadId(shell.id) && !isBugInvestigationThreadId(shell.id),
+    ),
   ).pipe(Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>));
 }
 
 const visibleChatShellsAtom = chatListAtom(environmentThreadShells.visibleThreadShellsAtom);
 const quietChatShellsAtom = chatListAtom(environmentThreadShells.quietThreadShellsAtom);
 
-/** Regular chat lists and pickers omit hidden tags and Assistant coordinators. */
+/** Regular chat lists and pickers omit hidden tags, Assistant coordinators and bug investigations. */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(enabled ? visibleChatShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }

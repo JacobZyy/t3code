@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
@@ -7,7 +8,6 @@ import type {
   BugBridgeConfig,
   BugCard,
   BugDetailResponse,
-  BugDispatchFixRequest,
   BugOverviewSnapshot,
   BugProjectBindRequest,
   BugProjectBindResult,
@@ -18,8 +18,6 @@ import type {
   BugSyncRequest,
   BugSyncResult,
   BugThreadLink,
-  BugTriageRequest,
-  BugWorkItemLink,
 } from "./bugTypes";
 
 const API_PREFIX = "/api/jtao-bridge";
@@ -115,12 +113,8 @@ export function syncBugs(request: BugSyncRequest = {}): Promise<BugSyncResult> {
   return postJson("/bugs/sync", request);
 }
 
-export function triageBug(bugId: string): Promise<unknown> {
-  return postJson("/bugs/triage", { bugId } satisfies BugTriageRequest);
-}
-
-export function dispatchBugFix(request: BugDispatchFixRequest): Promise<BugCard> {
-  return postJson("/bugs/dispatch-fix", request);
+export function investigateBug(bugId: string, retriage = false): Promise<ScopedThreadRef> {
+  return postJson("/bugs/investigate", { bugId, ...(retriage && { retriage }) });
 }
 
 export function bindBugProject(request: BugProjectBindRequest): Promise<BugProjectBindResult> {
@@ -152,10 +146,6 @@ export function resolveBug(request: BugResolveRequest): Promise<BugCard> {
 }
 
 type ThreadLinkKey = Pick<BugThreadLink, "bugId" | "environmentId" | "threadId">;
-type WorkItemLinkKey = Pick<BugWorkItemLink, "workspacePath" | "workItemId"> & {
-  readonly bugId: string;
-};
-
 export function linkBugThread(
   request: Omit<BugThreadLink, "createdAt" | "updatedAt">,
 ): Promise<BugCard> {
@@ -164,16 +154,6 @@ export function linkBugThread(
 
 export function unlinkBugThread(request: ThreadLinkKey): Promise<BugCard> {
   return postJson("/bugs/threads/unlink", request);
-}
-
-export function linkBugWorkItem(
-  request: WorkItemLinkKey & Partial<BugWorkItemLink>,
-): Promise<BugCard> {
-  return postJson("/bugs/workitems/link", request);
-}
-
-export function unlinkBugWorkItem(request: WorkItemLinkKey): Promise<BugCard> {
-  return postJson("/bugs/workitems/unlink", request);
 }
 
 export async function streamBugOverview(callbacks: {

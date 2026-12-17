@@ -3,6 +3,7 @@ import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import {
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
@@ -29,7 +30,9 @@ type DraftThreadRouteState = {
 export type ThreadRouteRenderState = "loading" | "ready" | "missing" | "unreachable" | "failed";
 
 export function threadLandingPath(threadId: ThreadId) {
-  return isAssistantCoordinatorThreadId(threadId) ? "/assistant" : "/home";
+  return isAssistantCoordinatorThreadId(threadId) || isBugInvestigationThreadId(threadId)
+    ? "/assistant"
+    : "/home";
 }
 
 export function isThreadRouteSnapshotAuthoritative(

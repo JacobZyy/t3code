@@ -32,7 +32,7 @@ const FOLDER_DOT_LABEL = {
   working: msg({ context: "project folder status, read after its name" })`, working`,
 } as const;
 
-function SidebarProjectFolderDot({ dot }: { dot: keyof typeof FOLDER_DOT_LABEL }) {
+export function SidebarProjectFolderDot({ dot }: { dot: keyof typeof FOLDER_DOT_LABEL }) {
   const m = useMessages();
   return (
     <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>

@@ -1,6 +1,8 @@
+import { bugThreadRoute } from "../assistant/routeState";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -40,6 +42,10 @@ export function ThreadLinkButton({
 
   function openThread() {
     if (threadRef) {
+      if (isBugInvestigationThreadId(threadRef.threadId)) {
+        void router.navigate(bugThreadRoute(threadRef));
+        return;
+      }
       if (
         projectRef &&
         readProjects().some(

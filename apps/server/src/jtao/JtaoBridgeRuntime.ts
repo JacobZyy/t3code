@@ -91,6 +91,8 @@ const make = Effect.gen(function* () {
     const child = yield* spawner
       .spawn(
         ChildProcess.make(binaryPath, ["serve", "--addr", "127.0.0.1:0"], {
+          extendEnv: true,
+          env: { JTAO_BRIDGE_TRIAGE_MODE: env.JTAO_BRIDGE_TRIAGE_MODE ?? "t3_thread" },
           stdin: "ignore",
           stderr: "ignore",
           forceKillAfter: "1.5 seconds",

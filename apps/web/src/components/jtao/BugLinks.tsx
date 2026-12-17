@@ -14,11 +14,9 @@ import { useQuietThreadShell, useVisibleThreadShells } from "../../state/entitie
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ThreadLinkButton, useDraftTitle } from "./ThreadLinkButton";
-import { linkBugThread, linkBugWorkItem, unlinkBugThread, unlinkBugWorkItem } from "./bugApi";
+import { linkBugThread, unlinkBugThread } from "./bugApi";
 import type { BugCard, BugThreadLink } from "./bugTypes";
 import { workItemKey } from "./format";
-import { useJtaoOverview } from "./jtaoStore";
-import { normalizeRepoPath } from "./t3Context";
 import { updateBugLinks, useActiveSessionThread } from "./useT3JtaoBridge";
 
 export function isBugLink(url: string) {
@@ -176,50 +174,6 @@ function ThreadChoices({ card }: { card: BugCard }) {
   });
 }
 
-function WorkItemChoices({ card }: { card: BugCard }) {
-  const { snapshot, connection, error } = useJtaoOverview({ eager: true });
-  const linked = new Set(
-    card.linkedWorkItems.map((link) =>
-      workItemKey(normalizeRepoPath(link.workspacePath), link.workItemId),
-    ),
-  );
-  const items = snapshot?.items.filter(
-    (item) => !linked.has(workItemKey(normalizeRepoPath(item.workspacePath), item.id)),
-  );
-  if (!items?.length) {
-    const loading = !snapshot && (connection === "idle" || connection === "connecting");
-    return (
-      <MenuItem disabled>
-        {loading ? <T>Loading…</T> : error || <T>No work items available</T>}
-      </MenuItem>
-    );
-  }
-  return items.map((item) => (
-    <MenuItem
-      key={workItemKey(item.workspacePath, item.id)}
-      title={item.title || item.id}
-      onClick={() =>
-        void updateBugLinks(
-          linkBugWorkItem({
-            bugId: card.id,
-            workspacePath: item.workspacePath,
-            workItemId: item.id,
-            title: item.title,
-            state: item.state,
-            branch: item.commit?.branch ?? item.primaryBranch ?? "",
-            commitHash: item.commit?.hash ?? "",
-          }),
-        )
-      }
-    >
-      <MenuItemLabel>{item.title || item.id}</MenuItemLabel>
-      <span className="truncate text-xs text-muted-foreground">
-        {item.projectLabel || item.workspacePath}
-      </span>
-    </MenuItem>
-  ));
-}
-
 function LinkSection({
   title,
   pickerLabel,
@@ -277,21 +231,17 @@ export function BugLinks({
           ))}
         </LinkSection>
       )}
-      {(canManage || linkedWorkItems.length > 0) && (
+      {linkedWorkItems.length > 0 && (
         <LinkSection
           title={<T>Linked work items</T>}
           pickerLabel={gt`Link existing work item`}
-          picker={canManage && <WorkItemChoices card={card} />}
+          picker={null}
         >
           {linkedWorkItems.map(({ workspacePath, workItemId, title }) => (
             <BugLinkRow
               key={workItemKey(workspacePath, workItemId)}
               unlinkLabel={gt`Unlink work item ${{ title: title || workItemId }}`}
-              onUnlink={
-                canManage
-                  ? () => unlinkBugWorkItem({ bugId: card.id, workspacePath, workItemId })
-                  : null
-              }
+              onUnlink={null}
             >
               <Button
                 variant="outline"

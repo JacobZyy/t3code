@@ -9,6 +9,8 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
+import { ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Triage from "./JtaoBugTriageReactor.ts";
 import * as JtaoBridgeHttp from "./JtaoBridgeHttp.ts";
 import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
 import * as JtaoHttpTest from "./JtaoHttp.testkit.ts";
@@ -63,7 +65,10 @@ describe("JtaoBridgeRuntime", () => {
       const layerRuntime = JtaoBridgeRuntime.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            layerPlatform({ JTAO_BRIDGE_BIN: bin }, spawn),
+            layerPlatform(
+              { JTAO_BRIDGE_TRIAGE_MODE: bin ? "legacy" : undefined, JTAO_BRIDGE_BIN: bin },
+              spawn,
+            ),
             Layer.succeed(HostProcess.HomeDirectory, "/home/tester"),
             Layer.succeed(HostProcess.WorkingDirectory, "/projects/t3code/apps/server"),
             Layer.succeed(SpawnExecutableResolution, (candidate) =>
@@ -78,7 +83,14 @@ describe("JtaoBridgeRuntime", () => {
 
       expect(urls).toEqual([origin, origin]);
       expect(spawn).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ command: selected, args: ["serve", "--addr", "127.0.0.1:0"] }),
+        expect.objectContaining({
+          options: expect.objectContaining({
+            extendEnv: true,
+            env: { JTAO_BRIDGE_TRIAGE_MODE: bin ? "legacy" : "t3_thread" },
+          }),
+          command: selected,
+          args: ["serve", "--addr", "127.0.0.1:0"],
+        }),
       );
       expect(release).toHaveBeenCalledTimes(1);
     }),
@@ -118,9 +130,44 @@ describe("JtaoBridgeRuntime", () => {
 const bridgeRouter = (
   fetch: typeof globalThis.fetch,
   platform = layerPlatform({ JTAO_BRIDGE_URL: origin }),
-) => JtaoHttpTest.serve(JtaoBridgeHttp.layer.pipe(Layer.provide(platform)), fetch);
+  triage = Layer.succeed(Triage.JtaoBugTriageReactor, {
+    start: () => Effect.void,
+    investigate: () => Effect.die("Unexpected investigation"),
+  }),
+) =>
+  JtaoHttpTest.serve(
+    JtaoBridgeHttp.layer.pipe(Layer.provide(platform), Layer.provide(triage)),
+    fetch,
+  );
 
 it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoBridgeHttp", (it) => {
+  it.effect("authenticates and handles investigation locally", () =>
+    Effect.gen(function* () {
+      const result = {
+        bugId: "b",
+        environmentId: "env",
+        threadId: ThreadId.make("thread:bug:x"),
+        projectId: ProjectId.make("p"),
+        created: false,
+      };
+      const investigate = vi.fn(() => Effect.succeed(result));
+      const upstream = vi.fn<typeof globalThis.fetch>();
+      const { request } = yield* bridgeRouter(
+        upstream,
+        undefined,
+        Layer.succeed(Triage.JtaoBugTriageReactor, { start: () => Effect.void, investigate }),
+      );
+      const url = "https://t3.test/api/jtao-bridge/bugs/investigate";
+      const input = { bugId: "b", retriage: true, extraContext: "details" };
+      const post = { method: "POST", body: JSON.stringify(input) };
+      expect((yield* request(url, { ...post, as: "read" })).status).toBe(403);
+      expect((yield* request(url, { ...post, as: "operate", body: "{}" })).status).toBe(400);
+      const response = yield* request(url, { ...post, as: "operate" });
+      expect(yield* Effect.promise(() => response.json())).toEqual(result);
+      expect(investigate).toHaveBeenCalledExactlyOnceWith(input);
+      expect(upstream).not.toHaveBeenCalled();
+    }),
+  );
   it.effect("restricts local restarts to operators and uses the replacement bridge's port", () =>
     Effect.gen(function* () {
       const lifecycle: string[] = [];

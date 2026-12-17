@@ -8,7 +8,6 @@ import {
   ImageIcon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
-  WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -33,7 +32,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { isJtaoApiError } from "./api";
-import { fetchBugImage, triageBug } from "./bugApi";
+import { fetchBugImage, investigateBug } from "./bugApi";
 import { directBugImages, useBugDetail } from "./bugStore";
 import type {
   BugCardRecord,
@@ -311,27 +310,13 @@ function BugComments({ comments }: { readonly comments: readonly BugCommentItem[
   );
 }
 
-export function canDispatchSoloFix(card: BugCardRecord) {
-  return (
-    card.columnStatus !== "resolved" &&
-    card.columnStatus !== "fixing" &&
-    card.externalSyncStatus !== "syncing" &&
-    card.boundaryVerdict === "frontend_local" &&
-    Boolean(card.workspaceRoot) &&
-    card.evidenceRefs.length > 0 &&
-    card.linkedWorkItems.every((item) => item.state === "done")
-  );
-}
-
 export function BugDetailDialog({
   card: selectedCard,
   projects,
   sourceColumnLabel,
   canOperate,
   canResolve,
-  dispatching,
   onClose,
-  onDispatchFix,
   onResolve,
   onStartThread,
 }: {
@@ -340,9 +325,7 @@ export function BugDetailDialog({
   readonly sourceColumnLabel: string;
   readonly canOperate: boolean;
   readonly canResolve: boolean;
-  readonly dispatching: boolean;
   readonly onClose: () => void;
-  readonly onDispatchFix: (card: BugCardRecord) => Promise<boolean>;
   readonly onResolve: () => void;
   readonly onStartThread: (card: BugCardRecord) => void;
 }) {
@@ -385,26 +368,19 @@ export function BugDetailDialog({
   }
   const decisionQuestions = [...new Set(card.decisionQuestions)];
   const canRetriage = canOperate && card.columnStatus !== "resolved";
-  const canDispatch = canOperate && canDispatchSoloFix(card);
   const hasTriage =
+    card.evidenceRefs.length > 0 ||
     card.triageSummary ||
     card.boundaryReason ||
     decisionQuestions.length > 0 ||
     card.resolutionReasonFinal ||
     card.externalSyncError;
 
-  async function dispatchFix() {
-    if (!canDispatch || dispatching) return;
-    if (await onDispatchFix(card)) {
-      refresh();
-    }
-  }
-
   async function retriage() {
     if (!canRetriage || triaging) return;
     setTriaging(true);
     try {
-      await triageBug(card.id);
+      await investigateBug(card.id, true);
       refresh();
       await refreshBugBoard();
       toastManager.add({ type: "success", title: gt`Bug re-triaged` });
@@ -588,6 +564,13 @@ export function BugDetailDialog({
                     </ul>
                   </div>
                 )}
+                {card.evidenceRefs.length > 0 && (
+                  <ul className="list-disc ps-4 wrap-anywhere">
+                    {[...new Set(card.evidenceRefs)].map((ref) => (
+                      <li key={ref}>{ref}</li>
+                    ))}
+                  </ul>
+                )}
                 {card.resolutionReasonFinal && (
                   <div>
                     <p className="text-xs text-muted-foreground">
@@ -609,23 +592,12 @@ export function BugDetailDialog({
           <Button variant="outline" onClick={onClose}>
             <T>Close</T>
           </Button>
-          <Button variant="outline" onClick={() => onStartThread(mappedCard)}>
+          <Button onClick={() => onStartThread(mappedCard)}>
             <MessageSquarePlusIcon aria-hidden />
-            {card.assistOnly ? <T>Help analyze</T> : <T>Intervene in a T3 thread</T>}
+            {card.assistOnly ? <T>Help analyze</T> : <T>Open investigation chat</T>}
           </Button>
-          {canDispatch && (
-            <Button
-              variant="outline"
-              disabled={dispatching}
-              aria-busy={dispatching}
-              onClick={() => void dispatchFix()}
-            >
-              {dispatching ? <Spinner aria-hidden /> : <WrenchIcon aria-hidden />}
-              <T>Dispatch Solo</T>
-            </Button>
-          )}
           {canResolve && (
-            <Button onClick={onResolve}>
+            <Button variant="outline" onClick={onResolve}>
               {card.externalSyncStatus === "sync_failed" ? (
                 <T>Retry Feishu sync</T>
               ) : (
