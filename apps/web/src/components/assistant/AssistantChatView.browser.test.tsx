@@ -3,6 +3,7 @@ import {
   RelatedContextSlice,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  WS_METHODS,
   TurnItemId,
   OrchestrationV2ThreadLaunchError,
   ProjectId,
@@ -26,6 +27,7 @@ import { readLastHomeHref, rememberHomeHref } from "~/components/jtao/routeState
 import type { WorkItemProgress } from "~/components/jtao/types";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { refreshArchivedThreadsForEnvironment } from "~/lib/archivedThreadsState";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -754,7 +756,9 @@ it("previews bubble skins for both roles in Appearance and resets them", async (
 it("opens a bug from Assistant search in place of the coordinator", async () => {
   const bug = threadWithHistory("thread:bug:42", 1);
   const coordinator = threadWithHistory("thread:assistant:triage", 1);
-  using _environment = installFakeEnvironment([bug, coordinator]);
+  const resolved = threadWithHistory("thread:bug:43", 1);
+  const archived = { ...threadWithHistory("thread:bug:44", 1), archived: true };
+  using _environment = installFakeEnvironment([bug, resolved, archived, coordinator]);
   const card = {
     id: "bug42",
     title: "Checkout failure",
@@ -764,6 +768,23 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
     columnStatus: "triaging",
     linkedThreads: [{ environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID, threadId: bug.id }],
   };
+  const link = { ...card.linkedThreads[0]!, threadId: resolved.id };
+  const cards = [
+    card,
+    {
+      ...card,
+      id: "bug43",
+      title: "Old issue",
+      columnStatus: "resolved",
+      linkedThreads: [link, link],
+    },
+    {
+      ...card,
+      id: "bug44",
+      title: "Archived issue",
+      linkedThreads: [{ ...link, threadId: archived.id }],
+    },
+  ];
   const fetch = globalThis.fetch;
   using _bugs = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -773,7 +794,7 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
         start(controller) {
           controller.enqueue(
             new TextEncoder().encode(
-              "event: snapshot\ndata: " + JSON.stringify({ projects: [], cards: [card] }) + "\n\n",
+              "event: snapshot\ndata: " + JSON.stringify({ projects: [], cards }) + "\n\n",
             ),
           );
           request.signal.addEventListener("abort", () => controller.close(), { once: true });
@@ -786,11 +807,64 @@ it("opens a bug from Assistant search in place of the coordinator", async () => 
   await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
   const sidebar = screen.getByRole("navigation", { name: "Assistant" });
   await expectCoordinatorPrompt(coordinator.id);
+  refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
   await sidebar.getByRole("combobox", { name: "Search threads" }).fill("Storefront");
+  await sidebar.getByRole("button", { name: /Done\s*2/ }).click();
+  await sidebar.getByRole("button", { name: /Old issue/ }).click();
+  await expectCoordinatorPrompt(resolved.id);
+  await sidebar.getByRole("button", { name: /Archived issue/ }).click();
+  await expectCoordinatorPrompt(archived.id);
+  await sidebar.getByRole("button", { name: "In progress" }).click();
   await sidebar.getByRole("button", { name: /Checkout failure/ }).click();
   await expectCoordinatorPrompt(bug.id);
   expect(router.state.location.pathname).toBe("/assistant");
   await expect.element(sidebar.getByRole("button", { name: "Bug investigations" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Bug details" })).toBeVisible();
   expect(document.querySelector('[data-message-id="thread:assistant:triage-user-0"]')).toBeNull();
+});
+
+it("reads an archived coordinator from Done before restoring its project", async () => {
+  const mutate = vi.fn(() => Effect.succeed(frontend));
+  using _mutate = answerRpc(WS_METHODS.projectsMutate, mutate);
+  const archived = { ...frontend, archivedAt: "2026-01-01T00:00:00Z" };
+  const history = { ...threadWithHistory("thread:assistant:history", 1), projectId: frontend.id };
+  using _environment = installFakeEnvironment(
+    [history, threadWithHistory("thread:assistant:active", 1)],
+    { extraProjects: [archived], acceptCommands: true },
+  );
+  const router = await assistantRouter();
+  await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
+  const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  await sidebar.getByRole("button", { name: /Done\s*1/ }).click();
+  await sidebar.getByRole("button", { name: "Frontend" }).click();
+  await expectCoordinatorPrompt(history.id);
+  expect(mutate).not.toHaveBeenCalled();
+  await sidebar.getByRole("button", { name: "Restore" }).click();
+  await vi.waitFor(() =>
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "project.update", projectId: frontend.id, archived: false }),
+    ),
+  );
+});
+
+it("opens a thread from the archive snapshot in the main pane and restores it", async () => {
+  const history = { ...threadWithHistory("Archived notes", 1), archived: true };
+  using _environment = installFakeEnvironment(
+    [history, threadWithHistory("thread:assistant:current", 1)],
+    { acceptCommands: true },
+  );
+  const router = await assistantRouter();
+  await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
+  await expectCoordinatorPrompt("thread:assistant:current");
+  refreshArchivedThreadsForEnvironment(ENVIRONMENT_ID);
+  const sidebar = screen.getByRole("navigation", { name: "Assistant" });
+  await sidebar.getByRole("button", { name: /Done\s*1/ }).click();
+  await sidebar.getByRole("button", { name: history.title }).click();
+  await expectCoordinatorPrompt(history.id);
+  await sidebar.getByRole("button", { name: "Restore" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "thread.unarchive", threadId: history.id }),
+    ),
+  );
 });

@@ -136,7 +136,7 @@ describe("Assistant sidebar", () => {
     };
     const { projects: rows, archivedProjects } = buildAssistantSidebarModel(input);
     expect(archivedProjects).toEqual([retired]);
-    expect(buildAssistantSidebarModel({ ...input, query: "RETIRED" })).toEqual({
+    expect(buildAssistantSidebarModel({ ...input, query: "RETIRED" })).toMatchObject({
       projects: [],
       archivedProjects: [retired],
     });
@@ -442,4 +442,23 @@ describe("AssistantSidebar project actions", () => {
     ).toBe(false);
     expect(sync).not.toHaveBeenCalled();
   });
+});
+
+it("counts archived projects and searchable threads without counting coordinators or deleted rows", () => {
+  const archived = child("manual", { title: "Payment", archivedAt: later });
+  const input = {
+    projects: [{ ...project, archivedAt: later }],
+    shells: [
+      archived,
+      { ...coordinator, archivedAt: later },
+      child("deleted", { deletedAt: later, archivedAt: earlier }),
+    ],
+    snapshot: null,
+  };
+  expect(buildAssistantSidebarModel(input)).toMatchObject({
+    doneCount: 2,
+    archivedThreads: [archived],
+    projects: [],
+  });
+  expect(buildAssistantSidebarModel({ ...input, query: "PAY" }).doneCount).toBe(1);
 });

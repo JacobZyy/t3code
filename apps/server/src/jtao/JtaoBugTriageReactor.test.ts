@@ -61,6 +61,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
     });
     const stale = JSON.stringify(snapshot());
     const ready = yield* Deferred.make<void>();
+    let failure: Response | undefined;
     const fetch: typeof globalThis.fetch = async (url, init) => {
       if (String(url).endsWith("/events"))
         return new Response("event: snapshot\ndata: " + stale + "\n\n");
@@ -70,6 +71,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
         return Response.json(current);
       }
       expect(String(url)).toBe(origin + "/api/bugs/threads/link");
+      if (failure) return failure;
       links.push(decodeLink(await new Response(init?.body).json()));
       return Response.json({});
     };
@@ -146,16 +148,32 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
         text: expect.stringContaining("bug_record_triage"),
         dispatchMode: { type: "start_immediately" },
       });
+      for (const [response, message] of [
+        [Response.json({ error: "Unknown binding" }, { status: 409 }), "Unknown binding"],
+        [new Response("bad gateway", { status: 502 }), "Bad Gateway"],
+      ] as const) {
+        failure = response;
+        const before = commands.length;
+        const error = yield* Effect.flip(service.investigate({ bugId: "assist" }));
+        expect(error.message).toContain(message);
+        const created = commands[before];
+        if (created?.type !== "thread.create") throw new Error("Expected a new investigation");
+        expect(commands.slice(before)).toMatchObject([
+          { type: "thread.create", threadId: expect.stringMatching(/^thread:bug:/) },
+          { type: "thread.delete", threadId: created.threadId },
+        ]);
+      }
+      failure = undefined;
       const [a, b] = yield* Effect.all(
         [service.investigate({ bugId: "assist" }), service.investigate({ bugId: "assist" })],
         { concurrency: "unbounded" },
       );
       expect(a.created).not.toBe(b.created);
       expect(a.threadId).toBe(b.threadId);
-      expect(commands).toHaveLength(6);
+      expect(commands).toHaveLength(10);
       yield* service.investigate({ bugId: "assist", extraContext: "new evidence" });
       yield* service.investigate({ bugId: "assist", retriage: true });
-      expect(commands.slice(6)).toMatchObject([
+      expect(commands.slice(10)).toMatchObject([
         { threadId: a.threadId, text: expect.stringContaining("new evidence") },
         { threadId: a.threadId, type: "message.dispatch" },
       ]);

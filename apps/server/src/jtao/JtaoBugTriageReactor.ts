@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- HttpClientResponse exposes only the numeric status, without the HTTP reason phrase.
+import * as NodeHttp from "node:http";
 import {
   BUG_INVESTIGATION_THREAD_PREFIX,
   CommandId,
@@ -120,7 +122,8 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
   orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">,
 ) {
   const bridge = yield* JtaoBridgeRuntime.JtaoBridgeRuntime;
-  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+  const rawClient = yield* HttpClient.HttpClient;
+  const client = HttpClient.filterStatusOk(rawClient);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
@@ -206,14 +209,45 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
       branch: null,
       worktreePath: null,
     });
-    const origin = yield* bridge.ensureBackend;
-    const link = { bugId: card.id, environmentId, threadId, projectId: project.id, title };
-    const response = yield* client.execute(
-      HttpClientRequest.post(`${origin}/api/bugs/threads/link`).pipe(
-        HttpClientRequest.bodyJsonUnsafe(link),
+    const linked = yield* Effect.gen(function* () {
+      const origin = yield* bridge.ensureBackend;
+      const link = { bugId: card.id, environmentId, threadId, projectId: project.id, title };
+      const response = yield* rawClient.execute(
+        HttpClientRequest.post(`${origin}/api/bugs/threads/link`).pipe(
+          HttpClientRequest.bodyJsonUnsafe(link),
+        ),
+      );
+      if (response.status < 200 || response.status >= 300) {
+        const body = yield* response.json.pipe(Effect.orElseSucceed(() => null));
+        const detail =
+          body && typeof body === "object" && "error" in body && typeof body.error === "string"
+            ? body.error.trim()
+            : "";
+        return yield* new InvestigationError({
+          message:
+            "Could not link bug investigation (" +
+            response.status +
+            "): " +
+            (detail || NodeHttp.STATUS_CODES[response.status] || "Bridge request failed"),
+        });
+      }
+      return response;
+    }).pipe(
+      Effect.onError(() =>
+        Effect.gen(function* () {
+          yield* orchestrator.dispatch({
+            type: "thread.delete",
+            threadId,
+            commandId: CommandId.make(yield* uuid),
+          });
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not delete unlinked investigation", threadId, cause),
+          ),
+        ),
       ),
     );
-    yield* response.arrayBuffer;
+    yield* linked.arrayBuffer.pipe(Effect.ignore);
     return { id: threadId, projectId: project.id };
   });
   const run = Effect.fn("JtaoBugTriageReactor.run")(
@@ -263,10 +297,16 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
     input: typeof Investigation.Type,
   ) {
     const result = yield* run(input, false).pipe(
+      Effect.tapError((cause) => Effect.logError("Bug investigation failed", input.bugId, cause)),
       Effect.mapError((cause) =>
         isInvestigationError(cause)
           ? cause
-          : new InvestigationError({ message: "Bug investigation failed.", cause }),
+          : new InvestigationError({
+              message:
+                "Could not start bug investigation: " +
+                (cause instanceof Error ? cause.message : String(cause)),
+              cause,
+            }),
       ),
     );
     if (!result) return yield* new InvestigationError({ message: "Bug not found." });

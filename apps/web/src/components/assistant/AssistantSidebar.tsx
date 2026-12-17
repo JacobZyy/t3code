@@ -11,7 +11,9 @@ import { readLocalApi } from "~/localApi";
 import { projectEnvironment } from "~/state/projects";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
-import { archiveBugProject } from "../jtao/bugApi";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
+import { archiveBugProject, reopenBug } from "../jtao/bugApi";
 import { setAssistantProjectArchived } from "./assistantSidebarActions";
 import { refreshBugOverview, useBugOverview } from "../jtao/bugStore";
 import { bugColumnLabel } from "../jtao/bugColumns";
@@ -275,7 +277,7 @@ function useAssistantActions(
   const gt = useGT();
   const router = useRouter();
   const update = useOrchestrationCommand(projectEnvironment.update);
-  const { archiveThread, confirmAndDeleteThread } = useThreadActions();
+  const { unarchiveThread, archiveThread, confirmAndDeleteThread } = useThreadActions();
   const clear = useClearThread();
   const location = useLocation();
   const pendingSync = useRef(new Map<string, Promise<void>>());
@@ -337,6 +339,7 @@ function useAssistantActions(
     thread: EnvironmentThreadShell | null,
     project?: EnvironmentProject,
     draft?: DraftId,
+    history?: { resolvedBugId?: string },
   ) {
     const environmentId = project?.environmentId ?? thread?.environmentId;
     if (!environmentId || !writable.has(environmentId)) return {};
@@ -366,16 +369,39 @@ function useAssistantActions(
       }
     }
     const items = [
-      {
-        id: "done",
-        label: gt({ context: "mark sidebar item done" })`Done`,
-        disabled: !project && running,
-      },
+      ...(history
+        ? []
+        : [
+            {
+              id: "done",
+              label: gt({ context: "mark sidebar item done" })`Done`,
+              disabled: !project && running,
+            },
+          ]),
       ...(project ? [] : [{ id: "delete", label: gt`Delete`, disabled: false, destructive: true }]),
       ...(target
         ? [{ id: "clear", label: gt`Clear conversation`, disabled: running, destructive: true }]
         : []),
     ];
+    async function restore() {
+      if (project) return archiveProject(project, false);
+      if (!ref || !thread) return;
+      if (thread.archivedAt != null) {
+        const result = await unarchiveThread(ref);
+        if (result._tag === "Failure") {
+          toastManager.add({ type: "error", title: gt`Failed to unarchive thread` });
+          return;
+        }
+      }
+      if (history?.resolvedBugId) {
+        try {
+          await reopenBug(history.resolvedBugId);
+          await refreshBugOverview();
+        } catch {
+          toastManager.add({ type: "error", title: gt`Could not reopen bug` });
+        }
+      }
+    }
     function show(position: { x: number; y: number }, source: ContextMenuSource) {
       void readLocalApi()
         ?.contextMenu.show(items, position, source)
@@ -393,7 +419,27 @@ function useAssistantActions(
         event.preventDefault();
         show({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
       },
-      rowActions: (
+      rowActions: history ? (
+        <>
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            onClick={() => void restore()}
+          >{gt`Restore`}</Button>
+          {items.length > 0 && (
+            <Button
+              variant="ghost-muted"
+              size="icon-micro"
+              aria-label={gt`More actions`}
+              onClick={(event) =>
+                show({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
+              }
+            >
+              …
+            </Button>
+          )}
+        </>
+      ) : (
         <span className="hidden shrink-0 items-center group-hover/sidebar-row:flex group-focus-within/sidebar-row:flex [@media(hover:none)]:flex">
           {items.slice(0, 2).map((item) => {
             const Icon =
@@ -426,52 +472,9 @@ function useAssistantActions(
       ),
     };
   }
-  return { actions, archiveProject };
+  return { actions };
 }
 type RowActions = ReturnType<typeof useAssistantActions>["actions"];
-
-function ArchivedProjects({
-  projects,
-  restore,
-  writable,
-  searching,
-}: {
-  projects: readonly EnvironmentProject[];
-  restore: (project: EnvironmentProject) => void;
-  writable: ReadonlySet<EnvironmentId>;
-  searching: boolean;
-}) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(searching);
-  if (!projects.length) return null;
-  return (
-    <section>
-      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>{gt({
-        context: "completed sidebar projects",
-      })`Done`}</CollapsibleSectionHeader>
-      {expanded &&
-        projects.map((project) => (
-          <div
-            className="flex items-center gap-2 px-2 py-1 text-sm"
-            key={scopedProjectKey(scopeProjectRef(project.environmentId, project.id))}
-          >
-            <SharedTooltipTrigger
-              render={<span className="min-w-0 flex-1 truncate" />}
-              label={project.workspaceRoot}
-            >
-              {project.title}
-            </SharedTooltipTrigger>
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              disabled={!writable.has(project.environmentId)}
-              onClick={() => restore(project)}
-            >{gt`Restore`}</Button>
-          </div>
-        ))}
-    </section>
-  );
-}
 
 function ProjectRows({
   actions,
@@ -813,18 +816,66 @@ export function AssistantSidebar() {
   });
 
   const bridge = useBugOverview();
-  const bugs = bugInvestigationRows(bridge.snapshot, shells, visits, query);
-  const { projects: rows, archivedProjects } = buildAssistantSidebarModel({
+  const [done, setDone] = useState(false);
+  const { snapshots } = useArchivedThreadSnapshots(environments.map((env) => env.environmentId));
+  const allShells = [
+    ...shells,
+    ...snapshots.flatMap(({ environmentId, snapshot }) =>
+      snapshot.threads.map((thread) => presentThreadShell(environmentId, thread)),
+    ),
+  ];
+  const {
+    projects: rows,
+    archivedProjects,
+    archivedCoordinators,
+    archivedThreads,
+    bugItems,
+    doneBugItems,
+    doneCount,
+  } = buildAssistantSidebarModel({
     projects,
-    shells,
+    shells: allShells,
+    bugSnapshot: bridge.snapshot,
     snapshot,
     selectedProjectKey,
     draftProjectKeys: new Set(draftIds.keys()),
     threadLastVisitedAtById: visits,
     query,
   });
-  const { actions, archiveProject } = useAssistantActions(search, rows, projects, writable, bridge);
+  const { actions } = useAssistantActions(search, rows, projects, writable, bridge);
 
+  function historyRow(thread: EnvironmentThreadShell | null, project?: EnvironmentProject) {
+    const controls = actions(thread, project, undefined, {});
+    const projectKey =
+      project && scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    const ref = thread && scopeThreadRef(thread.environmentId, thread.id);
+    const active = projectKey
+      ? selectedProjectKey === projectKey
+      : search.thread === ref?.threadId && search.env === ref?.environmentId;
+    return (
+      <div
+        key={projectKey ?? (ref && scopedThreadKey(ref))}
+        className="flex items-center"
+        onContextMenu={controls.menu}
+      >
+        <button
+          type="button"
+          aria-current={active ? "page" : undefined}
+          className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-start text-sm hover:bg-sidebar-row-hover aria-current:bg-sidebar-row-active"
+          onClick={() =>
+            select(
+              projectKey
+                ? { project: projectKey }
+                : { thread: thread!.id, env: thread!.environmentId },
+            )
+          }
+        >
+          {project?.title ?? thread?.title}
+        </button>
+        {controls.rowActions}
+      </div>
+    );
+  }
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
       <SidebarContent
@@ -836,6 +887,7 @@ export function AssistantSidebar() {
               projectScope={null}
               onNewThread={() => {
                 if (newProjectKey === null) return;
+                setDone(false);
                 filter("");
                 select({ project: newProjectKey });
               }}
@@ -860,59 +912,92 @@ export function AssistantSidebar() {
               activeSearchResultIndex={0}
               onClearSearch={clearSearch}
             />
+            <div className="mt-1 flex gap-1 rounded-lg bg-muted p-1">
+              {[false, true].map((value) => (
+                <button
+                  type="button"
+                  key={String(value)}
+                  aria-pressed={done === value}
+                  className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md py-1 text-sm text-sidebar-muted-foreground hover:text-sidebar-foreground aria-pressed:bg-background aria-pressed:text-sidebar-foreground aria-pressed:shadow-xs"
+                  onClick={() => setDone(value)}
+                >
+                  {value ? gt({ context: "completed sidebar projects" })`Done` : gt`In progress`}
+                  {value && (
+                    <Badge size="sm" variant="secondary">
+                      {doneCount}
+                    </Badge>
+                  )}
+                </button>
+              ))}
+            </div>
           </SidebarGroup>
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {searching && !bugs.length && !archivedProjects.length && rows.length === 0 && (
+          {(done ? !doneCount : searching && !bugItems.length && !rows.length) && (
             <p
               role="status"
               className="px-2 py-4 text-center text-sm text-sidebar-muted-foreground"
             >
-              {gt`No results found.`}
+              {searching ? gt`No results found.` : gt`Nothing done yet.`}
             </p>
           )}
-          <ul ref={attachSidebarTree} role="presentation" className="relative flex flex-col gap-px">
-            {rows.map((row) => (
-              <ProjectRows
-                actions={actions}
-                key={row.projectKey}
-                row={row}
-                presentation={presentation}
-                draftId={draftIds.get(row.projectKey)}
-                search={search}
-                searching={searching}
-                collapsed={
-                  searching
-                    ? collapsedMatches.has(row.projectKey)
-                    : collapsedKeys.includes(row.projectKey)
-                }
-                completedExpanded={
-                  searching
-                    ? !collapsedCompletedMatches.has(row.projectKey)
-                    : expandedCompleted.includes(row.projectKey)
-                }
-                toggleCompleted={toggleCompleted}
-                toggle={toggle}
-                select={select}
-                openItem={openItem}
-              />
-            ))}
-          </ul>
+          {done ? (
+            <>
+              {archivedProjects.length > 0 && (
+                <section>
+                  <h3 className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`Projects`}</h3>
+                  {archivedProjects.map((project) =>
+                    historyRow(archivedCoordinators.get(project) ?? null, project),
+                  )}
+                </section>
+              )}
+              {archivedThreads.length > 0 && (
+                <section>
+                  <h3 className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`Threads`}</h3>
+                  {archivedThreads.map((thread) => historyRow(thread))}
+                </section>
+              )}
+            </>
+          ) : (
+            <ul
+              ref={attachSidebarTree}
+              role="presentation"
+              className="relative flex flex-col gap-px"
+            >
+              {rows.map((row) => (
+                <ProjectRows
+                  actions={actions}
+                  key={row.projectKey}
+                  row={row}
+                  presentation={presentation}
+                  draftId={draftIds.get(row.projectKey)}
+                  search={search}
+                  searching={searching}
+                  collapsed={
+                    searching
+                      ? collapsedMatches.has(row.projectKey)
+                      : collapsedKeys.includes(row.projectKey)
+                  }
+                  completedExpanded={
+                    searching
+                      ? !collapsedCompletedMatches.has(row.projectKey)
+                      : expandedCompleted.includes(row.projectKey)
+                  }
+                  toggleCompleted={toggleCompleted}
+                  toggle={toggle}
+                  select={select}
+                  openItem={openItem}
+                />
+              ))}
+            </ul>
+          )}
           <BugInvestigationSection
             actions={actions}
             key={query}
-            rows={bugs}
+            rows={done ? doneBugItems : bugItems}
             search={search}
             select={select}
-            searching={searching}
-          />
-          <ArchivedProjects
-            key={String(searching)}
-            projects={archivedProjects}
-            writable={writable}
-            searching={searching}
-            restore={(project) => void archiveProject(project, false)}
           />
         </SidebarGroup>
       </SidebarContent>
@@ -926,26 +1011,29 @@ function BugInvestigationSection({
   rows,
   select,
   search,
-  searching,
 }: {
   actions: RowActions;
   rows: ReturnType<typeof bugInvestigationRows>;
   select: (next: AssistantRouteSearch) => void;
   search: AssistantRouteSearch;
-  searching: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const [expanded, setExpanded] = useState(true);
-  const [resolved, setResolved] = useState(searching);
+
   if (!rows.length) return null;
-  const done = rows.filter(({ card }) => card.columnStatus === "resolved");
-  function row({ card, link, dot, shell }: (typeof rows)[number]) {
-    const controls = actions(shell);
+
+  function row({ done, card, link, dot, shell }: (typeof rows)[number]) {
+    const controls = actions(
+      shell,
+      undefined,
+      undefined,
+      done ? (card.columnStatus === "resolved" ? { resolvedBugId: card.id } : {}) : undefined,
+    );
     const active = search.thread === link.threadId && search.env === link.environmentId;
     return (
       <div
-        key={card.id}
+        key={scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId))}
         className="group/sidebar-row flex items-center"
         onContextMenu={controls.menu}
       >
@@ -974,20 +1062,7 @@ function BugInvestigationSection({
         expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >{gt`Bug investigations`}</CollapsibleSectionHeader>
-      {expanded && (
-        <>
-          {rows.filter(({ card }) => card.columnStatus !== "resolved").map(row)}
-          {done.length > 0 && (
-            <>
-              <CollapsibleSectionHeader
-                expanded={resolved}
-                onClick={() => setResolved(!resolved)}
-              >{gt`Resolved`}</CollapsibleSectionHeader>
-              {resolved && done.map(row)}
-            </>
-          )}
-        </>
-      )}
+      {expanded && rows.map(row)}
     </section>
   );
 }

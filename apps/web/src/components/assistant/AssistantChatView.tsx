@@ -53,7 +53,8 @@ import {
 
 function useCoordinator(project: EnvironmentProject | undefined) {
   const environmentId = project?.environmentId ?? null;
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const writable = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperate = writable && project?.archivedAt == null;
   const ready = isThreadRouteSnapshotAuthoritative(useEnvironmentShellStatus(environmentId));
   const projectRef = project ? scopeProjectRef(project.environmentId, project.id) : null;
   // A hidden coordinator still owns this project. Never replace it with a new draft.
@@ -76,7 +77,7 @@ function useCoordinator(project: EnvironmentProject | undefined) {
   }, [ready, canOperate, serverId, draft, projectRef]);
 
   // Keep the draft target until native promotion moves the composer to the server.
-  const threadId = serverId ?? draft?.threadId;
+  const threadId = serverId ?? (project?.archivedAt == null ? draft?.threadId : undefined);
   const threadRef = environmentId && threadId ? scopeThreadRef(environmentId, threadId) : null;
   const hidden = threadRef !== null && hiddenKeys.has(threadKey(threadRef));
   // Keep the active family available even when sidebar search hides its project.
@@ -92,6 +93,14 @@ export function AssistantChatView({
   bugThread,
   ...props
 }: Parameters<typeof CoordinatorChatView>[0] & { bugThread?: ScopedThreadRef | null }) {
+  const history = !props.projectKey && !props.inboxProject ? props.drawerRef : null;
+  useOpenThreadFamily(history, true);
+  if (history)
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+        <ChatView key={threadKey(history)} {...history} routeKind="server" />
+      </SidebarInset>
+    );
   return bugThread ? (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
       <BugChatPane key={threadKey(bugThread)} thread={bugThread} />
@@ -131,9 +140,7 @@ function CoordinatorChatView({
     void navigate({ to: "/assistant", search: { project: scopedProjectKey(projectRef) } });
   }
 
-  const { threadRef, draftId, unavailable } = useCoordinator(
-    project?.archivedAt == null ? project : undefined,
-  );
+  const { threadRef, draftId, unavailable } = useCoordinator(project);
   const association = search.workItem
     ? workItemContext(search.workItem, search.workspace)
     : search.bug

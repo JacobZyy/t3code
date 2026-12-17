@@ -141,6 +141,10 @@ export function fetchBotRegistrationStatus(signal?: AbortSignal): Promise<BotReg
   return requestJson("/bot/register/status", { signal: signal ?? null });
 }
 
+export function reopenBug(bugId: string): Promise<unknown> {
+  return postJson("/bugs/move", { bugId, targetColumn: "triaging" });
+}
+
 export function resolveBug(request: BugResolveRequest): Promise<BugCard> {
   return postJson("/bugs/resolve", request);
 }

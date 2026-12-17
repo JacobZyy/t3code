@@ -134,6 +134,7 @@ export function buildAssistantSidebarModel(input: {
   readonly threadLastVisitedAtById?: Readonly<Record<string, string>>;
   readonly selectedProjectKey?: string | undefined;
   readonly draftProjectKeys?: ReadonlySet<string>;
+  readonly bugSnapshot?: BugOverviewSnapshot | null;
   readonly query?: string;
 }) {
   const shellsByProject = groupBy(input.shells, (shell) => scopedProjectKey(shell));
@@ -145,10 +146,20 @@ export function buildAssistantSidebarModel(input: {
   const matches = (value: string) => value.toLowerCase().includes(query);
   const rows: AssistantSidebarProject[] = [];
   const archivedProjects: EnvironmentProject[] = [];
+  const archivedCoordinators = new Map<EnvironmentProject, EnvironmentThreadShell | null>();
 
   for (const project of input.projects) {
     if (project.archivedAt != null) {
-      if (matches(project.title) || matches(project.workspaceRoot)) archivedProjects.push(project);
+      const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+      const coordinator = resolveAssistantCoordinatorThread(shellsByProject[key] ?? []);
+      if (
+        matches(project.title) ||
+        matches(project.workspaceRoot) ||
+        (coordinator && matches(coordinator.title))
+      ) {
+        archivedProjects.push(project);
+        archivedCoordinators.set(project, coordinator);
+      }
       continue;
     }
     const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
@@ -232,7 +243,33 @@ export function buildAssistantSidebarModel(input: {
       dot,
     });
   }
-  return { projects: rows, archivedProjects };
+  const archivedThreads = input.shells
+    .filter(
+      (shell) =>
+        shell.archivedAt != null &&
+        shell.deletedAt == null &&
+        !isAssistantCoordinatorThreadId(shell.id) &&
+        !isBugInvestigationThreadId(shell.id) &&
+        matches(shell.title),
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const investigations = bugInvestigationRows(
+    input.bugSnapshot ?? null,
+    input.shells,
+    input.threadLastVisitedAtById ?? {},
+    query,
+    true,
+  );
+  const doneBugItems = investigations.filter((row) => row.done);
+  return {
+    projects: rows,
+    archivedProjects,
+    archivedCoordinators,
+    archivedThreads,
+    bugItems: investigations.filter((row) => !row.done),
+    doneBugItems,
+    doneCount: archivedProjects.length + archivedThreads.length + doneBugItems.length,
+  };
 }
 
 export function bugInvestigationRows(
@@ -240,14 +277,21 @@ export function bugInvestigationRows(
   shells: readonly EnvironmentThreadShell[],
   visits: Readonly<Record<string, string>>,
   query: string,
+  includeArchived = false,
 ) {
   if (!snapshot) return [];
   const live = new Map(
     shells
-      .filter((shell) => isBugInvestigationThreadId(shell.id) && isActive(shell))
+      .filter(
+        (shell) =>
+          isBugInvestigationThreadId(shell.id) &&
+          shell.deletedAt == null &&
+          (includeArchived || isActive(shell)),
+      )
       .map((shell) => [scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)), shell]),
   );
   const term = query.trim().toLowerCase();
+  const seen = new Set<string>();
   return snapshot.cards
     .flatMap((card) => {
       if (
@@ -260,20 +304,23 @@ export function bugInvestigationRows(
         ].some((value) => value?.toLowerCase().includes(term))
       )
         return [];
-      for (const link of card.linkedThreads ?? []) {
-        const shell = live.get(scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId)));
-        if (shell)
-          return [
-            {
-              shell,
-              card,
-              link,
-              dot: resolveSidebarFolderDot([threadRow(shell, visits)]),
-              time: Date.parse(shell.updatedAt),
-            },
-          ];
-      }
-      return [];
+      return (card.linkedThreads ?? []).flatMap((link) => {
+        const key = scopedThreadKey(scopeThreadRef(link.environmentId, link.threadId));
+        const shell = live.get(key);
+        if (!shell || seen.has(key)) return [];
+        seen.add(key);
+        const done = shell.archivedAt != null || card.columnStatus === "resolved";
+        return [
+          {
+            shell,
+            card,
+            link,
+            done,
+            dot: done ? null : resolveSidebarFolderDot([threadRow(shell, visits)]),
+            time: Date.parse(shell.updatedAt),
+          },
+        ];
+      });
     })
     .sort((a, b) => urgency(b.dot) - urgency(a.dot) || b.time - a.time);
 }

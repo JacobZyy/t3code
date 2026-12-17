@@ -6,6 +6,7 @@ import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
 import { randomUUID } from "../lib/utils";
 import { readLocalApi } from "../localApi";
+import { readArchivedThreadShell } from "../lib/archivedThreadsState";
 import { readThreadShell } from "../state/entities";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -25,7 +26,7 @@ export function useClearThread() {
     );
     if (!confirmed) return;
     if (typeof target !== "string") {
-      const shell = readThreadShell(target);
+      const shell = readThreadShell(target) ?? readArchivedThreadShell(target);
       if (!shell || !threadRuntimeCanArchive(shell.runtime)) return;
       const result = await clearThread({
         environmentId: target.environmentId,
