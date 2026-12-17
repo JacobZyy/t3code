@@ -2464,6 +2464,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }
       assert.equal(answered.messages.length, 1);
       assert.equal(answered.messages[0]?.text, "Which color?\nBlue\n\nWhich sizes?\nNone selected");
+      assert.deepEqual(answered.messages[0]?.context?.questionReply, {
+        requestId,
+        items: [
+          { questionId: "color", header: "Color", question: "Which color?", answer: "Blue" },
+          {
+            questionId: "sizes",
+            header: "Sizes",
+            question: "Which sizes?",
+            answer: "None selected",
+          },
+        ],
+      });
       assert.equal(answered.messages[0]?.role, "user");
       assert.equal(answered.runs.length, 1);
       assert.deepEqual(

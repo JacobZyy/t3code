@@ -103,6 +103,7 @@ import {
   ThreadId,
   TurnItemId,
   TrimmedNonEmptyString,
+  type UserInputReplyItem,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -200,7 +201,7 @@ import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,
   releasedGuestAttachmentIds,
-  withoutGuestAttribution,
+  withoutServerAttribution,
   decideGuestShareCommand,
   type GuestShareCommand,
 } from "./GuestShareDecider.ts";
@@ -13437,6 +13438,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? ("cancelled" as const)
           : ("completed" as const);
       const replies: string[] = [];
+      const items: UserInputReplyItem[] = [];
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -13488,6 +13490,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             answer.length === 0
           ) {
             replies.push(`${question.question}\nNone selected`);
+            items.push({
+              questionId: question.id,
+              header: question.header,
+              question: question.question,
+              answer: "None selected",
+            });
             continue;
           }
           const answered = isMessageQuestionAnswer(answer);
@@ -13502,9 +13510,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           if (!answered) {
             replies.push(question.question);
+            items.push({
+              questionId: question.id,
+              header: question.header,
+              question: question.question,
+              answer: "",
+            });
             continue;
           }
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          const formatted = formatQuestionReplyText(question, answer);
+          replies.push(`${question.question}\n${formatted}`);
+          items.push({
+            questionId: question.id,
+            header: question.header,
+            question: question.question,
+            answer: formatted,
+          });
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({
@@ -13732,6 +13753,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
+          context: {
+            version: 1 as const,
+            records: [],
+            questionReply: { requestId: command.requestId, items },
+          },
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
           createdBy: "user" as const,
           creationSource: "server" as const,
@@ -14523,7 +14549,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedRun.rootNodeId === null ? {} : { nodeId: queuedRun.rootNodeId }),
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
-      payload: withoutGuestAttribution({
+      payload: withoutServerAttribution({
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
         ...editedAttachments,
@@ -14539,7 +14565,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(queuedRun.rootNodeId === null ? {} : { nodeId: queuedRun.rootNodeId }),
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: withoutGuestAttribution({
+        payload: withoutServerAttribution({
           ...queuedTurnItem,
           text: command.text,
           ...editedAttachments,
@@ -18410,7 +18436,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
-            withoutGuestAttribution(initialMessage),
+            withoutServerAttribution(initialMessage),
             events,
             effects,
           );
@@ -18732,7 +18758,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : yield* emitGuestMessageSent(command, command.guestMessageId, thread, events);
         const dispatched =
           guestSend === undefined
-            ? withoutGuestAttribution(command)
+            ? withoutServerAttribution(command)
             : {
                 ...command,
                 text: guestSend.text,

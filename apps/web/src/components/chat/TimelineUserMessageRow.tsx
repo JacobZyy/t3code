@@ -679,6 +679,7 @@ function UserTimelineRow({
   const unchippedFiles = otherUserFiles.filter((file) => !chippedAttachmentIds.has(file.id));
   // Images or videos sent without words show as media, not as a bubble around them.
   const mediaOnly =
+    !userMessage.questionReply &&
     !folded &&
     userMessage.attribution !== "guest" &&
     resolvedContext.text.trim() === "" &&
@@ -708,6 +709,7 @@ function UserTimelineRow({
   );
   // Files sent without words show as cards, not as a bubble around a name chip.
   const fileCardsOnly =
+    !userMessage.questionReply &&
     !folded &&
     userMessage.attribution !== "guest" &&
     otherUserFiles.length > 0 &&
@@ -722,6 +724,7 @@ function UserTimelineRow({
         : reference.label,
     ).trim() === "";
   const audioOnly =
+    !userMessage.questionReply &&
     !folded &&
     userMessage.attribution !== "guest" &&
     userAudio.length > 0 &&
@@ -1283,7 +1286,28 @@ function UserTimelineRow({
                 ))}
               </div>
             ) : null}
-            {fileCardsOnly || audioOnly ? null : (
+            {userMessage.questionReply ? (
+              userMessage.questionReply.items.map((item) => (
+                <div key={item.questionId ?? item.question} className="min-w-0 space-y-1">
+                  <div className="flex min-w-0 items-center gap-1.5 border-s-2 border-current/30 ps-2 text-xs opacity-75">
+                    {item.header ? (
+                      <span className="max-w-[40%] truncate rounded-full bg-current/10 px-1.5 py-0.5 font-medium">
+                        {item.header}
+                      </span>
+                    ) : null}
+                    <SharedTooltipTrigger
+                      render={<span className="min-w-0 truncate" />}
+                      label={item.question}
+                    >
+                      {item.question}
+                    </SharedTooltipTrigger>
+                  </div>
+                  {item.answer ? (
+                    <div className="whitespace-pre-wrap wrap-anywhere">{item.answer}</div>
+                  ) : null}
+                </div>
+              ))
+            ) : fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
                 <CollapsibleUserMessageBody
                   text={body.text}

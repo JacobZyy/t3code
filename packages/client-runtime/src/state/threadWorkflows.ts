@@ -9,6 +9,7 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { resolveUserMessagePresentation } from "../userMessage.ts";
 import { compactionBlocksSteering } from "./composerDispatch.ts";
 import type { ThreadStructure } from "./models.ts";
 
@@ -215,8 +216,10 @@ export function deriveThreadQueueWorkflowState(
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     return {
       run,
-      // A queued guest message shows the guest's words; the agent still gets the attributed text.
-      text: message?.context?.guest?.text ?? message?.text ?? resolve(msg("Queued message")),
+      text:
+        message?.context?.questionReply || message?.context?.guest
+          ? resolveUserMessagePresentation(message).text
+          : (message?.text ?? resolve(msg("Queued message"))),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
       stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),

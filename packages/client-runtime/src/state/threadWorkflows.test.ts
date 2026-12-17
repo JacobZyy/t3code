@@ -138,7 +138,16 @@ describe("thread workflows", () => {
             },
           ],
         },
-        { id: "message-later", text: "Later" },
+        {
+          id: "message-later",
+          role: "user",
+          text: "When?\nLater",
+          context: {
+            version: 1,
+            records: [],
+            questionReply: { requestId: "when", items: [{ question: "When?", answer: "Later" }] },
+          },
+        },
       ],
       providerTurns: [
         {

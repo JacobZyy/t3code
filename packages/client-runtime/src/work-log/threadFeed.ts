@@ -93,7 +93,12 @@ import {
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { runStopReasonLabel } from "../contractLabels.ts";
-import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
+import {
+  collectVisibleQuestionReply,
+  hasVisibleQuestionReply,
+  IDLE_COMPACTION_TITLES,
+  IDLE_COMPACTING_LABELS,
+} from "../userMessage.ts";
 
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
@@ -1665,6 +1670,12 @@ function deriveThreadFeedRunFolds(
     separateSubagentWakeRunIds(latestRun),
   );
   const activeRunId = unsettledRunId(latestRun);
+  const visibleReplyRequestIds = new Set<string>();
+  for (const entry of feed) {
+    if (entry.type === "message") {
+      collectVisibleQuestionReply(visibleReplyRequestIds, entry.message);
+    }
+  }
   const foldsByAnchorId = new Map<string, ThreadFeedRunFold>();
   for (const [runId, group] of groupsByRunId) {
     const hasItem = (matches: (item: OrchestrationV2TurnItem) => boolean) =>
@@ -1696,6 +1707,13 @@ function deriveThreadFeedRunFolds(
       group.entries
         .filter((entry, index) => {
           if (entry === terminalEntry) return false;
+          if (
+            entry.type === "activity-group" &&
+            entry.activities.every((activity) =>
+              hasVisibleQuestionReply(activity.projectedItem.item, visibleReplyRequestIds),
+            )
+          )
+            return true;
           if (foldAgents && isAgentGroup(entry)) return true;
           const isCompaction =
             entry.type === "activity-group" && isContextCompactionActivityGroup(entry);

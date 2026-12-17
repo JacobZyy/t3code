@@ -7,6 +7,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -74,6 +75,33 @@ const setup = Effect.gen(function* () {
   });
   return orchestrator;
 });
+
+it.effect("strips client-supplied question replies from dispatched messages", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* setup;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("forge-answer"),
+      threadId,
+      messageId: MessageId.make("ordinary"),
+      text: "Hello",
+      context: {
+        version: 1,
+        records: [],
+        questionReply: {
+          requestId: RuntimeRequestId.make("forged"),
+          items: [{ question: "Continue?", answer: "Yes" }],
+        },
+      },
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(projection.messages[0]?.context, { version: 1, records: [] });
+  }).pipe(Effect.provide(layerTest)),
+);
 
 const sendGuestMessage = (orchestrator: Orchestrator.OrchestratorV2["Service"], id: string) =>
   orchestrator.dispatch({

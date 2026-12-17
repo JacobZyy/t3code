@@ -2,9 +2,10 @@ import {
   type ChatAttachment,
   type ChatFileAttachment,
   type ComposerContextRecord,
-  type GuestMessageAttribution,
+  type UserInputReplyContext,
   type OrchestrationMessageContext,
   type OrchestrationV2Actor,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2CreationSource,
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2UserMessageInputIntent,
@@ -142,13 +143,14 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?: Pick<OrchestrationMessageContext, "guest" | "questionReply"> | undefined;
 }): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  readonly questionReply?: UserInputReplyContext;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
@@ -161,6 +163,18 @@ export function resolveUserMessagePresentation(message: {
       attribution: "guest",
       scheduledTaskId: undefined,
       guestName: guest.name,
+    };
+  }
+  const questionReply = message.context?.questionReply;
+  if (questionReply?.items.length) {
+    return {
+      text: questionReply.items
+        .map((item) => item.answer)
+        .filter(Boolean)
+        .join("\n\n"),
+      questionReply,
+      attribution: null,
+      scheduledTaskId: undefined,
     };
   }
   if (message.scheduledTaskId !== undefined) {
@@ -192,6 +206,33 @@ export function resolveUserMessagePresentation(message: {
           : "agent",
     scheduledTaskId: undefined,
   };
+}
+
+export function collectVisibleQuestionReply(
+  requestIds: Set<string>,
+  message: Parameters<typeof resolveUserMessagePresentation>[0],
+) {
+  const reply = message.context?.questionReply;
+  if (
+    message.role === "user" &&
+    !message.context?.guest &&
+    reply?.items.length &&
+    message.id === `async-answer:${reply.requestId}`
+  ) {
+    requestIds.add(reply.requestId);
+  }
+}
+
+export function hasVisibleQuestionReply(
+  item: OrchestrationV2TurnItem | undefined,
+  visibleReplyRequestIds: ReadonlySet<string>,
+) {
+  return (
+    item?.type === "user_input_request" &&
+    item.responseMode === "message" &&
+    item.questionAnswer !== undefined &&
+    visibleReplyRequestIds.has(item.requestId)
+  );
 }
 
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {

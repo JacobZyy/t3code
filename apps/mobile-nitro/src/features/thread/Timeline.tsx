@@ -472,6 +472,7 @@ export function isAutomationMessage(
 }
 
 function UserMessageBubbleContent(props: {
+  readonly questionReply?: OrchestrationMessageContext["questionReply"];
   readonly threadRef: ScopedThreadRef;
   readonly citations: ReturnType<typeof collectAssistantCitations>;
   readonly bubbleAttachments: ReadonlyArray<ChatAttachment>;
@@ -552,7 +553,52 @@ function UserMessageBubbleContent(props: {
           />
         ),
       )}
-      {props.markdown !== null ? (
+      {props.questionReply ? (
+        props.questionReply.items.map((item) => (
+          <View key={item.questionId ?? item.question} layout={{ gap: 4 }}>
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View
+                layout={{ width: 2, height: 16 }}
+                style={{ background: theme.userBubbleForegroundMuted }}
+              />
+              {item.header ? (
+                <View
+                  layout={{
+                    maxWidth: "40%",
+                    paddingLeft: 6,
+                    paddingRight: 6,
+                    paddingTop: 2,
+                    paddingBottom: 2,
+                  }}
+                  style={{ background: `${theme.userBubbleForeground}20`, cornerRadius: 10 }}
+                >
+                  <Text
+                    fontSize={12}
+                    fontWeight="medium"
+                    numberOfLines={1}
+                    color={theme.userBubbleForegroundMuted}
+                  >
+                    {item.header}
+                  </Text>
+                </View>
+              ) : null}
+              <Text
+                fontSize={12}
+                color={theme.userBubbleForegroundMuted}
+                numberOfLines={1}
+                layout={FLEX_SHRINK}
+              >
+                {item.question}
+              </Text>
+            </View>
+            {item.answer ? (
+              <Text fontSize={16} lineHeight={22} color={theme.userBubbleForeground}>
+                {item.answer}
+              </Text>
+            ) : null}
+          </View>
+        ))
+      ) : props.markdown !== null ? (
         <MessageMarkdown threadRef={props.threadRef} text={props.markdown} variant="userBubble" />
       ) : props.text.length > 0 ? (
         <Text fontSize={16} lineHeight={22} color={theme.userBubbleForeground}>
@@ -711,7 +757,7 @@ const UserMessage = memo(function UserMessage(props: {
     withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
     message.context?.records,
   );
-  const citations = collectAssistantCitations(body.text);
+  const citations = presentation.questionReply ? [] : collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
     body.text,
@@ -724,7 +770,9 @@ const UserMessage = memo(function UserMessage(props: {
   const attachments = message.attachments ?? [];
   // apps/mobile: media stands above the bubble, and a message of only files is file cards.
   const standaloneMedia =
-    presentation.attribution !== "agent" && presentation.attribution !== "guest";
+    !presentation.questionReply &&
+    presentation.attribution !== "agent" &&
+    presentation.attribution !== "guest";
   const media = standaloneMedia ? attachments.filter(isMediaAttachment) : [];
   const fileCards = standaloneMedia
     ? resolveUserMessageFileCards({
@@ -795,6 +843,7 @@ const UserMessage = memo(function UserMessage(props: {
               inlineAttachmentIds={inlineAttachmentIds}
               bubbleViews={bubbleViews}
               mediaWidth={mediaWidth}
+              questionReply={presentation.questionReply}
               markdown={markdown}
               text={text}
               shown={shown}

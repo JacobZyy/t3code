@@ -2602,7 +2602,8 @@ function renderFeedEntry(
             : [],
         ),
       );
-      const standaloneMedia = foldRowId === null && presentation.attribution !== "guest";
+      const standaloneMedia =
+        !presentation.questionReply && foldRowId === null && presentation.attribution !== "guest";
       const mediaAttachments = standaloneMedia ? attachments.filter(isMediaAttachment) : [];
       const visibleAttachments = attachments.filter(
         (attachment) =>
@@ -2808,7 +2809,33 @@ function renderFeedEntry(
                       })}
                     </View>
                   ) : null}
-                  {renderedText.trim().length > 0 ? (
+                  {presentation.questionReply ? (
+                    presentation.questionReply.items.map((item) => (
+                      <View key={item.questionId ?? item.question} className="gap-1">
+                        <View className="flex-row items-center gap-1.5 border-l-2 border-user-bubble-foreground/30 pl-2">
+                          {item.header ? (
+                            <Text
+                              numberOfLines={1}
+                              className="max-w-[40%] rounded-full bg-user-bubble-foreground/10 px-1.5 py-0.5 font-t3-medium text-xs text-user-bubble-foreground-muted"
+                            >
+                              {item.header}
+                            </Text>
+                          ) : null}
+                          <Text
+                            numberOfLines={1}
+                            className="min-w-0 shrink text-xs text-user-bubble-foreground-muted"
+                          >
+                            {item.question}
+                          </Text>
+                        </View>
+                        {item.answer ? (
+                          <Text className="text-base text-user-bubble-foreground">
+                            {item.answer}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))
+                  ) : renderedText.trim().length > 0 ? (
                     <MarkdownImageAvailableWidthContext
                       value={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
                     >
@@ -2900,7 +2927,9 @@ function renderFeedEntry(
                   text={renderedText}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
-                    message.context && presentation.attribution !== "guest"
+                    message.context &&
+                    !presentation.questionReply &&
+                    presentation.attribution !== "guest"
                       ? () =>
                           writeComposerContextClipboard(message.text, {
                             version: 1,

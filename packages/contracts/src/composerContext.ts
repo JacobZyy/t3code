@@ -10,6 +10,7 @@ import {
   GuestShareId,
   NonNegativeInt,
   PositiveInt,
+  RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -350,10 +351,26 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+export const UserInputReplyItem = Schema.Struct({
+  questionId: Schema.optional(Schema.String),
+  header: Schema.optional(TrimmedNonEmptyString),
+  question: Schema.String,
+  answer: Schema.String,
+});
+export type UserInputReplyItem = typeof UserInputReplyItem.Type;
+
+/** Server-authored display data. The message text keeps the full prompt for providers. */
+export const UserInputReplyContext = Schema.Struct({
+  requestId: RuntimeRequestId,
+  items: Schema.Array(UserInputReplyItem),
+});
+export type UserInputReplyContext = typeof UserInputReplyContext.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  questionReply: Schema.optional(UserInputReplyContext),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

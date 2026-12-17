@@ -958,6 +958,29 @@ describe("MessagesTimeline work rows", () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
+  it("quotes the question above the selected answer in a user bubble", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message(
+        "Which target?\nProduction",
+        {
+          context: {
+            version: 1,
+            records: [],
+            questionReply: {
+              requestId: RuntimeRequestId.make("target"),
+              items: [{ header: "Target", question: "Which target?", answer: "Production" }],
+            },
+          },
+        },
+        "async-answer:target",
+      ),
+    ]);
+    await expect.element(screen.getByText("Target", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Which target?", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Production", { exact: true })).toBeVisible();
+  });
+
   it("shows empty answers to a question in the row and its details", async () => {
     setup();
     await using screen = await renderTimeline(

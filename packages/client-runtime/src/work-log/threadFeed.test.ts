@@ -741,6 +741,7 @@ describe("buildThreadFeed", () => {
           {
             ...base("late-question", "2026-06-20T00:00:01.000Z", 0),
             type: "user_input_request",
+            responseMode: "message",
             requestId,
             questions: [],
             questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} },
@@ -753,11 +754,41 @@ describe("buildThreadFeed", () => {
       ];
       const rows = [
         ...settledPrefix,
-        inRun(message(answerMessageId, "user"), "run-10", 3),
+        inRun(
+          {
+            ...userMessage(),
+            id: TurnItemId.make(answerMessageId),
+            messageId: MessageId.make(answerMessageId),
+            text: "Which color?\nBlue",
+            context: {
+              version: 1,
+              records: [],
+              questionReply: { requestId, items: [{ question: "Which color?", answer: "Blue" }] },
+            },
+          },
+          "run-10",
+          3,
+        ),
         inRun(message("reply-10", "assistant"), "run-10", 4),
       ];
       const cache = cached ? createThreadFeedCache() : undefined;
-      if (cache) buildThreadFeed(settledPrefix, { cache });
+      const before = buildThreadFeed(settledPrefix, cache ? { cache } : {});
+      expect(
+        deriveThreadFeedPresentation(before, null, new Set()).some(
+          (entry) => entry.type === "activity-group",
+        ),
+      ).toBe(true);
+      const feed = buildThreadFeed(rows, cache ? { cache } : {});
+      expect(
+        deriveThreadFeedPresentation(feed, null, new Set()).some(
+          (entry) => entry.type === "activity-group",
+        ),
+      ).toBe(false);
+      expect(
+        deriveThreadFeedPresentation(feed, null, new Set([RunId.make("run-8")])).some(
+          (entry) => entry.type === "activity-group",
+        ),
+      ).toBe(true);
       expect(
         buildThreadFeed(rows, cache ? { cache } : {}).flatMap((entry) =>
           entry.type === "message" ? [entry.id] : [],

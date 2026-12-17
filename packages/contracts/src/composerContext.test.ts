@@ -11,6 +11,16 @@ import {
 const decodeRecord = Schema.decodeUnknownOption(ComposerContextRecord);
 const decodeContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
 
+it("decodes legacy contexts and structured replies with optional headers", () => {
+  const context = { version: 1, records: [] };
+  expect(decodeContext(context)).toEqual(context);
+  const reply = {
+    ...context,
+    questionReply: { requestId: "confirm:1", items: [{ question: "Continue?", answer: "Yes" }] },
+  };
+  expect(decodeContext(reply)).toEqual(reply);
+});
+
 const base = { version: 1, contextId: "ctx_1" } as const;
 
 const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<string, unknown>> = {

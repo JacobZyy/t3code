@@ -971,7 +971,7 @@ describe("deriveMessagesTimelineRows", () => {
       type: "command_execution" as const,
       input: `cat ${id}`,
     });
-    const items = (settled: boolean) =>
+    const items = (settled: boolean, laterReply: "structured" | "edited" | undefined) =>
       [
         {
           ...base("prompt", 0, 0),
@@ -986,6 +986,7 @@ describe("deriveMessagesTimelineRows", () => {
         command("before", 1, 1),
         {
           ...base("question", 2, 2),
+          ...(laterReply ? { responseMode: "message" as const } : {}),
           type: "user_input_request" as const,
           requestId,
           questions: [],
@@ -1006,6 +1007,33 @@ describe("deriveMessagesTimelineRows", () => {
               streaming: false,
             }
           : { ...command("running", 4, 4), status: "running" as const, completedAt: null },
+        ...(laterReply
+          ? [
+              {
+                ...base("later", 5, 6),
+                runId: RunId.make("later"),
+                type: "user_message" as const,
+                messageId: MessageId.make(`async-answer:${requestId}`),
+                text: laterReply === "edited" ? "Edited" : "Which repository?\nThe private one",
+                ...(laterReply === "structured"
+                  ? {
+                      context: {
+                        version: 1 as const,
+                        records: [],
+                        questionReply: {
+                          requestId,
+                          items: [{ question: "Which repository?", answer: "The private one" }],
+                        },
+                      },
+                    }
+                  : {}),
+                attachments: [],
+                inputIntent: "turn_start" as const,
+                createdBy: "user" as const,
+                creationSource: "server" as const,
+              },
+            ]
+          : []),
       ].map((item, position) => ({
         position,
         visibility: "local" as const,
@@ -1013,10 +1041,14 @@ describe("deriveMessagesTimelineRows", () => {
         sourceItemId: item.id,
         item,
       }));
-    const rows = (settled: boolean, expandedRunIds?: ReadonlySet<RunId>) =>
+    const rows = (
+      settled: boolean,
+      expandedRunIds?: ReadonlySet<RunId>,
+      laterReply?: "structured" | "edited",
+    ) =>
       deriveMessagesTimelineRows({
         timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
-          visibleTurnItems: items(settled),
+          visibleTurnItems: items(settled, laterReply),
           optimisticMessages: [],
         }),
         latestRun: {
@@ -1043,6 +1075,13 @@ describe("deriveMessagesTimelineRows", () => {
               : row.kind,
       );
 
+    expect(shape(rows(true, undefined, "edited"))).toContain("work:question");
+    expect(shape(rows(true, undefined, "structured"))).toEqual([
+      "user:prompt",
+      "fold",
+      "assistant:answer",
+      `user:async-answer:${requestId}`,
+    ]);
     expect(shape(rows(true))).toEqual(["user:prompt", "fold", "work:question", "assistant:answer"]);
     expect(shape(rows(true, new Set([runId])))).toEqual([
       "user:prompt",

@@ -9,7 +9,11 @@ import {
   worktreeSetupAgentStarted,
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
-import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import {
+  collectVisibleQuestionReply,
+  hasVisibleQuestionReply,
+  resolveUserMessagePresentation,
+} from "@t3tools/client-runtime/user-message";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   isLiveSubagentTurnItem,
@@ -1423,7 +1427,11 @@ function deriveTurnFolds(input: {
   const interruptedRunIds = new Set<RunId>();
   // Interrupt events stay out of turn groups, but a stopped turn ran until its stop landed.
   const stoppedAtByRunId = new Map<RunId, string>();
+  const visibleReplyRequestIds = new Set<string>();
   for (const entry of input.timelineEntries) {
+    if (entry.kind === "message") {
+      collectVisibleQuestionReply(visibleReplyRequestIds, entry.message);
+    }
     if (
       entry.kind === "event" &&
       entry.projectedItem.item.runId !== null &&
@@ -1474,6 +1482,13 @@ function deriveTurnFolds(input: {
     const visibleCompactionId = group.entries.findLast(timelineEntryIsCompaction)?.id;
     for (const [index, entry] of group.entries.entries()) {
       if (entry === terminalEntry) {
+        continue;
+      }
+      if (
+        entry.kind === "work" &&
+        hasVisibleQuestionReply(entry.entry.projectedItem?.item, visibleReplyRequestIds)
+      ) {
+        hiddenEntryIds.add(entry.id);
         continue;
       }
       const isCompaction = timelineEntryIsCompaction(entry);

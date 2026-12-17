@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@t3tools/contracts";
+import { ComposerContextId, GuestMessageId, RuntimeRequestId } from "@t3tools/contracts";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
+
+it("presents only selected answers while retaining question metadata", () => {
+  const questionReply = {
+    requestId: RuntimeRequestId.make("choices"),
+    items: [
+      { header: "Color", question: "Which color?", answer: "Blue" },
+      { question: "Size?", answer: "Small" },
+    ],
+  };
+  expect(
+    resolveUserMessagePresentation({
+      role: "user",
+      text: "Which color?\nBlue\n\nSize?\nSmall",
+      context: { questionReply },
+    }),
+  ).toEqual({
+    questionReply,
+    text: "Blue\n\nSmall",
+    attribution: null,
+    scheduledTaskId: undefined,
+  });
+});
 
 describe("resolveUserMessageFileCards", () => {
   const file = {

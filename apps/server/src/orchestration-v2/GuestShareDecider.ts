@@ -256,11 +256,12 @@ export function guestShareAfterCancelledSend(
   };
 }
 
-/** Guest attribution comes only from `decideGuestMessageSend`; a client cannot claim it. */
-export function withoutGuestAttribution<
+/** Only the server can attribute a guest message or an answer to a request. */
+export function withoutServerAttribution<
   C extends { readonly context?: OrchestrationMessageContext | undefined },
 >(command: C): C {
-  if (command.context?.guest === undefined) return command;
-  const { guest: _guest, ...context } = command.context;
+  if (command.context?.guest === undefined && command.context?.questionReply === undefined)
+    return command;
+  const { guest: _guest, questionReply: _questionReply, ...context } = command.context;
   return { ...command, context };
 }
