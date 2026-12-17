@@ -51,7 +51,10 @@ import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import { fetchEnvironmentSessionState, sessionDeniesScope } from "./session.ts";
 import { fetchEnvironmentShellSnapshot } from "./shellSnapshotHttp.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
-import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
+import {
+  fetchEnvironmentRelatedContextSlice,
+  fetchEnvironmentThreadTranscript,
+} from "./threadTranscriptHttp.ts";
 import { fetchEnvironmentBoundedThreadSnapshot } from "./boundedThreadSnapshotHttp.ts";
 import * as BoundedThreadSnapshotHttp from "./boundedThreadSnapshotHttp.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
@@ -239,6 +242,19 @@ const LOADERS: ReadonlyArray<{
     response: SHELL,
     expected: SHELL,
     load: fetchEnvironmentShellSnapshot,
+  },
+  {
+    name: "related context",
+    method: "POST",
+    path: `/api/orchestration/threads/${TRANSCRIPT.threadId}/related-context`,
+    response: { runs: [], turnItems: [], anchors: [], totalRunCount: 0, truncated: false },
+    expected: { runs: [], turnItems: [], anchors: [], totalRunCount: 0, truncated: false },
+    load: (input: HttpInput) =>
+      fetchEnvironmentRelatedContextSlice({
+        ...input,
+        threadId: TRANSCRIPT.threadId,
+        query: { bugId: "b" },
+      }),
   },
   {
     name: "thread transcript",

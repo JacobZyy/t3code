@@ -34,6 +34,8 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ThreadProjection,
+  type RelatedContextQuery,
+  type RelatedContextSlice,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -76,6 +78,7 @@ import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
+import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
 import { projectTurnItemForDetail } from "./WireProjection.ts";
 import {
   cancelledBeforeStart,
@@ -491,6 +494,10 @@ export interface ThreadManagementServiceShape {
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
   readonly getCheckpointContext: Orchestrator.OrchestratorV2["Service"]["getCheckpointContext"];
   readonly getThreadSnapshot: Orchestrator.OrchestratorV2["Service"]["getThreadSnapshot"];
+  readonly getRelatedContextSlice: (
+    threadId: ThreadId,
+    query: RelatedContextQuery,
+  ) => Effect.Effect<RelatedContextSlice, Orchestrator.OrchestratorV2Error>;
   readonly getThreadTranscript: (
     threadId: ThreadId,
   ) => Effect.Effect<
@@ -808,6 +815,12 @@ const make = Effect.gen(function* () {
     );
   // Full-thread exports can otherwise hold every SQLite reader and stall ordinary thread opens.
   const transcriptExportPermits = yield* Semaphore.make(2);
+  const getRelatedContextSlice = Effect.fn(
+    "orchestrationV2.threadManagement.getRelatedContextSlice",
+  )(function* (threadId: ThreadId, query: RelatedContextQuery) {
+    const { projection } = yield* getThreadSnapshot(threadId);
+    return buildRelatedContextSlice(projection, query);
+  }, transcriptExportPermits.withPermits(1));
   const getThreadTranscript = Effect.fn("orchestrationV2.threadManagement.getThreadTranscript")(
     function* (threadId: ThreadId) {
       yield* ensureProjectionTranscript(threadId);
@@ -2326,6 +2339,7 @@ const make = Effect.gen(function* () {
     getThreadProjection,
     getCheckpointContext,
     getThreadSnapshot,
+    getRelatedContextSlice,
     getThreadTranscript,
     getThreadSnapshotWindow,
     getProjectThreadRecords,

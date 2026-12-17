@@ -30,6 +30,8 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "work-item",
+  "bug",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -225,6 +227,25 @@ export const SkillContextRecord = Schema.Struct({
 });
 export type SkillContextRecord = typeof SkillContextRecord.Type;
 
+const AssociationId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+
+export const WorkItemContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("work-item"),
+  workItemId: AssociationId,
+  workspacePath: Schema.optional(ShortString),
+  title: Schema.optional(ShortString),
+});
+export type WorkItemContextRecord = typeof WorkItemContextRecord.Type;
+
+export const BugContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("bug"),
+  bugId: AssociationId,
+  title: Schema.optional(ShortString),
+});
+export type BugContextRecord = typeof BugContextRecord.Type;
+
 export const ThreadContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("thread"),
@@ -302,6 +323,8 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  WorkItemContextRecord,
+  BugContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

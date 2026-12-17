@@ -1413,6 +1413,34 @@ describe("MessagesTimeline messages", () => {
     await screen.getByRole("button", { name: "Exclude from context" }).click();
     expect(setRuns).toHaveBeenCalledWith([id1], true);
   });
+  it("requests the detached page for a missing focused entry", async () => {
+    const onLoadEarlier = vi.fn();
+    const runId = RunId.make("old-run");
+    await using screen = await renderTimeline([message("Newest")], {
+      entryFocus: { id: "notice", runId, key: "visit" },
+      historyControls: { hasMoreHistory: true, loading: false, error: null, onLoadEarlier },
+    });
+    await expect.element(screen.getByText("Newest")).toBeVisible();
+    expect(onLoadEarlier).toHaveBeenCalledWith("notice", runId);
+  });
+  it("opens cleared history for a focused entry and positions its row", async () => {
+    const position = vi.fn();
+    await using screen = await renderTimeline(
+      [
+        message("Earlier turn", {}, "earlier"),
+        {
+          id: "clear",
+          kind: "event",
+          createdAt: CREATED_AT,
+          projectedItem: v2Item("context_cleared", { runId: null, afterRunOrdinal: 1 }),
+        } as Entry,
+        message("Recent turn", {}, "recent"),
+      ],
+      { entryFocus: { id: "earlier", key: "visit" }, onFocusRow: position },
+    );
+    await expect.element(screen.getByText("Earlier turn")).toBeVisible();
+    await vi.waitFor(() => expect(position).toHaveBeenCalledWith("entry-earlier"));
+  });
   it("folds earlier history at the latest context clear", async () => {
     await using screen = await renderTimeline([
       message("Earlier turn"),

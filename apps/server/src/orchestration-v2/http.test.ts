@@ -246,6 +246,65 @@ const serveOrchestrationHttp = (
     return { services, eventSink, handler };
   });
 
+it.effect("reads related runs from SQLite with read scope and omits full tool output", () =>
+  Effect.gen(function* () {
+    let allowed = true;
+    const { eventSink, handler } = yield* serveOrchestrationHttp(() => allowed);
+    const run = { ...rolledBackRun, status: "completed" as const };
+    const item = yield* decodeTurnItem({
+      ...items[0],
+      type: "dynamic_tool",
+      runId: run.id,
+      toolName: "workflow_work_create",
+      input: {},
+      output: { text: output, id: "job" },
+    });
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("create-run"),
+          type: "run.created",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: run,
+        },
+        {
+          id: EventId.make("create-item"),
+          type: "turn-item.updated",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: item,
+        },
+      ],
+    });
+    const read = () =>
+      Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/orchestration/threads/${thread.id}/related-context`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+            },
+            body: JSON.stringify({ workItemId: "job" }),
+          }),
+        ),
+      );
+    const response = yield* read();
+    expect(response.status).toBe(200);
+    const body = yield* Effect.promise(() => response.json());
+    expect(body).toMatchObject({
+      totalRunCount: 1,
+      truncated: false,
+      anchors: [{ runId: run.id, entryId: item.id }],
+      turnItems: [{ outputOmitted: true }],
+    });
+    expect(JSON.stringify(body)).not.toContain(output);
+    allowed = false;
+    expect((yield* read()).status).toBe(403);
+  }),
+);
+
 it.effect("exports full history with size, scope, and missing-thread checks", () =>
   Effect.gen(function* () {
     let allowed = true;

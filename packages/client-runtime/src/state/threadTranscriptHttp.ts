@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { RelatedContextQuery, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
@@ -10,14 +10,39 @@ import {
   withOrchestrationProtocolHeader,
 } from "./environmentHttpAuth.ts";
 
-export const fetchEnvironmentThreadTranscript = Effect.fn(
-  "clientRuntime.state.fetchEnvironmentThreadTranscript",
-)(function* (input: {
+interface ThreadReadInput {
   readonly prepared: PreparedConnection;
   readonly threadId: ThreadId;
   readonly signer: Option.Option<ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<RemoteEnvironmentAuthorization["Service"]>;
-}) {
+}
+
+export const fetchEnvironmentRelatedContextSlice = Effect.fn(
+  "clientRuntime.state.fetchEnvironmentRelatedContextSlice",
+)(function* (
+  input: ThreadReadInput & {
+    readonly query: RelatedContextQuery;
+  },
+) {
+  const params = { threadId: input.threadId };
+  return yield* executeAuthenticatedEnvironmentHttpRequest({
+    ...input,
+    group: "orchestration",
+    method: "POST",
+    url: (urls) => urls.relatedContextSlice({ params }),
+    timeoutMs: 60_000,
+    request: ({ client, headers }) =>
+      client.relatedContextSlice({
+        params,
+        payload: input.query,
+        headers: withOrchestrationProtocolHeader(headers),
+      }),
+  });
+});
+
+export const fetchEnvironmentThreadTranscript = Effect.fn(
+  "clientRuntime.state.fetchEnvironmentThreadTranscript",
+)(function* (input: ThreadReadInput) {
   return yield* executeAuthenticatedEnvironmentHttpRequest({
     ...input,
     group: "orchestration",

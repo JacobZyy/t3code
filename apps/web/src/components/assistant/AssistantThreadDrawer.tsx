@@ -59,30 +59,8 @@ export function AssistantThreadDrawer({
   });
   const thread = shell ?? Option.getOrNull(detail.data)?.thread;
   const title = hidden ? gt`Thread unavailable` : (thread?.title ?? gt`Local session`);
-  const close = useStableCallback(
-    (replace: boolean) =>
-      void navigate({
-        to: "/assistant",
-        search: ({ project, inboxProject }) =>
-          project ? { project } : inboxProject ? { inboxProject } : {},
-        replace,
-      }),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The route drawer and native panel share the same space. Opening either leaves the other's tabs intact.
-  useLayoutEffect(() => {
-    if (!coordinatorRef) return;
-    const panels = useRightPanelStore.getState();
-    if (selectThreadRightPanelState(panels.byThreadKey, coordinatorRef).isOpen) {
-      panels.close(coordinatorRef);
-    }
-    return useRightPanelStore.subscribe((state, previous) => {
-      if (
-        selectThreadRightPanelState(state.byThreadKey, coordinatorRef).isOpen &&
-        !selectThreadRightPanelState(previous.byThreadKey, coordinatorRef).isOpen
-      )
-        close(true);
-    });
-  }, [coordinatorRef, close]);
+  const close = useDrawerClose(coordinatorRef);
+
   const openFull = () =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -143,4 +121,32 @@ export function AssistantThreadDrawer({
       </div>
     </aside>
   );
+}
+export function useDrawerClose(coordinatorRef: ScopedThreadRef | null) {
+  const navigate = useNavigate();
+  const close = useStableCallback(
+    (replace: boolean) =>
+      void navigate({
+        to: "/assistant",
+        search: ({ project, inboxProject }) =>
+          project ? { project } : inboxProject ? { inboxProject } : {},
+        replace,
+      }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The route drawer and native panel share the same space. Opening either leaves the other's tabs intact.
+  useLayoutEffect(() => {
+    if (!coordinatorRef) return;
+    const panels = useRightPanelStore.getState();
+    if (selectThreadRightPanelState(panels.byThreadKey, coordinatorRef).isOpen) {
+      panels.close(coordinatorRef);
+    }
+    return useRightPanelStore.subscribe((state, previous) => {
+      if (
+        selectThreadRightPanelState(state.byThreadKey, coordinatorRef).isOpen &&
+        !selectThreadRightPanelState(previous.byThreadKey, coordinatorRef).isOpen
+      )
+        close(true);
+    });
+  }, [coordinatorRef, close]);
+  return close;
 }

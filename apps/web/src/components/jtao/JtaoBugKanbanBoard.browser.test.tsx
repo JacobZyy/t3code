@@ -373,6 +373,7 @@ it("appends bug context once to the existing coordinator without losing unsent t
   expect(prompt).toMatch(/^Unsent notes  \n\nInvestigate bug:/);
   await intervene.click();
   expect(store.getComposerDraft(ref)?.prompt).toBe(prompt);
+  expect(store.getComposerDraft(ref)?.associations).toMatchObject([{ kind: "bug", bugId: BUG.id }]);
   expect(screen.router!.state.location).toMatchObject({
     pathname: "/assistant",
     search: { project: "local:commerce" },

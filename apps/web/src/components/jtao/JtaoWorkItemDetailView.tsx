@@ -1,3 +1,4 @@
+import { DetailConversation } from "./DetailConversation";
 import { Tabs } from "@base-ui/react/tabs";
 import { T, useGT, useMessages } from "gt-react";
 import { GitCommitHorizontalIcon, ListChecksIcon, TerminalIcon } from "lucide-react";
@@ -17,7 +18,7 @@ import { MetadataTab } from "./workItemDetail/MetadataTab";
 import { OriginThreadLink } from "./workItemDetail/OriginThreadLink";
 import { StepsTab, StepsViewToggle, type StepsViewMode } from "./workItemDetail/StepsTab";
 
-type DetailTab = "steps" | "log" | "meta";
+type DetailTab = "steps" | "log" | "meta" | "conversation";
 
 const tabClass =
   "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:bg-card aria-selected:text-foreground aria-selected:shadow-2xs aria-selected:ring-1 aria-selected:ring-inset aria-selected:ring-border/70";
@@ -27,7 +28,7 @@ function DetailTabList() {
   return (
     <Tabs.List
       aria-label={gt`Work item views`}
-      className="grid min-w-0 grid-cols-3 items-stretch gap-1 max-sm:w-full sm:flex sm:flex-wrap"
+      className="grid min-w-0 grid-cols-2 items-stretch gap-1 max-sm:w-full sm:flex sm:flex-wrap"
     >
       <Tabs.Tab value="steps" className={tabClass}>
         <ListChecksIcon className="hidden size-3.5 shrink-0 sm:block" />
@@ -41,6 +42,9 @@ function DetailTabList() {
         <GitCommitHorizontalIcon className="hidden size-3.5 shrink-0 sm:block" />
         <T>Delivery and run details</T>
       </Tabs.Tab>
+      <Tabs.Tab value="conversation" className={tabClass}>{gt({
+        context: "Related main chat for a bug or work item",
+      })`Conversation`}</Tabs.Tab>
     </Tabs.List>
   );
 }
@@ -132,7 +136,13 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
         <Tabs.Root
           value={activeTab}
           onValueChange={(value) => {
-            if (value === "steps" || value === "log" || value === "meta") setActiveTab(value);
+            if (
+              value === "steps" ||
+              value === "log" ||
+              value === "meta" ||
+              value === "conversation"
+            )
+              setActiveTab(value);
           }}
           className="overflow-hidden rounded-xl border border-border/80 bg-card"
         >
@@ -160,6 +170,9 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
               onSelectItem={onSelectItem}
               copy={copy}
             />
+          </Tabs.Panel>
+          <Tabs.Panel value="conversation">
+            <DetailConversation item={item} />
           </Tabs.Panel>
         </Tabs.Root>
       </DialogPanel>

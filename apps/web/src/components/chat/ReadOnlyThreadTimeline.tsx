@@ -43,7 +43,8 @@ export function ReadOnlyThreadTimeline(props: {
   readonly projection: OrchestrationV2ThreadProjection;
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
   /** Where expanded rows read an item's detail. */
-  readonly turnItemSource: TurnItemSource;
+  readonly turnItemSource?: TurnItemSource;
+  readonly onLocateEntry?: (id: string, runId?: import("@t3tools/contracts").RunId) => void;
   /** Preview URLs for the messages' attachments, keyed by attachment id. */
   readonly attachmentUrls: (
     items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
@@ -96,6 +97,7 @@ export function ReadOnlyThreadTimeline(props: {
       <div className="relative min-h-0 flex-1">
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
+            onLocateEntry={props.onLocateEntry}
             readOnly
             listRef={listRef}
             timelineEntries={entries}

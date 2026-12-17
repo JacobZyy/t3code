@@ -547,6 +547,20 @@ describe("composerDraftStore context persistence", () => {
 
   beforeEach(resetComposerDraftStore);
 
+  it("restores a valid legacy association only when the new list is absent", () => {
+    const key = scopedThreadKey(threadRef);
+    const bug = { version: 1, kind: "bug", contextId: "bug_b", bugId: "b", label: "Bug" };
+    const hydrate = (fields: Record<string, unknown>) =>
+      useComposerDraftStore.persist.getOptions().merge!(
+        { draftsByThreadKey: { [key]: { prompt: "Fix", attachments: [], ...fields } } },
+        useComposerDraftStore.getInitialState(),
+      ).draftsByThreadKey[key];
+
+    expect(hydrate({ association: bug })).toMatchObject({ prompt: "Fix", associations: [bug] });
+    expect(hydrate({ association: bug, associations: [] })?.associations).toEqual([]);
+    expect(hydrate({ association: { kind: "bug" } })?.associations).toBeUndefined();
+  });
+
   it("preserves snapshots and inline positions through repeated persistence and hydration", () => {
     const terminal = {
       ...makeTerminalContext({ id: "checkout-console" }),

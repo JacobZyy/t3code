@@ -1,5 +1,6 @@
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
+  RelatedContextSlice,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   TurnItemId,
@@ -11,6 +12,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { createMemoryHistory } from "@tanstack/react-router";
 import type * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -49,6 +51,7 @@ vi.mock(
   },
 );
 
+const encodeSlice = Schema.encodeSync(RelatedContextSlice);
 const projectRef = { environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID };
 const project = scopedProjectKey(projectRef);
 const frontend = { id: ProjectId.make("second"), title: "Frontend" };
@@ -231,7 +234,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   expect(router.state.location.search).toEqual({ project });
 });
 
-it("filters project children, reveals matching other sessions and opens linked work in jtao", async () => {
+it("filters project children, reveals matching other sessions and opens linked work in a split view and replies to the coordinator", async () => {
   const coordinator = threadWithHistory("thread:assistant:board", 1);
   const standalone = threadWithHistory("notes", 1);
   using _environment = installFakeEnvironment(
@@ -264,6 +267,16 @@ it("filters project children, reveals matching other sessions and opens linked w
   const fetch = globalThis.fetch;
   using _jtao = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(new Request(input, init).url).pathname;
+    if (path.endsWith("/related-context"))
+      return Response.json(
+        encodeSlice({
+          runs: coordinator.runs,
+          turnItems: coordinator.items,
+          totalRunCount: 1,
+          truncated: false,
+          anchors: [{ entryId: coordinator.id + "-user-0", runId: coordinator.runs[0]!.id }],
+        }),
+      );
     if (path === "/api/jtao/overview") {
       return Response.json({
         items: [item],
@@ -350,12 +363,45 @@ it("filters project children, reveals matching other sessions and opens linked w
   await filter.fill("wi-42");
   await expect.element(button(/Thread review/)).not.toBeInTheDocument();
   await workItem.click();
-  await expect.element(page.getByRole("dialog", { name: item.title })).toBeVisible();
-  expect(router.state.location.pathname).toBe("/jtao");
+  const reply = page.getByRole("textbox", { name: "Reply in main chat" });
+  await expect.element(reply).toBeVisible();
+  expect(router.state.location.pathname).toBe("/assistant");
   expect(router.state.location.search).toEqual({
     workspace: item.workspacePath,
     workItem: item.id,
-    project: `t3:${project}`,
+    project,
+  });
+  await reply.fill("Update the docs");
+  await page.getByRole("button", { name: "Send", exact: true }).last().click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        threadId: coordinator.id,
+        context: expect.objectContaining({
+          records: [
+            expect.objectContaining({ kind: "work-item", workItemId: item.id }),
+            expect.objectContaining({ kind: "response", itemId: coordinator.items[1]!.id }),
+          ],
+        }),
+      }),
+    ),
+  );
+  await page.getByRole("button", { name: "Locate in main chat" }).first().click();
+  await vi.waitFor(() =>
+    expect(
+      document
+        .querySelector(".messages-timeline-row-frame.ring-2 [data-message-id]")
+        ?.getAttribute("data-message-id"),
+    ).toBe(coordinator.id + "-user-0"),
+  );
+  await page.viewport(540, 900);
+  await page.getByRole("button", { name: "Locate in main chat" }).last().click();
+  await expect.element(reply).not.toBeInTheDocument();
+  expect(router.state.location.search).toEqual({
+    project,
+    focus: coordinator.id + "-assistant-0",
+    focusRun: coordinator.runs[0]!.id,
   });
 });
 

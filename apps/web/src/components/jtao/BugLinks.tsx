@@ -99,6 +99,7 @@ function LinkedThread({ link, canManage }: { link: BugThreadLink; canManage: boo
       onUnlink={canManage ? () => unlinkBugThread({ bugId, environmentId, threadId }) : null}
     >
       <ThreadLinkButton
+        related={{ bug: bugId }}
         projectRef={live ? scopeProjectRef(environmentId, shell.projectId) : null}
         title={title}
         threadRef={live ? ref : null}

@@ -8,7 +8,8 @@ import { useEnvironments } from "../state/environments";
 import { resolveThreadRouteRef } from "../threadRoutes";
 
 function AssistantPage() {
-  const { project, inboxProject, env, thread } = Route.useSearch();
+  const search = Route.useSearch();
+  const { project, inboxProject, env, thread } = search;
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
 
@@ -23,7 +24,12 @@ function AssistantPage() {
       : resolveThreadRouteRef({ environmentId: env, threadId: thread });
 
   return (
-    <AssistantChatView projectKey={project} inboxProject={inboxProject} drawerRef={threadRef} />
+    <AssistantChatView
+      search={search}
+      projectKey={project}
+      inboxProject={inboxProject}
+      drawerRef={threadRef}
+    />
   );
 }
 

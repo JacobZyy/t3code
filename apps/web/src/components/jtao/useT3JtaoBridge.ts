@@ -28,6 +28,7 @@ import { projectEnvironment } from "../../state/projects";
 import { readEnvironmentScope } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { type Association, bugContext, workItemContext } from "../assistant/relatedConversation";
 import { ensureAssistantCoordinatorDraft } from "../assistant/assistantCoordinatorDraft";
 import { resolveAssistantCoordinatorThread } from "../assistant/assistantSidebarModel";
 import { readLastAssistantHref } from "../assistant/routeState";
@@ -222,7 +223,11 @@ function useOpenAssistantCoordinator(projectScope: "all" | "primary", primaryCan
   const navigate = useNavigate();
   const ensureProject = useEnsureJtaoProject(projectScope);
 
-  return async (target: JtaoThreadTarget | BugStoryProjectPlan, prompt: string) => {
+  return async (
+    target: JtaoThreadTarget | BugStoryProjectPlan,
+    prompt: string,
+    association: Association,
+  ) => {
     const project = await ensureProject(target);
     if (!project) return null;
     const { projectRef } = project;
@@ -248,9 +253,8 @@ function useOpenAssistantCoordinator(projectScope: "all" | "primary", primaryCan
       const composer = draft?.draftId ?? scopeThreadRef(projectRef.environmentId, threadId);
       const store = useComposerDraftStore.getState();
       const current = store.getComposerDraft(composer)?.prompt ?? "";
-      if (!current.includes(prompt)) {
-        store.setPrompt(composer, current ? `${current}\n\n${prompt}` : prompt);
-      }
+      const combined = current ? `${current}\n\n${prompt}` : prompt;
+      store.setPrompt(composer, current.includes(prompt) ? current : combined, [association]);
     }
     await navigate({ to: "/assistant", search: { project: scopedProjectKey(projectRef) } });
     return threadId && canOperate ? { ...projectRef, threadId } : null;
@@ -260,7 +264,11 @@ function useOpenAssistantCoordinator(projectScope: "all" | "primary", primaryCan
 export function useStartWorkItemThread() {
   const openThread = useOpenAssistantCoordinator("all");
   return async (item: WorkItemProgress, focusNode?: NodeProgress | null) => {
-    const opened = await openThread(item, buildWorkItemSessionPrompt(item, focusNode));
+    const opened = await openThread(
+      item,
+      buildWorkItemSessionPrompt(item, focusNode),
+      workItemContext(item.id, item.workspacePath, item.title),
+    );
     if (opened) {
       toastManager.add({
         type: "info",
@@ -344,7 +352,7 @@ export function useStartBugThread(canOperate: boolean) {
       }
       target = { workspacePath, projectPath: "", projectLabel: mapping?.name ?? "" };
     }
-    const opened = await openThread(target, prompt);
+    const opened = await openThread(target, prompt, bugContext(card.id, card.title));
     if (opened && canOperate) {
       const { environmentId, threadId, projectId } = opened;
       void updateBugLinks(

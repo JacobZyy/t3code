@@ -9,8 +9,70 @@ import {
   maxOptionalInt,
   preserveThreadContextFields,
 } from "./contextBoundary.ts";
-import { buildContextReplyChainIndex, contextReplyChainRunIds } from "./contextReplyChain.ts";
+import {
+  collectRelatedContextRuns,
+  buildContextReplyChainIndex,
+  contextReplyChainRunIds,
+} from "./contextReplyChain.ts";
 import { parseForgetComposerCommand } from "./composerTrigger.ts";
+
+it("finds cleared creation results, structured references, replies and milestones in projection order", () => {
+  const ids = Array.from({ length: 8 }, (_, i) => RunId.make("r" + i));
+  const projection = {
+    thread: { contextClearedAfterRunOrdinal: 3 },
+    runs: ids.map((id, i) => ({ id, ordinal: i + 1, userMessageId: "m" + i })),
+    messages: [
+      {
+        role: "user",
+        runId: ids[2],
+        context: {
+          records: [
+            { kind: "work-item", workItemId: "w" },
+            { kind: "bug", bugId: "b" },
+          ],
+        },
+      },
+    ],
+    turnItems: [
+      {
+        type: "dynamic_tool",
+        runId: ids[0],
+        toolName: "mcp__jtao__workflow_work_create",
+        output: { content: [{ type: "text", text: '{"id":"w"}' }] },
+      },
+      {
+        type: "dynamic_tool",
+        runId: ids[1],
+        toolName: "scheduler_solo_start",
+        input: { work_item_id: "w" },
+      },
+      { type: "user_message", runId: ids[3], context: { records: [{ kind: "bug", bugId: "b" }] } },
+      { type: "assistant_message", runId: ids[3], id: "answer" },
+      {
+        type: "user_message",
+        runId: ids[4],
+        context: { records: [{ kind: "response", itemId: "answer" }] },
+      },
+      {
+        type: "notification",
+        runId: ids[5],
+        sourceRunId: ids[4],
+        source: { kind: "background_task", workItemId: "other" },
+      },
+      { type: "subagent", runId: ids[6], childThreadId: "child" },
+      { type: "dynamic_tool", runId: ids[7], toolName: "unrelated", output: { id: "w" } },
+    ],
+  } as unknown as OrchestrationV2ThreadProjection;
+  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(ids.slice(0, 6));
+  expect(collectRelatedContextRuns(projection, { bugId: "b" })).toEqual(ids.slice(0, 6));
+  expect(
+    collectRelatedContextRuns(projection, {
+      workItemIds: ["other", "w"],
+      childThreadIds: ["child"],
+    }),
+  ).toEqual(ids.slice(0, 7));
+  expect(collectRelatedContextRuns(projection, { workItemId: "w" }, 4)).toEqual([]);
+});
 
 it("walks citations, continuations and notifications in both directions without crossing a clear", () => {
   const ids = Array.from({ length: 8 }, (_, i) => RunId.make("run-" + i));

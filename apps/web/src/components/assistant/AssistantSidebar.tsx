@@ -565,10 +565,7 @@ export function AssistantSidebar() {
   const openItem = useStableCallback((item: WorkItemProgress, projectKey: string) => {
     if (searching) useSearchQueryHistoryStore.getState().remember(query);
     if (isMobile) setOpenMobile(false);
-    void navigate({
-      to: "/jtao",
-      search: { workspace: item.workspacePath, workItem: item.id, project: `t3:${projectKey}` },
-    });
+    select({ workspace: item.workspacePath, workItem: item.id, project: projectKey });
   });
 
   const rows = buildAssistantSidebarModel({

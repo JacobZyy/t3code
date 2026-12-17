@@ -2,6 +2,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  RunId,
   MessageId,
   ContextHandoffId,
   ProviderThreadId,
@@ -34,6 +35,7 @@ import {
   projectDomainEventForWire,
   projectThreadProjectionForWire,
 } from "./WireProjection.ts";
+import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
 import { threadShellFromProjection } from "./ProjectionStore.ts";
 
 const decodeTurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
@@ -61,6 +63,96 @@ const base = {
 };
 
 describe("orchestration V2 wire projection", () => {
+  it("matches full tool output before bounding and compacting related history", () => {
+    const runs = Array.from({ length: 53 }, (_, i) => ({
+      id: RunId.make("run-" + i),
+      ordinal: i + 1,
+      userMessageId: MessageId.make("msg-" + i),
+    }));
+    const projection = {
+      thread: { contextClearedAfterRunOrdinal: 53 },
+      runs,
+      turnItems: runs.map((run, i) => ({
+        ...base,
+        id: TurnItemId.make("item-" + i),
+        runId: run.id,
+        toolName: "workflow_work_create",
+        output: { padding: "x".repeat(10000), work_item_id: i === 0 ? "other" : "job" },
+      })),
+    } as unknown as OrchestrationV2ThreadProjection;
+    const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
+    expect(slice.totalRunCount).toBe(52);
+    expect(slice.truncated).toBe(true);
+    expect(slice.runs).toEqual(runs.slice(-50));
+    expect(slice.anchors[0]).toEqual({ runId: "run-3", entryId: "item-3" });
+    expect(slice.turnItems).toHaveLength(50);
+    expect(slice.turnItems[0]).toMatchObject({ outputOmitted: true });
+    expect(JSON.stringify(slice)).not.toContain("x".repeat(10000));
+  });
+
+  it("keeps the newest answer and only anchors retained runs at the item limit", () => {
+    const runs = ["first", "busy", "latest"].map((id, i) => ({
+      id,
+      ordinal: i + 1,
+      userMessageId: id + "-user",
+    }));
+    const tool = (runId: string, id: string) => ({
+      ...base,
+      runId,
+      id,
+      toolName: "workflow_status",
+      input: { work_item_id: "job" },
+    });
+    const projection = {
+      runs,
+      turnItems: [
+        tool("first", "old"),
+        ...Array.from({ length: 500 }, (_, i) => tool("busy", "tool-" + i)),
+        tool("latest", "new"),
+        {
+          type: "assistant_message",
+          runId: "latest",
+          id: "answer",
+          messageId: "response",
+          text: "done",
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
+    expect(slice.truncated).toBe(true);
+    expect(slice.turnItems).toHaveLength(500);
+    expect(slice.turnItems.at(-1)?.id).toBe("answer");
+    expect(slice.runs).toEqual(runs.slice(1));
+    expect(slice.anchors).toEqual([
+      { runId: "busy", entryId: "tool-2" },
+      { runId: "latest", entryId: "new" },
+    ]);
+  });
+
+  it("skips oversized entries and anchors to the returned user message", () => {
+    const runId = RunId.make("run-1");
+    const messageId = MessageId.make("message-1");
+    const projection = {
+      runs: [{ id: runId, userMessageId: messageId, ordinal: 1 }],
+      turnItems: [
+        { ...base, runId, toolName: "workflow_status", input: { work_item_id: "job" } },
+        {
+          type: "assistant_message",
+          runId,
+          id: "large",
+          messageId: "answer",
+          text: "界".repeat(400_000),
+        },
+        { type: "user_message", runId, id: "user", messageId, text: "hello" },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
+    expect(slice.truncated).toBe(true);
+    expect(slice.anchors).toEqual([{ runId, entryId: messageId }]);
+    expect(slice.turnItems.map((item) => item.id)).toEqual([base.id, "user"]);
+    expect(Buffer.byteLength(JSON.stringify(slice))).toBeLessThanOrEqual(1024 * 1024);
+  });
+
   it("keeps the immediate clear boundary in compact live updates", () => {
     const payload = { ...base, type: "context_cleared" as const, afterRunOrdinal: 3 };
     const event = projectDomainEventForWire({

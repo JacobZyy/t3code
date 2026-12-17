@@ -1,4 +1,8 @@
-import type { OrchestrationV2ThreadProjection, RunId } from "@t3tools/contracts";
+import type {
+  RelatedContextQuery,
+  OrchestrationV2ThreadProjection,
+  RunId,
+} from "@t3tools/contracts";
 
 import { isContextEligibleRun } from "./contextBoundary.ts";
 
@@ -24,6 +28,7 @@ export type ContextReplyChainProjection = Pick<OrchestrationV2ThreadProjection, 
   };
 
 export interface ContextReplyChainIndex {
+  readonly runByGroup: ReadonlyMap<string, RunId>;
   readonly componentIdByRunId: ReadonlyMap<RunId, string>;
   readonly membersByComponentId: ReadonlyMap<string, readonly RunId[]>;
   readonly sizeByRunId: ReadonlyMap<RunId, number>;
@@ -41,6 +46,48 @@ export function contextReplyChainRunIds(
   boundary = (projection.thread?.contextClearedAfterRunOrdinal ?? -1) + 1,
 ): RunId[] {
   return buildContextReplyChainIndex(projection, boundary).expand(seeds);
+}
+
+// Older MCP results can be a JSON string or a text content block.
+function toolWorkItemId(value: unknown, depth = 0): string | undefined {
+  if (depth > 5) return;
+  if (typeof value === "string" && /^\s*(?:\[|\{)/.test(value)) {
+    try {
+      return toolWorkItemId(JSON.parse(value), depth + 1);
+    } catch {
+      return;
+    }
+  }
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) return toolWorkItemId(value[0], depth + 1);
+  const data = value as Record<string, unknown>;
+  for (const key of ["work_item_id", "id"]) {
+    const id = data[key];
+    if (typeof id === "string" && id.trim()) return id.trim();
+  }
+  for (const key of ["structuredContent", "result", "data", "work_item", "content", "text"]) {
+    const id = toolWorkItemId(data[key], depth + 1);
+    if (id) return id;
+  }
+  return undefined;
+}
+
+export function collectRelatedContextRuns(
+  projection: ContextReplyChainProjection,
+  query: RelatedContextQuery,
+  boundary = 0,
+): RunId[] {
+  const index = buildContextReplyChainIndex(projection, boundary);
+  const seeds: RunId[] = [];
+  const add = (key: string) => {
+    const id = index.runByGroup.get(key);
+    if (id) seeds.push(id);
+  };
+  if (query.workItemId) add("work:" + query.workItemId);
+  for (const id of query.workItemIds ?? []) add("work:" + id);
+  if (query.bugId) add("bug:" + query.bugId);
+  for (const id of query.childThreadIds ?? []) add("child:" + id);
+  return index.expand(seeds);
 }
 
 export function buildContextReplyChainIndex(
@@ -73,11 +120,19 @@ export function buildContextReplyChainIndex(
     const delivery = run.delegatedCompletion?.delivery;
     if (delivery) link(run.id, byMessage.get(delivery.messageId));
   }
+  const groups = new Map<string, RunId>();
+  const group = (key: string, id: RunId) => {
+    link(id, groups.get(key));
+    groups.set(key, id);
+  };
   const linkCitations = (
     id: RunId,
     context: OrchestrationV2ThreadProjection["messages"][number]["context"],
   ) => {
     for (const record of context?.records ?? []) {
+      if (record.kind === "work-item" && "workItemId" in record)
+        group("work:" + record.workItemId, id);
+      if (record.kind === "bug" && "bugId" in record) group("bug:" + record.bugId, id);
       if (record.kind === "response" && "itemId" in record) link(id, byItem.get(record.itemId));
     }
   };
@@ -86,17 +141,19 @@ export function buildContextReplyChainIndex(
     if (message.role === "user") linkCitations(message.runId, message.context);
     link(message.runId, message.delegatedCompletion?.parentRunId);
   }
-  const groups = new Map<string, RunId>();
-  const group = (key: string, id: RunId) => {
-    link(id, groups.get(key));
-    groups.set(key, id);
-  };
   for (const item of projection.turnItems) {
     const id = item.runId;
     if (!id || !edges.has(id)) continue;
     if (item.type === "user_message") {
       link(id, byMessage.get(item.messageId));
       linkCitations(id, item.context);
+    }
+    if (
+      item.type === "dynamic_tool" &&
+      /(?:^|__|[./:])(?:scheduler|workflow)_/.test(item.toolName ?? "")
+    ) {
+      const workItemId = toolWorkItemId(item.input) ?? toolWorkItemId(item.output);
+      if (workItemId) group("work:" + workItemId, id);
     }
     if (item.type === "subagent" && item.childThreadId) group("child:" + item.childThreadId, id);
     if (item.type === "notification") {
@@ -196,6 +253,7 @@ export function buildContextReplyChainIndex(
   };
 
   return {
+    runByGroup: groups,
     componentIdByRunId,
     membersByComponentId,
     sizeByRunId,

@@ -1452,6 +1452,7 @@ export interface ComposerSendContents {
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   /** The response the message replies to. `prompt` already leads with its reference. */
+  readonly associations?: import("./assistant/relatedConversation").Association[] | undefined;
   readonly replyTo: ResponseContextRecord | null;
 }
 
@@ -1482,6 +1483,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     reviewComments: [...contents.reviewComments],
     threadContexts: [...contents.threadContexts],
     environmentContexts: [...contents.environmentContexts],
+    ...(contents.associations && { associations: contents.associations }),
     replyTo: contents.replyTo,
     messageText,
     /** What a failed send puts back in the composer: the reply returns above it, not in the text. */

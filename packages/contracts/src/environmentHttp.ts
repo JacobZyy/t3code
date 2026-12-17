@@ -64,6 +64,7 @@ import {
   DpopFailureReason,
   AuthSessionId,
   ForwardCompatibleOptional,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -99,6 +100,8 @@ import {
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
@@ -824,6 +827,25 @@ const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentInternalError,
 ] as const;
 
+const RelatedId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+const RelatedIds = Schema.Array(RelatedId).check(Schema.isMaxLength(128));
+export const RelatedContextQuery = Schema.Struct({
+  workItemId: Schema.optionalKey(RelatedId),
+  workItemIds: Schema.optionalKey(RelatedIds),
+  bugId: Schema.optionalKey(RelatedId),
+  childThreadIds: Schema.optionalKey(RelatedIds),
+});
+export type RelatedContextQuery = typeof RelatedContextQuery.Type;
+
+export const RelatedContextSlice = Schema.Struct({
+  runs: Schema.Array(OrchestrationV2Run),
+  turnItems: Schema.Array(OrchestrationV2TurnItem),
+  anchors: Schema.Array(Schema.Struct({ runId: RunId, entryId: TrimmedNonEmptyString })),
+  totalRunCount: Schema.Number,
+  truncated: Schema.Boolean,
+});
+export type RelatedContextSlice = typeof RelatedContextSlice.Type;
+
 class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
   .add(
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
@@ -840,6 +862,19 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
       success: OrchestrationV2ThreadDetailSnapshot,
       error: EnvironmentOrchestrationThreadSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "relatedContextSlice",
+      "/api/orchestration/threads/:threadId/related-context",
+      {
+        headers: OrchestrationProtocolHeaders,
+        params: EnvironmentOrchestrationThreadSnapshotParams,
+        payload: RelatedContextQuery,
+        success: RelatedContextSlice,
+        error: EnvironmentOrchestrationThreadHistoryErrors,
+      },
+    ).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
     HttpApiEndpoint.get("threadTranscript", "/api/orchestration/threads/:threadId/transcript", {

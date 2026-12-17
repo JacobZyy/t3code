@@ -1032,6 +1032,8 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
+      associations: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
+        ?.associations,
       prompt: promptForSend,
       images: composerImages,
       files: composerFiles,
@@ -1179,6 +1181,7 @@ export function useComposerSend(input: ComposerSendInput) {
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
         replyTo,
+        associations: sendSnapshot.associations,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
           attachmentId: attachmentIds[index] ?? attachment.id,

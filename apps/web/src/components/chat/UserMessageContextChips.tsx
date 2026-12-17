@@ -374,6 +374,22 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
 >({
   requiredKinds: COMPOSER_CONTEXT_KINDS,
   handlers: [
+    ...(["work-item", "bug"] as const).map((kind) => ({
+      kind,
+      render: (record: KnownComposerContextRecord, context: UserMessageContextRenderContext) => {
+        if (record.kind !== kind) return <UnavailableUserMessageContextChip {...context} />;
+        const id = record.kind === "bug" ? record.bugId : record.workItemId;
+        return (
+          <ContextChip
+            kind="thread"
+            title={[record.title, id].filter(Boolean).join(" · ")}
+            data-markdown-copy={context.copyMarkdown}
+          >
+            <ContextChipLabel>{record.label || id}</ContextChipLabel>
+          </ContextChip>
+        );
+      },
+    })),
     {
       kind: "mention",
       canRender: (record) => record.kind === "mention",

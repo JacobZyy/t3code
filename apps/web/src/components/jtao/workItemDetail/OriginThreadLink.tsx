@@ -52,6 +52,7 @@ export function OriginThreadLink({
       )}
       <span className="grid min-w-0 max-w-full">
         <ThreadLinkButton
+          related={{ workItem: item.id, workspace: item.workspacePath }}
           title={draftTitle || shell?.title.trim() || threadId.slice(0, 8)}
           projectRef={live ? scopeProjectRef(shell.environmentId, shell.projectId) : null}
           threadRef={live ? scopeThreadRef(shell.environmentId, shell.id) : null}

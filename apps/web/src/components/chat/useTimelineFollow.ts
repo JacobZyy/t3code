@@ -379,7 +379,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     });
   };
   const scrollToEndStable = useStableCallback(scrollToEnd);
-  const scrollToMessage = useStableCallback((messageId: MessageId) => {
+  const scrollToMessage = useStableCallback((messageId: string) => {
     const viewport = viewportRef.current;
     const list = legendListRef.current;
     if (!viewport || !list) return;

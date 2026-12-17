@@ -112,8 +112,13 @@ function getServerSnapshot(): BugStoreState {
   return initialState;
 }
 
-export function useBugOverview(): BugStoreState {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+const skipSubscription = () => () => {};
+export function useBugOverview(enabled = true): BugStoreState {
+  return useSyncExternalStore(
+    enabled ? subscribe : skipSubscription,
+    enabled ? getSnapshot : getServerSnapshot,
+    getServerSnapshot,
+  );
 }
 
 interface ResolveFieldState {

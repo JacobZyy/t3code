@@ -1,4 +1,9 @@
 export interface AssistantRouteSearch {
+  readonly workItem?: string;
+  readonly workspace?: string;
+  readonly bug?: string;
+  readonly focus?: string;
+  readonly focusRun?: string;
   readonly project?: string;
   readonly inboxProject?: string;
   readonly thread?: string;
@@ -14,7 +19,14 @@ export function parseAssistantRouteSearch(raw: Record<string, unknown>): Assista
   const inboxProject = cleanString(raw.inboxProject);
   const thread = cleanString(raw.thread);
   const env = cleanString(raw.env);
+  const workItem = cleanString(raw.workItem);
+  const workspace = cleanString(raw.workspace);
+  const bug = cleanString(raw.bug);
+  const focus = cleanString(raw.focus);
+  const focusRun = cleanString(raw.focusRun);
   return {
+    ...(!thread && (workItem ? { workItem, ...(workspace && { workspace }) } : bug ? { bug } : {})),
+    ...(focus && { focus, ...(focusRun && { focusRun }) }),
     ...(project && { project }),
     ...(!project && inboxProject && { inboxProject }),
     ...(thread && { thread }),

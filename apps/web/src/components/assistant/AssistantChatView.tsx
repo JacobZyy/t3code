@@ -7,13 +7,14 @@ import {
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
+  RunId,
   AuthOrchestrationOperateScope,
   type ScopedProjectRef,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useLocation, Navigate, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
@@ -35,7 +36,11 @@ import { SidebarInset } from "../ui/sidebar";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { AssistantThreadDrawer } from "./AssistantThreadDrawer";
+import { Button } from "../ui/button";
+import type { AssistantRouteSearch } from "./routeState";
+import { RelatedConversationPanel } from "./RelatedConversationPanel";
+import { associationSearch, bugContext, workItemContext } from "./relatedConversation";
+import { AssistantThreadDrawer, useDrawerClose } from "./AssistantThreadDrawer";
 import {
   assistantCoordinatorLogicalKey,
   ensureAssistantCoordinatorDraft,
@@ -86,7 +91,9 @@ export function AssistantChatView({
   projectKey,
   inboxProject,
   drawerRef,
+  search = {},
 }: {
+  search?: AssistantRouteSearch;
   projectKey: string | undefined;
   inboxProject: string | undefined;
   drawerRef: ScopedThreadRef | null;
@@ -114,6 +121,39 @@ export function AssistantChatView({
   const { threadRef, draftId, unavailable } = useCoordinator(
     project?.archivedAt == null ? project : undefined,
   );
+  const association = search.workItem
+    ? workItemContext(search.workItem, search.workspace)
+    : search.bug
+      ? bugContext(search.bug)
+      : null;
+  const hasDrawer = !!(drawerRef || association);
+  const main = useRef<HTMLDivElement>(null);
+  const locationKey = useLocation({ select: (l) => l.state.__TSR_key });
+  const [repeat, bump] = useState(0);
+  const focus = search.focus
+    ? {
+        id: search.focus,
+        key: JSON.stringify([locationKey, search.focus, search.focusRun, repeat]),
+        ...(search.focusRun && { runId: RunId.make(search.focusRun) }),
+      }
+    : undefined;
+  const locate = (id: string, runId?: RunId) => {
+    const narrow = main.current?.getClientRects().length === 0;
+    if (!narrow && search.focus === id && search.focusRun === runId) {
+      bump((n) => n + 1);
+      return;
+    }
+    void navigate({
+      to: "/assistant",
+      search: {
+        ...associationSearch(association, narrow),
+        ...(selectedKey && { project: selectedKey }),
+        focus: id,
+        ...(runId && { focusRun: runId }),
+      },
+      replace: true,
+    });
+  };
   const poppedOut = useThreadPopout(threadRef) !== undefined;
 
   if (!projectKey && !project) return bootstrapped ? <NoProjectsHero /> : null;
@@ -131,11 +171,12 @@ export function AssistantChatView({
           />
         )}
         <div
+          ref={main}
           {...workspaceAreaProps("assistant", 1)}
           className={cn(
             "flex min-h-0 min-w-0 flex-1 flex-col",
             // Keep ChatView's fixed title bar controls inside its own column beside the drawer.
-            drawerRef && "contain-layout @max-[46rem]/assistant:hidden",
+            hasDrawer && "contain-layout @max-[46rem]/assistant:hidden",
           )}
         >
           {threadRef && !poppedOut ? (
@@ -144,14 +185,15 @@ export function AssistantChatView({
               {...threadRef}
               {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
               onSelectProject={selectProject}
-              reserveTitleBarControlInset={!drawerRef}
+              entryFocus={focus}
+              reserveTitleBarControlInset={!hasDrawer}
               forceExpandedMobileComposer={draftId !== null}
             />
           ) : (
             <>
               <WorkspacePageHeader
                 electron={isElectron}
-                reserveNativeControls={isElectron && !drawerRef}
+                reserveNativeControls={isElectron && !hasDrawer}
               >
                 <h1 className="truncate text-sm font-semibold">
                   {project?.title ?? gt`Project unavailable`}
@@ -173,6 +215,19 @@ export function AssistantChatView({
             </>
           )}
         </div>
+        {association && (
+          <ConversationDrawer coordinator={poppedOut ? null : threadRef} title={association.label}>
+            <RelatedConversationPanel
+              association={association}
+              project={
+                project && project.archivedAt == null
+                  ? scopeProjectRef(project.environmentId, project.id)
+                  : null
+              }
+              onLocate={locate}
+            />
+          </ConversationDrawer>
+        )}
         {drawerRef && (
           <AssistantThreadDrawer
             threadRef={drawerRef}
@@ -181,5 +236,33 @@ export function AssistantChatView({
         )}
       </div>
     </SidebarInset>
+  );
+}
+function ConversationDrawer({
+  coordinator,
+  title,
+  children,
+}: {
+  coordinator: ScopedThreadRef | null;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const gt = useGT();
+  const close = useDrawerClose(coordinator);
+  return (
+    <aside
+      {...workspaceAreaProps("assistant-thread", 2)}
+      className="flex min-h-0 w-[52%] min-w-0 flex-col border-l @max-[46rem]/assistant:w-full"
+    >
+      <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">
+          {gt({ context: "Related main chat for a bug or work item" })`Conversation`} · {title}
+        </h2>
+        <div className="[-webkit-app-region:no-drag]">
+          <Button variant="ghost-muted" size="xs" onClick={() => close(false)}>{gt`Close`}</Button>
+        </div>
+      </WorkspacePageHeader>
+      {children}
+    </aside>
   );
 }

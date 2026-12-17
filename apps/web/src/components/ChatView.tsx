@@ -508,6 +508,7 @@ type ChatViewProps = {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   onDiffPanelOpen?: () => void;
+  entryFocus?: import("./chat/MessagesTimeline").EntryFocus | undefined;
   reserveTitleBarControlInset?: boolean;
   forceExpandedMobileComposer?: boolean;
   onSelectProject?: (projectRef: ScopedProjectRef) => void;
@@ -4239,6 +4240,8 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  entryFocus={props.entryFocus}
+                  onFocusRow={scrollToMessage}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}

@@ -1,3 +1,5 @@
+import { Tabs } from "@base-ui/react/tabs";
+import { DetailConversation } from "./DetailConversation";
 import { fileBasename } from "@t3tools/shared/path";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
@@ -418,7 +420,7 @@ export function BugDetailDialog({
             <BugIssueLink card={card} />
           </div>
         </DialogHeader>
-        <DialogPanel>
+        <BugDetailTabs card={mappedCard} projects={projects}>
           {loading && (
             <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner aria-hidden />
@@ -559,7 +561,7 @@ export function BugDetailDialog({
             <BugLinks card={card} canOperate={canOperate} showPickers />
             {detail && <BugComments comments={detail.comments ?? []} />}
           </div>
-        </DialogPanel>
+        </BugDetailTabs>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             <T>Close</T>
@@ -591,5 +593,39 @@ export function BugDetailDialog({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function BugDetailTabs({
+  card,
+  projects,
+  children,
+}: {
+  card: BugCardRecord;
+  projects: readonly BugProjectConfig[];
+  children: React.ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <DialogPanel>
+      <Tabs.Root defaultValue="details">
+        <Tabs.List className="mb-3 flex gap-2 text-sm">
+          <Tabs.Tab
+            value="details"
+            className="rounded-md px-2 py-1 aria-selected:bg-muted"
+          >{gt`Details`}</Tabs.Tab>
+          <Tabs.Tab
+            value="conversation"
+            className="rounded-md px-2 py-1 aria-selected:bg-muted"
+          >{gt({
+            context: "Related main chat for a bug or work item",
+          })`Conversation`}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="conversation">
+          <DetailConversation card={card} projects={projects} />
+        </Tabs.Panel>
+        <Tabs.Panel value="details">{children}</Tabs.Panel>
+      </Tabs.Root>
+    </DialogPanel>
   );
 }

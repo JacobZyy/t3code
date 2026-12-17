@@ -27,7 +27,9 @@ export function ThreadLinkButton({
   projectRef,
   threadRef,
   draftId,
+  related,
 }: {
+  related?: { workItem: string; workspace: string } | { bug: string };
   readonly title: string;
   readonly projectRef: ScopedProjectRef | null;
   readonly threadRef: ScopedThreadRef | null;
@@ -51,7 +53,7 @@ export function ThreadLinkButton({
         void router.navigate({
           to: "/assistant",
           search: isAssistantCoordinatorThreadId(threadRef.threadId)
-            ? { project }
+            ? { project, ...related }
             : { project, env: threadRef.environmentId, thread: threadRef.threadId },
         });
         return;
@@ -63,7 +65,10 @@ export function ThreadLinkButton({
     } else if (draftId) {
       const draft = useComposerDraftStore.getState().getDraftSession(draftId);
       if (draft && isAssistantCoordinatorThreadId(draft.threadId)) {
-        void router.navigate({ to: "/assistant", search: { project: scopedProjectKey(draft) } });
+        void router.navigate({
+          to: "/assistant",
+          search: { project: scopedProjectKey(draft), ...related },
+        });
         return;
       }
       void router.navigate({ to: "/draft/$draftId", params: buildDraftThreadRouteParams(draftId) });

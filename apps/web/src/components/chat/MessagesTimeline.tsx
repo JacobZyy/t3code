@@ -25,6 +25,7 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+import { Button } from "../ui/button";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -32,7 +33,7 @@ import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
@@ -267,7 +268,15 @@ export interface MessagesTimelineHistoryControls {
   readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
 }
 
+export interface EntryFocus {
+  id: string;
+  runId?: RunId;
+  key: string;
+}
 interface MessagesTimelineProps {
+  entryFocus?: EntryFocus | undefined;
+  onFocusRow?: (id: string) => void;
+  onLocateEntry?: ((id: string, runId?: RunId) => void) | undefined;
   pendingApprovals?: ReadonlyArray<PendingApproval>;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
   respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
@@ -423,6 +432,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
   canOperateThread = false,
   onRespondToApproval,
+  entryFocus,
+  onFocusRow,
+  onLocateEntry,
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
@@ -673,23 +685,46 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
+  const focusEntry =
+    entryFocus &&
+    timelineEntries.find(
+      (entry) =>
+        entry.id === entryFocus.id ||
+        (entry.kind === "message" && entry.message.id === entryFocus.id) ||
+        ("projectedItem" in entry && entry.projectedItem?.item.id === entryFocus.id),
+    );
   const toolCallVisibility =
-    findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId = citationRequest?.citation.messageId ?? null;
+    focusEntry?.kind === "work" || focusEntry?.kind === "event"
+      ? "showAll"
+      : findActive && preferredToolCallVisibility === "zen"
+        ? "hideAll"
+        : preferredToolCallVisibility;
+  const revealedMessageId =
+    citationRequest?.citation.messageId ??
+    (focusEntry?.kind === "message"
+      ? focusEntry.message.id
+      : focusEntry
+        ? MessageId.make(focusEntry.id)
+        : null);
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
-  const findFoldRunIds = findActive
-    ? timelineTurnFoldRunIdsByEntryId({
-        timelineEntries,
-        latestRun,
-        runningRunId,
-        isWorking,
-        runlessWorkActive,
-        toolCallVisibility,
-        revealedMessageId,
-      })
-    : null;
+  const findFoldRunIds =
+    findActive || focusEntry
+      ? timelineTurnFoldRunIdsByEntryId({
+          timelineEntries,
+          latestRun,
+          runningRunId,
+          isWorking,
+          runlessWorkActive,
+          toolCallVisibility,
+          revealedMessageId,
+        })
+      : null;
   const activeFindRunId =
-    findActive && activeFindMatch ? findFoldRunIds?.get(activeFindMatch.entryId) : undefined;
+    findActive && activeFindMatch
+      ? findFoldRunIds?.get(activeFindMatch.entryId)
+      : focusEntry
+        ? findFoldRunIds?.get(focusEntry.id)
+        : undefined;
   const [expandedFindRunId, setExpandedFindRunId] = useState<RunId | undefined>();
   if (expandedFindRunId !== activeFindRunId) {
     setExpandedFindRunId(activeFindRunId);
@@ -753,7 +788,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const activeFindAttemptId = activeFindMatch
     ? timelineEntries.find((entry) => entry.id === activeFindMatch.entryId)?.attempt?.id
-    : undefined;
+    : focusEntry?.attempt?.id;
   const [expandedFindAttemptId, setExpandedFindAttemptId] = useState<RunAttemptId | undefined>();
   if (expandedFindAttemptId !== activeFindAttemptId) {
     setExpandedFindAttemptId(activeFindAttemptId);
@@ -818,6 +853,24 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const boundaryId = fullRows[boundaryIndex]?.id;
   const boundaryKey = listIdentityKey + ":" + boundaryId;
+  const focusIndex = focusEntry
+    ? fullRows.findIndex(
+        (row) =>
+          row.id === focusEntry.id ||
+          (row.kind === "work" && row.groupedEntries.some((e) => e.id === focusEntry.id)),
+      )
+    : -1;
+  const focusRow = fullRows[focusIndex];
+  const [openedFocus, setOpenedFocus] = useState<string>();
+  if (
+    entryFocus &&
+    focusIndex >= 0 &&
+    focusIndex < boundaryIndex &&
+    openedFocus !== entryFocus.key
+  ) {
+    setExpandedBoundary(boundaryKey);
+    setOpenedFocus(entryFocus.key);
+  }
   const collapsed = !findActive && expandedBoundary !== boundaryKey;
   const rows = collapsed && boundaryIndex > 0 ? fullRows.slice(boundaryIndex) : fullRows;
   const historyFold =
@@ -996,6 +1049,54 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  const requestedFocus = useRef<string | undefined>(undefined);
+  const [flash, setFlash] = useState<string>();
+  const landedFocus = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Request a detached history page once and position the virtual list after its viewport mounts.
+  useEffect(() => {
+    if (!entryFocus) {
+      requestedFocus.current = undefined;
+      landedFocus.current = undefined;
+      return;
+    }
+    if (
+      !focusEntry &&
+      historyControls &&
+      !historyControls.loading &&
+      requestedFocus.current !== entryFocus.key
+    ) {
+      requestedFocus.current = entryFocus.key;
+      historyControls.onLoadEarlier(entryFocus.id, entryFocus.runId);
+    }
+    if (
+      !focusRow ||
+      !findListReady ||
+      !attachedViewport ||
+      !onFocusRow ||
+      landedFocus.current === entryFocus.key
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      landedFocus.current = entryFocus.key;
+      onFocusRow(focusRow.id);
+      setFlash(entryFocus.key);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    entryFocus,
+    focusEntry,
+    focusRow,
+    historyControls,
+    findListReady,
+    attachedViewport,
+    onFocusRow,
+  ]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Remove the temporary ring after the scroll animation.
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [flash]);
   const handleListLoad = () => {
     onCitationListLoad();
     setFindListReady(true);
@@ -1838,7 +1939,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
-        className="messages-timeline-row-frame"
+        className={
+          flash && flash === entryFocus?.key && item.id === focusRow?.id
+            ? "messages-timeline-row-frame rounded-md ring-2 ring-inset ring-ring"
+            : "messages-timeline-row-frame"
+        }
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1846,12 +1951,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <div ref={observeLaneWidth} className="chat-content-lane" data-timeline-root="true">
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <TimelineRowContent row={item} />
+            {onLocateEntry && (item.kind === "message" || item.kind === "event") && (
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={() => onLocateEntry(item.id, item.projectedItem?.item.runId ?? undefined)}
+              >{gt`Locate in main chat`}</Button>
+            )}
           </AudioPreviewUnmountContext>
         </div>
       </div>
     </TimelineRowCtx>
   );
   const listExtraData = {
+    flash,
+    onLocateEntry,
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
