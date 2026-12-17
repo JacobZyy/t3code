@@ -35,7 +35,44 @@ export interface JtaoBackendStatus {
   readonly hint?: string | undefined;
 }
 
+export interface FinishAction {
+  readonly id: string;
+  readonly label?: string;
+  readonly kind:
+    | "git_push"
+    | "agent_handoff"
+    | "open_pr"
+    | "deploy_target"
+    | "command"
+    | "prune_worktrees";
+  readonly primary?: boolean;
+  readonly provider?: string;
+  readonly promptTemplate?: string;
+  readonly targetId?: string;
+  readonly command?: string;
+}
+
+export interface WorkspacePolicy {
+  readonly deliveryMode: DeliveryMode;
+  readonly finishActions: readonly FinishAction[] | null;
+  readonly completionChecklist?: readonly string[];
+}
+
+export interface PendingReleaseBranch {
+  readonly workItemId: string;
+  readonly title: string;
+  readonly branch: string;
+  readonly commitHash: string;
+}
+
 export interface WorkspaceSummary {
+  readonly finishActions?: readonly (FinishAction & { readonly localExecutable: boolean })[];
+  readonly deliverySummary?: {
+    readonly branch: string;
+    readonly aheadCount: number;
+    readonly pendingWorkItemIds: readonly string[] | null;
+    readonly pendingReleaseBranches: readonly PendingReleaseBranch[] | null;
+  };
   readonly path: string;
   readonly label: string;
   readonly workItemCount: number;

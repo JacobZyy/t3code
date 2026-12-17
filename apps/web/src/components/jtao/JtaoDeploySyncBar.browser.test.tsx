@@ -3,7 +3,8 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
-import { JtaoDeploySyncBar } from "./JtaoDeploySyncBar";
+import { JtaoWorkspacePolicyForm } from "./JtaoWorkspacePolicyForm";
+import { JtaoProjectDeliveryBar } from "./JtaoProjectDeliveryBar";
 import { JtaoDeployTargetsDialog } from "./JtaoDeployTargetsDialog";
 import type { DeployJob, DeployTargetConfig, DeployTargetStatus } from "./types";
 
@@ -58,7 +59,9 @@ function stubRequests(handle: (path: string, request: Request) => Response | Pro
 it("keeps the board quiet when synced and never sends a restart for a manual app", async () => {
   const unexpected = vi.fn(() => Response.json({}));
   using _requests = stubRequests(unexpected);
-  const bar = (target: DeployTargetStatus) => <JtaoDeploySyncBar targets={[target]} canOperate />;
+  const bar = (target: DeployTargetStatus) => (
+    <JtaoProjectDeliveryBar targets={[target]} canOperate />
+  );
   await using screen = await render(bar({ ...APP, syncState: "synced" }), { locale: "zh" });
   await expect.element(screen.getByRole("region")).not.toBeInTheDocument();
   await screen.rerender(bar(APP));
@@ -81,7 +84,7 @@ it("keeps a running build locked and updates its open log through failure and re
     return Response.json({ error: "Deploy job already running" }, { status: 409 });
   });
   const running = { ...APP, activeJob: JOB, syncState: "running" } as const;
-  await using screen = await render(<JtaoDeploySyncBar targets={[running]} canOperate />);
+  await using screen = await render(<JtaoProjectDeliveryBar targets={[running]} canOperate />);
   const install = screen.getByRole("button", { name: "Install" });
   await expect.element(install).toBeDisabled();
   await screen.getByRole("button", { name: "Build log" }).click();
@@ -93,7 +96,10 @@ it("keeps a running build locked and updates its open log through failure and re
     error: "Compile failed",
   } as const;
   await screen.rerender(
-    <JtaoDeploySyncBar targets={[{ ...APP, syncState: "failed", activeJob: failed }]} canOperate />,
+    <JtaoProjectDeliveryBar
+      targets={[{ ...APP, syncState: "failed", activeJob: failed }]}
+      canOperate
+    />,
   );
   await expect.element(screen.getByText(failed.logTail)).toBeVisible();
   await expect.element(screen.getByText(failed.error)).toBeVisible();
@@ -122,19 +128,21 @@ it("routes managed services through T3 and sends only the target ID for a comman
     { ...service, id: "custom", label: "Worker", restartMode: "command", canRestart: true },
     { ...service, id: "disabled", label: "No command", restartMode: "command" },
   ];
-  await using screen = await render(<JtaoDeploySyncBar targets={targets} canOperate={false} />);
+  await using screen = await render(
+    <JtaoProjectDeliveryBar targets={targets} canOperate={false} />,
+  );
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
   const restart = (name: string) =>
     screen.getByRole("article", { name, exact: true }).getByRole("button", { name: "Restart" });
   await screen.rerender(
-    <JtaoDeploySyncBar targets={[...targets, { ...APP, syncState: "running" }]} canOperate />,
+    <JtaoProjectDeliveryBar targets={[...targets, { ...APP, syncState: "running" }]} canOperate />,
   );
   const hint = screen.getByText("Wait for deployments to finish before restarting jtao.");
   await expect.element(restart("jtao")).toBeDisabled();
   await expect.element(hint).toBeVisible();
   await expect.element(restart("jtao-bridge")).toBeEnabled();
   await expect.element(restart("Worker")).toBeEnabled();
-  await screen.rerender(<JtaoDeploySyncBar targets={targets} canOperate />);
+  await screen.rerender(<JtaoProjectDeliveryBar targets={targets} canOperate />);
   await expect.element(hint).not.toBeInTheDocument();
   await expect.element(restart("No command")).not.toBeInTheDocument();
   expect(requests).toEqual([]);
@@ -229,5 +237,111 @@ it("edits, adds and removes targets without losing other targets or executing co
   expect(methods).toEqual([
     "GET /api/jtao/deploy/config",
     ...Array(4).fill("POST /api/jtao/deploy/config"),
+  ]);
+});
+
+it("pushes once per workspace and previews the configured handoff without executing it locally", async () => {
+  const calls: unknown[] = [];
+  using _requests = stubRequests(async (path, request) => {
+    calls.push([path, await request.json()]);
+    return Response.json({});
+  });
+  const workspace = {
+    path: APP.workspacePath,
+    label: "Demo",
+    workItemCount: 2,
+    deliverySummary: {
+      aheadCount: 2,
+      branch: "main",
+      pendingWorkItemIds: ["one", "two"],
+      pendingReleaseBranches: null,
+    },
+  };
+  await using screen = await render(
+    <JtaoProjectDeliveryBar targets={[]} workspaces={[workspace]} canOperate />,
+  );
+  await screen.getByRole("button", { name: "Push", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Push", exact: true })).toBeEnabled();
+  expect(calls).toEqual([["/api/jtao/workspaces/push", { workspacePath: workspace.path }]]);
+  await screen.rerender(
+    <JtaoProjectDeliveryBar
+      targets={[]}
+      workspaces={[
+        {
+          ...workspace,
+          finishActions: [
+            {
+              id: "release",
+              kind: "agent_handoff",
+              primary: true,
+              localExecutable: false,
+              promptTemplate: "Ship {{branch}} for {{workItemIds}}",
+            },
+          ],
+        },
+      ]}
+      canOperate
+    />,
+  );
+  await screen.getByRole("button", { name: "Agent release" }).click();
+  await expect.element(page.getByText("Ship main for one, two")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(calls).toHaveLength(1);
+});
+
+it("preserves other finish actions when switching to PR mode and marks only the selected release", async () => {
+  const calls: unknown[] = [];
+  const workspacePath = "/repo a&b";
+  const other = { id: "cleanup", kind: "prune_worktrees", primary: false };
+  using _requests = stubRequests(async (path, request) => {
+    if (request.method === "GET") {
+      calls.push(new URL(request.url).searchParams.get("workspace"));
+      return Response.json({
+        deliveryMode: "merge_and_push",
+        finishActions: [{ id: "ship", kind: "git_push", primary: true }, other],
+      });
+    }
+    calls.push([path, await request.json()]);
+    return Response.json({});
+  });
+  await using screen = await render(<JtaoWorkspacePolicyForm workspacePath={workspacePath} />);
+  await screen.getByRole("button", { name: "PR mode" }).click();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Saved" })).toBeVisible();
+  expect(calls).toEqual([
+    workspacePath,
+    [
+      "/api/jtao/config/workspace-policy",
+      {
+        workspacePath,
+        deliveryMode: "branch_release",
+        finishActions: [{ id: "ship", kind: "open_pr", primary: true }, other],
+      },
+    ],
+  ]);
+  const release = { workItemId: "wi-1", branch: "feature/one", commitHash: "abcdef", title: "One" };
+  const workspace = {
+    path: workspacePath,
+    label: "Demo",
+    workItemCount: 1,
+    deliverySummary: {
+      aheadCount: 0,
+      branch: "main",
+      pendingWorkItemIds: null,
+      pendingReleaseBranches: [release],
+    },
+  };
+  await screen.rerender(
+    <JtaoProjectDeliveryBar targets={[]} workspaces={[workspace]} canOperate />,
+  );
+  await screen.getByRole("button", { name: "Push and open PR" }).click();
+  await expect.element(page.getByText(/Push branch feature\/one at abcdef/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const mark = screen.getByRole("button", { name: "Mark released" });
+  await mark.click();
+  await expect.element(mark).toBeEnabled();
+  expect(calls.at(-1)).toEqual([
+    "/api/jtao/workitems/mark-released",
+    { workspacePath, workItemId: "wi-1" },
   ]);
 });

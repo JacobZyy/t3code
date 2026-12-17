@@ -81,16 +81,10 @@ const STANDARD_COLUMNS: readonly KanbanColumnSpec[] = [
     emptyText: msg("No blocked work items or conflicts"),
   },
   {
-    id: "to_push",
-    title: msg("Awaiting push"),
-    dotClass: "bg-info",
-    emptyText: msg("No merged commits awaiting push"),
-  },
-  {
     id: "done",
     title: msg("Completed"),
     dotClass: "bg-success",
-    emptyText: msg("Drag a work item here from Awaiting push to push the primary branch."),
+    emptyText: msg("No completed work items"),
   },
 ];
 
@@ -200,7 +194,7 @@ function KanbanCardContextLine(props: {
     );
   }
 
-  if ((columnId === "to_push" || columnId === "done") && item.commit) {
+  if (columnId === "done" && item.commit) {
     return (
       <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
         <GitCommitHorizontalIcon className="size-3 shrink-0" />
@@ -572,7 +566,6 @@ export const JtaoKanbanBoard = memo(function JtaoKanbanBoard({
     queue: [],
     running: [],
     attention: [],
-    to_push: [],
     done: [],
     archived: [],
   };

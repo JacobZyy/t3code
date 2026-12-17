@@ -121,15 +121,7 @@ export const JtaoWorkItemDetailView = memo(function JtaoWorkItemDetailView({
             copy={copy}
           />
           {item.commit && (
-            <GitDeliveryBar
-              item={item}
-              commit={item.commit}
-              branch={commitBranch}
-              showPush={item.canPush && primaryAction?.kind !== "push"}
-              busy={busy}
-              onPush={() => runAction("push")}
-              copy={copy}
-            />
+            <GitDeliveryBar item={item} commit={item.commit} branch={commitBranch} copy={copy} />
           )}
         </section>
 

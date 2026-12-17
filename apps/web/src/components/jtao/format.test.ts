@@ -160,10 +160,7 @@ describe("jtao web helpers", () => {
     expect(resolvePrimaryAction(mergeItem)?.kind).toBe("retry");
 
     const pushable = makeItem({ state: "done", canPush: true, primaryAhead: 2 });
-    expect(resolvePrimaryAction(pushable)).toMatchObject({
-      kind: "push",
-      label: "Push primary branch (2)",
-    });
+    expect(resolvePrimaryAction(pushable)).toBeNull();
   });
 
   it("derives downstream dependents across projects", () => {
@@ -400,7 +397,7 @@ describe("jtao web helpers", () => {
     expect(resolveKanbanColumn(runningItem)).toBe("running");
     expect(resolveKanbanColumn(blockedItem)).toBe("attention");
     expect(resolveKanbanColumn(mergeItem)).toBe("attention");
-    expect(resolveKanbanColumn(toPushItem)).toBe("to_push");
+    expect(resolveKanbanColumn(toPushItem)).toBe("done");
     expect(resolveKanbanColumn(doneItem)).toBe("done");
     expect(resolveKanbanColumn(cancelledItem)).toBe("done");
     expect(resolveKanbanColumn(archivedItem)).toBe("archived");
@@ -429,10 +426,7 @@ describe("jtao web helpers", () => {
       action: "retry",
       label: "Retry merge",
     });
-    expect(resolveKanbanDropAction(toPushItem, "done")).toEqual({
-      action: "push",
-      label: "Push primary branch",
-    });
+    expect(resolveKanbanDropAction(toPushItem, "done")).toBeNull();
     expect(resolveKanbanDropAction(doneItem, "archive")).toEqual({
       action: "archive",
       label: "Archive work item",

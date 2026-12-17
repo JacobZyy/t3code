@@ -8,6 +8,10 @@ import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/project
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, isBugInvestigationThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { primaryServerProvidersAtom } from "../../state/server";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -15,7 +19,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { readLastUsedProjectKey } from "../../hooks/useHandleNewThread";
 import { reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import { m } from "../../i18n/messages";
-import { newProjectId } from "../../lib/utils";
+import { newProjectId, newThreadId, newMessageId } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
@@ -27,7 +31,7 @@ import {
 } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { readEnvironmentScope } from "../../state/session";
-import { environmentThreadShells } from "../../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { type Association, workItemContext } from "../assistant/relatedConversation";
 import { ensureAssistantCoordinatorDraft } from "../assistant/assistantCoordinatorDraft";
@@ -207,6 +211,57 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
         : null,
       created: false,
     };
+  };
+}
+
+export function useStartDeliveryThread() {
+  const ensure = useEnsureJtaoProject("primary");
+  const navigate = useNavigate();
+  const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  return async (workspace: WorkspaceSummary, name: string, prompt: string, title: string) => {
+    const providers = appAtomRegistry.get(primaryServerProvidersAtom).filter((p) => p.enabled);
+    const provider =
+      providers.find((p) => p.instanceId === name) ?? providers.find((p) => p.driver === name);
+    const model = provider?.models.find((candidate) => candidate.isDefault) ?? provider?.models[0];
+    if (!provider || !model) throw new Error(m(msg`No available model for ${{ name }}.`));
+    const project = await ensure({
+      workspacePath: workspace.path,
+      projectPath: workspace.path,
+      projectLabel: workspace.label,
+    });
+    if (!project?.projectRef) throw new Error(m(msg("No matching project")));
+    const { environmentId, projectId } = project.projectRef;
+    const modelSelection = { instanceId: provider.instanceId, model: model.slug };
+    const threadId = newThreadId();
+    const createdAt = new Date().toISOString();
+    const result = await start({
+      environmentId,
+      input: {
+        threadId,
+        message: { messageId: newMessageId(), role: "user", text: prompt, attachments: [] },
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        createdAt,
+        bootstrap: {
+          createThread: {
+            projectId,
+            title,
+            modelSelection,
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt,
+          },
+        },
+      },
+    });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    await navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+    });
   };
 }
 

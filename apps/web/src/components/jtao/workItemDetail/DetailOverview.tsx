@@ -1,5 +1,5 @@
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ClockIcon, GitBranchIcon, GitCommitHorizontalIcon, UploadIcon } from "lucide-react";
+import { ClockIcon, GitBranchIcon, GitCommitHorizontalIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { Badge } from "../../ui/badge";
 import { Button, InlineButton } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
+import { useWorkspaceActions, useWorkspacePolicy } from "../jtaoStore";
 import { JtaoDeliveryBadge } from "../JtaoDeliveryBadge";
 import { JtaoStepProgressBar } from "../JtaoStepProgressBar";
 import { LiveElapsed } from "../LiveElapsed";
@@ -40,6 +41,37 @@ function Objective({ text }: { readonly text: string }) {
   );
 }
 
+function ProjectChecklist({ path }: { readonly path: string }) {
+  const { policy } = useWorkspacePolicy(path);
+  const gt = useGT();
+  const actions = useWorkspaceActions(path) ?? policy?.finishActions;
+  const labels = {
+    git_push: gt`Push`,
+    open_pr: gt`Push and open PR`,
+    agent_handoff: gt`Agent release`,
+    deploy_target: gt`Local install`,
+    command: gt`Command`,
+    prune_worktrees: gt`Clean up worktrees`,
+  };
+  if (!actions?.length && !policy?.completionChecklist?.length) return null;
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">{gt`Project delivery checklist`}</summary>
+      <ul className="list-disc ps-4">
+        {actions?.map((action) => (
+          <li key={action.id}>
+            {action.label && action.label !== action.id ? action.label : labels[action.kind]}{" "}
+            {action.provider || action.targetId}
+          </li>
+        ))}
+        {policy?.completionChecklist?.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function DetailSummary({ item }: { readonly item: WorkItemProgress }) {
   const gt = useGT();
   const m = useMessages();
@@ -47,6 +79,7 @@ export function DetailSummary({ item }: { readonly item: WorkItemProgress }) {
   const ticking = item.state === "running" && item.liveProcess && Boolean(item.activeStartedAt);
   return (
     <>
+      <ProjectChecklist key={item.workspacePath} path={item.workspacePath} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
         <span className="inline-flex items-center gap-2 font-medium text-foreground">
           <span aria-hidden>
@@ -98,24 +131,18 @@ function DeliveryStatus({
     return <Badge size="sm" variant="warning">{gt`Awaiting merge`}</Badge>;
   }
   if (commit.pushed) return <Badge size="sm" variant="success">{gt`Pushed`}</Badge>;
-  return <Badge size="sm" variant="info">{gt`Awaiting push`}</Badge>;
+  return <Badge size="sm" variant="info">{gt`Merged`}</Badge>;
 }
 
 export function GitDeliveryBar({
   item,
   commit,
   branch,
-  showPush,
-  busy,
-  onPush,
   copy,
 }: {
   readonly item: WorkItemProgress;
   readonly commit: WorkItemCommit;
   readonly branch: string | undefined;
-  readonly showPush: boolean;
-  readonly busy: boolean;
-  readonly onPush: () => void;
   readonly copy: DetailCopy;
 }) {
   const gt = useGT();
@@ -153,12 +180,6 @@ export function GitDeliveryBar({
             value={commit.message}
           />
         </span>
-      )}
-      {showPush && isMergeAndPushDelivery(item) && (
-        <Button size="xs" variant="outline" disabled={busy} onClick={onPush}>
-          <UploadIcon />
-          <T>Push primary branch</T>
-        </Button>
       )}
     </div>
   );

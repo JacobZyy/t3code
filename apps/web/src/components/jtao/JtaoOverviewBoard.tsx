@@ -10,7 +10,6 @@ import {
   EllipsisIcon,
   FolderSearchIcon,
   GitBranchIcon,
-  GitCommitHorizontalIcon,
   GitForkIcon,
   LayoutDashboardIcon,
   LayoutListIcon,
@@ -34,6 +33,7 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
+import { Dialog, DialogPopup, DialogTitle, DialogHeader, DialogPanel } from "../ui/dialog";
 import { Input } from "../ui/input";
 import {
   Menu,
@@ -48,7 +48,8 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { JtaoDagCanvas, type DagEdgeItem, type DagNodeItem, type DagTone } from "./JtaoDagCanvas";
 import { JtaoDeliveryBadge } from "./JtaoDeliveryBadge";
-import { JtaoDeploySyncBar } from "./JtaoDeploySyncBar";
+import { JtaoProjectDeliveryBar } from "./JtaoProjectDeliveryBar";
+import { JtaoWorkspacePolicyForm } from "./JtaoWorkspacePolicyForm";
 import { JtaoDeployTargetsDialog } from "./JtaoDeployTargetsDialog";
 import { JtaoKanbanBoard } from "./JtaoKanbanBoard";
 import { JtaoStepProgressBar } from "./JtaoStepProgressBar";
@@ -64,7 +65,6 @@ import {
   formatDurationMs,
   formatShortRelativeTime,
   isDonePushed,
-  isDoneToPush,
   matchesJtaoFilter,
   matchesJtaoSearch,
   resolvePrimaryAction,
@@ -190,6 +190,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
+  const [policyPath, setPolicyPath] = useState<string | null>(null);
   const [scanPath, setScanPath] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [onlyLinked, setOnlyLinked] = useState(true);
@@ -264,11 +265,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       headerBadge: <JtaoDeliveryBadge item={item} />,
       tag: `${item.doneNodes}/${item.totalNodes}`,
       title: item.title,
-      meta: isDonePushed(item)
-        ? gt`Pushed ✓`
-        : isDoneToPush(item)
-          ? gt`Awaiting push`
-          : effectiveStateLabel(item, m),
+      meta: isDonePushed(item) ? gt`Pushed ✓` : effectiveStateLabel(item, m),
       tone: workItemTone(item.state),
       badge:
         item.integration && item.state !== "merge_pending"
@@ -383,12 +380,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const liveItems = visibleItems.filter(
     (item) => item.state === "running" || item.state === "waiting",
   );
-  const toPushItems = visibleItems.filter((item) => isDoneToPush(item));
   const pendingItems = visibleItems.filter(
     (item) => item.state === "paused" || item.state === "idle",
   );
   const completedItems = visibleItems.filter(
-    (item) => (item.state === "done" && !isDoneToPush(item)) || item.state === "cancelled",
+    (item) => item.state === "done" || item.state === "cancelled",
   );
 
   const archivedGroups = (() => {
@@ -777,95 +773,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     );
   };
 
-  const renderPushRow = (item: WorkItemProgress) => {
-    const key = workItemKey(item.workspacePath, item.id);
-    const busy = busyKeys.has(key);
-    const primaryAction = resolvePrimaryAction(item, m);
-    const branchName = item.commit?.branch || item.primaryBranch;
-
-    return (
-      <div
-        key={key}
-        role="button"
-        tabIndex={0}
-        onClick={() => onSelectItem(item)}
-        onKeyDown={(event) => {
-          if (
-            event.target === event.currentTarget &&
-            (event.key === "Enter" || event.key === " ")
-          ) {
-            event.preventDefault();
-            onSelectItem(item);
-          }
-        }}
-        className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-info/25 bg-info/5 px-3.5 py-2.5 text-left transition-colors hover:border-info/45 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded border border-border/80 bg-card px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-              {item.projectLabel}
-            </span>
-            <span className="truncate text-sm font-medium text-foreground">{item.title}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {branchName ? (
-              <span className="inline-flex items-center gap-1 font-mono text-2xs">
-                <GitBranchIcon className="size-3" />
-                {branchName}
-              </span>
-            ) : null}
-            {item.commit ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void handleCopy(
-                    `push-hash-${key}`,
-                    gt`Commit hash ${{ hash: item.commit!.shortHash }}`,
-                    item.commit!.hash,
-                  );
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded border border-border/80 bg-card px-1.5 py-0.5 font-mono text-2xs text-foreground/85 hover:border-foreground/30"
-              >
-                <GitCommitHorizontalIcon className="size-3 text-muted-foreground" />
-                <span>
-                  {copiedKey === `push-hash-${key}` ? gt`✓ Copied` : item.commit.shortHash}
-                </span>
-              </button>
-            ) : null}
-            {item.commit?.message ? (
-              <span className="min-w-0 truncate text-2xs">{item.commit.message}</span>
-            ) : null}
-          </div>
-        </div>
-
-        <div
-          className="flex shrink-0 items-center gap-2"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {primaryAction ? (
-            <button
-              type="button"
-              disabled={busy || primaryAction.disabled}
-              onClick={() => onAction(item, primaryAction.kind)}
-              className={cn(
-                "inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                actionPillToneClass(primaryAction.tone),
-              )}
-            >
-              {busy ? (
-                <Loader2Icon className="size-3 animate-spin" />
-              ) : (
-                <ActionIcon kind={primaryAction.kind} />
-              )}
-              <span>{primaryAction.label}</span>
-            </button>
-          ) : null}
-        </div>
-      </div>
-    );
-  };
-
   const renderOperationalRow = (item: WorkItemProgress) => {
     const key = workItemKey(item.workspacePath, item.id);
     const busy = busyKeys.has(key);
@@ -873,11 +780,9 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
     const primaryAction = resolvePrimaryAction(item, m);
     const deliveryTag = isDonePushed(item)
       ? gt`Pushed`
-      : isDoneToPush(item)
-        ? gt`Awaiting push`
-        : item.state === "done"
-          ? gt`Completed`
-          : effectiveStateLabel(item, m);
+      : item.state === "done"
+        ? gt`Completed`
+        : effectiveStateLabel(item, m);
 
     return (
       <div
@@ -919,9 +824,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             "shrink-0 rounded border px-1.5 py-0.5 text-3xs font-medium",
             isDonePushed(item)
               ? "border-success/25 bg-success/10 text-success-foreground"
-              : isDoneToPush(item)
-                ? "border-info/30 bg-info/10 text-info-foreground"
-                : meta.pillClass,
+              : meta.pillClass,
           )}
         >
           {deliveryTag}
@@ -1027,19 +930,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
       );
     }
 
-    if (activeFilter === "to_push") {
-      return (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {gt`Ready to push`} ({visibleItems.length})
-            </span>
-          </div>
-          <div className="space-y-2">{visibleItems.map(renderPushRow)}</div>
-        </section>
-      );
-    }
-
     if (activeFilter !== "all") {
       return (
         <section className="space-y-2">
@@ -1092,21 +982,6 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {liveItems.map(renderLiveRunCard)}
             </div>
-          </section>
-        ) : null}
-
-        {toPushItems.length > 0 ? (
-          <section className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full bg-info" aria-hidden />
-              <h2 className="text-xs font-semibold tracking-wide text-foreground">
-                <T>Ready to push</T>
-              </h2>
-              <span className="font-mono text-2xs tabular-nums text-muted-foreground">
-                {toPushItems.length}
-              </span>
-            </div>
-            <div className="space-y-2">{toPushItems.map(renderPushRow)}</div>
           </section>
         ) : null}
 
@@ -1343,6 +1218,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
               <EllipsisIcon aria-hidden />
             </MenuTrigger>
             <MenuPopup align="end">
+              {canOperate &&
+                workspaces.map((ws) => (
+                  <MenuItem key={ws.path} onClick={() => setPolicyPath(ws.path)}>
+                    <SettingsIcon />
+                    {gt`Delivery policy for ${{ project: ws.label || ws.path }}`}
+                  </MenuItem>
+                ))}
               <MenuItem disabled={workspaceBusy} onClick={showManualScan}>
                 <FolderSearchIcon aria-hidden />
                 {gt`Enter folder path to scan`}
@@ -1364,6 +1246,21 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </Menu>
         </div>
       </WorkspacePageHeader>
+      <Dialog
+        open={policyPath !== null}
+        onOpenChange={(open) => {
+          if (!open) setPolicyPath(null);
+        }}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{gt`Delivery policy`}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            {policyPath && <JtaoWorkspacePolicyForm key={policyPath} workspacePath={policyPath} />}
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
 
       {scanPath !== null && (
         <form
@@ -1389,7 +1286,11 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         </form>
       )}
 
-      <JtaoDeploySyncBar targets={deployTargets} canOperate={canOperate} />
+      <JtaoProjectDeliveryBar
+        workspaces={workspaces}
+        targets={deployTargets}
+        canOperate={canOperate}
+      />
 
       {workspaceErrors.length > 0 ? (
         <div className="mx-5 mt-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">

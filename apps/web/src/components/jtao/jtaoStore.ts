@@ -1,9 +1,10 @@
 import { msg } from "gt-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { m } from "../../i18n/messages";
 import {
   fetchJtaoOverview,
+  fetchWorkspacePolicy,
   fetchJtaoStatus,
   isJtaoApiError,
   performWorkItemAction,
@@ -22,6 +23,7 @@ import type {
   SyncFromT3Response,
   WorkItemActionKind,
   WorkItemProgress,
+  WorkspacePolicy,
 } from "./types";
 
 const EVER_CONNECTED_STORAGE_KEY = "t3code:jtao:ever-activated";
@@ -349,6 +351,32 @@ function subscribe(listener: () => void): () => void {
 
 function getSnapshot(): JtaoStoreState {
   return state;
+}
+
+export function useWorkspacePolicy(workspacePath: string) {
+  const [policy, setPolicy] = useState<WorkspacePolicy>();
+  const [error, setError] = useState<string>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load local policy from the primary Jtao server.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchWorkspacePolicy(workspacePath, controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setPolicy(result);
+      },
+      (cause: unknown) => {
+        if (!controller.signal.aborted) setError(String(cause));
+      },
+    );
+    return () => controller.abort();
+  }, [workspacePath]);
+  return { policy, error };
+}
+
+export function useWorkspaceActions(path: string) {
+  return useSyncExternalStore(
+    subscribe,
+    () => getSnapshot().snapshot?.workspaces?.find((ws) => ws.path === path)?.finishActions,
+  );
 }
 
 export function useJtaoOverview(options?: { readonly eager?: boolean }): JtaoStoreState {

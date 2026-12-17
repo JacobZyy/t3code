@@ -4,6 +4,9 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import { formatRelativeElapsed, relativeTimeElapsedMs } from "../../timestampFormat";
 import type {
   DeliveryMode,
+  WorkspaceSummary,
+  PendingReleaseBranch,
+  FinishAction,
   IntegrationBlockStatus,
   JtaoFilterKey,
   NodeProgress,
@@ -13,6 +16,33 @@ import type {
   WorkItemActionKind,
   WorkItemProgress,
 } from "./types";
+
+export function primaryDeliveryAction<A extends FinishAction>(actions: readonly A[]) {
+  const delivery = actions.filter((a) => a.kind !== "command" && a.kind !== "prune_worktrees");
+  return delivery.findLast((a) => a.primary) ?? delivery[0];
+}
+
+export function renderDeliveryPrompt(
+  template: string,
+  workspace: WorkspaceSummary,
+  release?: PendingReleaseBranch,
+) {
+  const summary = workspace.deliverySummary;
+  const branch = release?.branch || summary?.branch || "";
+  const values: Record<string, string> = {
+    workspacePath: workspace.path,
+    project: workspace.label,
+    branch,
+    aheadCount: String(summary?.aheadCount ?? 0),
+    workItemIds: summary?.pendingWorkItemIds?.join(", ") ?? "",
+    workItemId: release?.workItemId ?? "",
+    commitHash: release?.commitHash ?? "",
+    title: release?.title ?? "",
+  };
+  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (token, key: string) =>
+    Object.hasOwn(values, key) ? values[key]! : token,
+  );
+}
 
 export const EMPTY_OVERVIEW_COUNTS: OverviewCounts = {
   total: 0,
@@ -356,20 +386,6 @@ export function resolvePrimaryAction(
         compactLabel: resolve(msg("Start")),
         tone: "primary",
       };
-    case "done":
-      if (item.canPush && isMergeAndPushDelivery(item)) {
-        const ahead = item.primaryAhead ?? 0;
-        return {
-          kind: "push",
-          label:
-            ahead > 0
-              ? resolve(msg`Push primary branch (${{ ahead }})`)
-              : resolve(msg("Push primary branch")),
-          compactLabel: resolve(msg("Push")),
-          tone: "info",
-        };
-      }
-      return null;
     default:
       return null;
   }
@@ -574,7 +590,7 @@ export function computeFilterCounts(
   return counts;
 }
 
-export type KanbanColumnId = "queue" | "running" | "attention" | "to_push" | "done" | "archived";
+export type KanbanColumnId = "queue" | "running" | "attention" | "done" | "archived";
 export type KanbanDropTargetId = KanbanColumnId | "archive" | "cancel";
 
 export interface KanbanDropAction {
@@ -587,7 +603,6 @@ export function resolveKanbanColumn(item: WorkItemProgress): KanbanColumnId {
   if (item.archived) return "archived";
   if (item.state === "running") return "running";
   if (item.state === "blocked" || item.state === "merge_pending") return "attention";
-  if (isDoneToPush(item)) return "to_push";
   if (item.state === "done" || item.state === "cancelled") return "done";
   return "queue";
 }
@@ -633,10 +648,6 @@ export function resolveKanbanDropAction(
       default:
         return null;
     }
-  }
-
-  if (target === "done") {
-    return isDoneToPush(item) ? { action: "push", label: msg("Push primary branch") } : null;
   }
 
   return null;

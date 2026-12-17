@@ -131,7 +131,7 @@ export function DeployTargetSummary({
   );
 }
 
-function DeployActions({
+export function DeployActions({
   target,
   hasAnyRunningDeploy,
 }: {
@@ -224,36 +224,5 @@ function DeployActions({
         </p>
       )}
     </>
-  );
-}
-
-export function JtaoDeploySyncBar({
-  targets,
-  canOperate,
-}: {
-  readonly targets: readonly DeployTargetStatus[];
-  readonly canOperate: boolean;
-}) {
-  const gt = useGT();
-  const visible = targets.filter(
-    (target) => target.syncState !== "synced" && (target.syncState !== "unknown" || target.error),
-  );
-  if (!visible.length) return null;
-  const hasAnyRunningDeploy = targets.some((target) => target.syncState === "running");
-  return (
-    <section
-      aria-label={gt`Deploy targets`}
-      className="mx-5 mt-3 max-h-[35%] shrink-0 divide-y divide-border/65 overflow-y-auto rounded-lg border border-warning/35 bg-warning/5"
-    >
-      {visible.map((target) => (
-        <div key={target.id} className="px-3 py-2">
-          <DeployTargetSummary target={target}>
-            {canOperate && (
-              <DeployActions target={target} hasAnyRunningDeploy={hasAnyRunningDeploy} />
-            )}
-          </DeployTargetSummary>
-        </div>
-      ))}
-    </section>
   );
 }

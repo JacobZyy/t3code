@@ -1,3 +1,4 @@
+import { JtaoWorkspacePolicyForm } from "../jtao/JtaoWorkspacePolicyForm";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -699,6 +700,17 @@ function ProjectDetail({
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
+        {group.memberProjects
+          .filter(
+            (member) =>
+              member.environmentId === primaryEnvironmentId &&
+              editableIds.has(member.environmentId),
+          )
+          .map((member) => (
+            <SettingsSection key={member.workspaceRoot} title={gt`Delivery policy`}>
+              <JtaoWorkspacePolicyForm workspacePath={member.workspaceRoot} />
+            </SettingsSection>
+          ))}
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}

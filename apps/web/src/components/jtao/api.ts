@@ -13,6 +13,7 @@ import type {
   WorkItemActionKind,
   WorkItemLogResponse,
   WorkItemProgress,
+  WorkspacePolicy,
 } from "./types";
 
 const API_PREFIX = "/api/jtao";
@@ -164,6 +165,33 @@ export function triggerDeployInstall(targetId: string) {
 
 export function triggerDeployRestart(targetId: string) {
   return post<DeployJob>("/deploy/restart", { targetId });
+}
+
+export function fetchWorkspacePolicy(workspacePath: string, signal: AbortSignal) {
+  return requestJson<WorkspacePolicy>(
+    "/config/workspace-policy",
+    { signal },
+    { workspace: workspacePath },
+  );
+}
+
+export function saveWorkspacePolicy(
+  workspacePath: string,
+  policy: Pick<WorkspacePolicy, "deliveryMode" | "finishActions">,
+) {
+  return post<WorkspacePolicy>("/config/workspace-policy", { workspacePath, ...policy });
+}
+
+export function pushWorkspace(workspacePath: string) {
+  return post("/workspaces/push", { workspacePath });
+}
+
+export function runFinishAction(workspacePath: string, actionId: string) {
+  return post("/workspaces/finish-action", { workspacePath, actionId });
+}
+
+export function markReleased(workspacePath: string, workItemId: string) {
+  return post("/workitems/mark-released", { workspacePath, workItemId });
 }
 
 export function fetchJtaoOverview(): Promise<OverviewSnapshot> {
