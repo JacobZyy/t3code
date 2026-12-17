@@ -242,14 +242,27 @@ describe("orchestrator MCP toolkit", () => {
         readonly threadId: ThreadId;
         readonly fields: ReadonlyArray<string>;
       }> = [];
+      let changeModeBeforeSend = false;
       const layerOrchestration = Layer.merge(
         layerOrchestrator,
         Layer.effect(
           ThreadManagementService.ThreadManagementService,
           Effect.gen(function* () {
             const service = yield* ThreadManagementService.ThreadManagementService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
             return ThreadManagementService.ThreadManagementService.of({
               ...service,
+              sendToThread: (input) => {
+                if (!changeModeBeforeSend) return service.sendToThread(input);
+                return orchestrator
+                  .dispatch({
+                    type: "thread.interaction-mode.set",
+                    commandId: CommandId.make("switch-before-send"),
+                    threadId: input.threadId,
+                    interactionMode: "plan",
+                  })
+                  .pipe(Effect.andThen(service.sendToThread(input)));
+              },
               getThreadRecords: (threadId, fields, filter) =>
                 Effect.sync(() => threadRecordReads.push({ threadId, fields })).pipe(
                   Effect.andThen(service.getThreadRecords(threadId, fields, filter)),
@@ -259,7 +272,7 @@ describe("orchestrator MCP toolkit", () => {
         ).pipe(
           Layer.provide(
             ThreadManagementService.layer.pipe(
-              Layer.provide(layerOrchestrator),
+              Layer.provideMerge(layerOrchestrator),
               Layer.provide(ServerSettings.layerTest()),
               Layer.provide(
                 CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
@@ -467,6 +480,20 @@ describe("orchestrator MCP toolkit", () => {
             true,
           );
         }
+        changeModeBeforeSend = true;
+        const raced = yield* invoke("delegate_task", {
+          ...continuation,
+          interactionMode: "default",
+        });
+        changeModeBeforeSend = false;
+        expect(raced.isError).toBe(true);
+        expect(JSON.stringify(raced.content)).toContain("Omit continueThreadId");
+        yield* orchestrator.dispatch({
+          type: "thread.interaction-mode.set",
+          commandId: CommandId.make("restore-before-retry"),
+          threadId: continuation.continueThreadId,
+          interactionMode: "default",
+        });
         const attempts = yield* Effect.all(
           [
             invoke("delegate_task", continuation),

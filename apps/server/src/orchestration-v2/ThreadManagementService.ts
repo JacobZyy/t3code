@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATUSES } from "./delegatedTaskStatus.ts";
+import { ACTIVE_RUN_STATUSES, type ChildConstraints } from "./delegatedTaskStatus.ts";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -179,7 +179,7 @@ export interface ThreadManagementSendInput {
   readonly mode: ThreadManagementSendMode;
   /** Start a new provider session; the orchestrator queues it instead of steering. */
   readonly freshContext?: boolean;
-  readonly requireIdleChild?: true;
+  readonly childConstraints?: ChildConstraints;
   /** Ask the run for a result as data matching this JSON Schema; it is queued, never steered. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>>;
   readonly createdBy: OrchestrationV2Actor;
@@ -1059,7 +1059,7 @@ const make = Effect.gen(function* () {
       text: input.text,
       attachments: input.attachments,
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-      ...(input.requireIdleChild ? { requireIdleChild: true as const } : {}),
+      ...(input.childConstraints ? { childConstraints: input.childConstraints } : {}),
       ...(input.freshContext ? { freshContext: true } : {}),
       ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
       dispatchMode,

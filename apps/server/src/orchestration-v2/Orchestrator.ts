@@ -1,4 +1,12 @@
-import { CHILD_BUSY_RUN_STATUSES, isTerminalTaskStatus } from "./delegatedTaskStatus.ts";
+import {
+  CHILD_BUSY_RUN_STATUSES,
+  isTerminalTaskStatus,
+  appOwnedChildTasks,
+  isOwnedChild,
+  matchesChildConstraints,
+  CHILD_CONFIG_CONFLICT,
+  type ChildConstraints,
+} from "./delegatedTaskStatus.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -346,11 +354,16 @@ export class OrchestratorProviderAdapterError extends Schema.TaggedError<Orchest
   }
 }
 
-export class OrchestratorChildBusyError extends Schema.TaggedError<OrchestratorChildBusyError>()(
-  "OrchestratorChildBusyError",
-  { commandId: CommandId, threadId: ThreadId },
+export class OrchestratorChildContinuationError extends Schema.TaggedError<OrchestratorChildContinuationError>()(
+  "OrchestratorChildContinuationError",
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    reason: Schema.Literals(["unavailable", "conflict"]),
+  },
 ) {
   override get message(): string {
+    if (this.reason === "conflict") return CHILD_CONFIG_CONFLICT;
     return "This child is busy or unavailable. Wait for completion or omit continueThreadId to start a fresh child.";
   }
 }
@@ -477,7 +490,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorProviderAdapterError,
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorCommandIdConflictError,
-  OrchestratorChildBusyError,
+  OrchestratorChildContinuationError,
   OrchestratorSubagentThreadReadOnlyError,
   OrchestratorThreadMovedError,
   OrchestratorThreadAboveModeLimitError,
@@ -493,7 +506,7 @@ type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run
 export type DispatchCommand =
   | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" | "message.dispatch" }>
   | (Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }> & {
-      readonly requireIdleChild?: true;
+      readonly childConstraints?: ChildConstraints;
     })
   | RunInterruptCommand;
 
@@ -19119,38 +19132,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // Admit a continuation under the child's dispatch lock, after replay and before queue release.
-    if (command.type === "message.dispatch" && command.requireIdleChild) {
+    if (command.type === "message.dispatch" && command.childConstraints) {
       const child = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], {
           runStatuses: CHILD_BUSY_RUN_STATUSES,
           runtimeRequestStatuses: ["pending"],
         })
         .pipe(mapDispatchError(command));
-      const parentId = child.thread.lineage.parentThreadId;
-      const tasks =
-        parentId === null || parentId !== command.senderThreadId
-          ? []
-          : (yield* projectionStore
-              .getThreadRecords(parentId, ["subagents"], {
-                subagentChildThreadIds: [command.threadId],
-              })
-              .pipe(mapDispatchError(command))).subagents.filter(
-              (task) => task.origin === "app_owned" && task.childThreadId === command.threadId,
-            );
+      const parentId = command.senderThreadId;
+      const unavailable = new OrchestratorChildContinuationError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        reason: "unavailable",
+      });
       if (
-        child.thread.archivedAt !== null ||
-        child.thread.deletedAt != null ||
-        child.thread.lineage.relationshipToParent !== "subagent" ||
+        !parentId ||
+        !isOwnedChild(parentId, child.thread) ||
         child.runs.length ||
-        child.runtimeRequests.length ||
-        !tasks.length ||
-        tasks.some((task) => !isTerminalTaskStatus(task.status))
-      ) {
-        return yield* new OrchestratorChildBusyError({
+        child.runtimeRequests.length
+      )
+        return yield* unavailable;
+      const parent = yield* projectionStore
+        .getThreadRecords(parentId, ["subagents"], {
+          subagentChildThreadIds: [command.threadId],
+        })
+        .pipe(mapDispatchError(command));
+      const tasks = appOwnedChildTasks(parent.subagents, command.threadId);
+      if (!tasks.length || tasks.some((task) => !isTerminalTaskStatus(task.status)))
+        return yield* unavailable;
+      if (!matchesChildConstraints(parent.thread, child.thread, command.childConstraints))
+        return yield* new OrchestratorChildContinuationError({
           commandId: command.commandId,
           threadId: command.threadId,
+          reason: "conflict",
         });
-      }
     }
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
