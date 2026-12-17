@@ -92,7 +92,7 @@ function snapshot(...items: WorkItemProgress[]): OverviewSnapshot {
 }
 
 describe("Assistant sidebar", () => {
-  it("lists only live coordinators, the selected project and unsent assistant drafts by default", () => {
+  it("lists active projects, the selected project and unsent assistant drafts by default", () => {
     const older = makeThreadFixture({ id: ThreadId.make("thread:assistant:older") });
     const archived = makeThreadFixture({
       id: ThreadId.make("thread:assistant:archived"),
@@ -145,9 +145,9 @@ describe("Assistant sidebar", () => {
     expect(
       buildAssistantSidebarModel({ ...input, query: "remote notes" }).archivedProjects,
     ).toEqual([]);
-    expect(rows.map((row) => row.projectKey)).toEqual([key(project)]);
-    expect(rows[0]?.coordinator).toBe(coordinator);
-    expect(rows[0]?.standaloneThreads).toEqual([local]);
+    expect(rows.map((row) => row.projectKey)).toEqual([key(remote), key(project)]);
+    expect(rows[1]?.coordinator).toBe(coordinator);
+    expect(rows[1]?.standaloneThreads).toEqual([local]);
     expect(rows.flatMap((row) => row.activeChildThreads)).toEqual([]);
     expect(rows.flatMap((row) => row.activeWorkItems)).toEqual([]);
     expect(rows.flatMap((row) => row.completedItems)).toEqual([]);
@@ -170,6 +170,23 @@ describe("Assistant sidebar", () => {
         { ...coordinator, environmentId: remote.environmentId, updatedAt: later },
       ]),
     ).toBe(remote);
+  });
+
+  it("shows a standalone thread before the project has a coordinator", () => {
+    const thread = makeThreadFixture({});
+    const input = { projects: [project], shells: [thread], snapshot: null };
+    expect(activeRows(input)).toMatchObject([{ coordinator: null, standaloneThreads: [thread] }]);
+    expect(activeRows({ ...input, shells: [] })).toEqual([]);
+    expect(
+      activeRows({
+        ...input,
+        shells: [
+          { ...thread, archivedAt: later },
+          { ...thread, deletedAt: later },
+          child("orphan"),
+        ],
+      }),
+    ).toEqual([]);
   });
 
   it("keeps direct subagents, side chats and forks once and leaves other listed threads separate", () => {

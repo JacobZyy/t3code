@@ -191,14 +191,6 @@ export function buildAssistantSidebarModel(input: {
     const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
     const shells = shellsByProject[projectKey] ?? [];
     const coordinator = resolveAssistantCoordinatorThread(shells);
-    if (
-      !query &&
-      !coordinator &&
-      !bugsByProject.has(project) &&
-      projectKey !== input.selectedProjectKey &&
-      !input.draftProjectKeys?.has(projectKey)
-    )
-      continue;
     const showAll =
       !query ||
       matches(project.title) ||
@@ -260,6 +252,15 @@ export function buildAssistantSidebarModel(input: {
       }
     }
 
+    if (
+      !query &&
+      !coordinator &&
+      !standaloneThreads.length &&
+      !bugsByProject.has(project) &&
+      projectKey !== input.selectedProjectKey &&
+      !input.draftProjectKeys?.has(projectKey)
+    )
+      continue;
     if (
       !showAll &&
       !activeBugItems.length &&

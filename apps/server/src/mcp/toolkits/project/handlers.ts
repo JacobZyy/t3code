@@ -1,7 +1,9 @@
 import {
+  ASSISTANT_COORDINATOR_THREAD_PREFIX,
   CommandId,
   type EnvironmentId,
   GitRefName,
+  isAssistantCoordinatorThreadId,
   linkOriginIsFenced,
   MessageId,
   type ModelSelection,
@@ -16,6 +18,7 @@ import {
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -55,10 +58,12 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import { assertSameLink } from "../../linkOrigin.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
+  assertTargetWithinLimits,
   loadCaller,
   newCommandId,
   readCaller,
@@ -345,7 +350,14 @@ const launchesThread = McpToolAccess.startsThreads(
         input.clientRequestId === undefined
           ? yield* newCommandId()
           : yield* launchCommandId(scope.requestNamespace, input.clientRequestId);
-      const threadId = ThreadId.make(commandId);
+      if (
+        input.assistantCoordinator &&
+        (input.projectId === undefined || input.scratch !== undefined)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "assistantCoordinator requires projectId and cannot be combined with scratch.",
+        });
       const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
@@ -392,6 +404,76 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             )).projectId
           : yield* resolveProjectId(context, input.projectId);
+      if (input.assistantCoordinator) {
+        const active = yield* context.threads
+          .listProjectThreads({ projectId, includeSubagents: true })
+          .pipe(Effect.mapError(unavailable));
+        const coordinator = active.find((thread) => isAssistantCoordinatorThreadId(thread.id));
+        if (coordinator) {
+          const threadId = coordinator.id;
+          const thread = yield* context.threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(unavailable));
+          if (
+            !thread ||
+            thread.projectId !== projectId ||
+            thread.archivedAt !== null ||
+            thread.deletedAt !== null
+          )
+            return yield* unavailable();
+          yield* assertSameLink(context, thread);
+          yield* assertTargetWithinLimits(context.limits, thread, scope.client);
+          const link = McpInvocationContext.threadLinkFor(scope, threadId, thread.title);
+          // A keyed retry of the initial launch must not send its prompt again as a follow-up.
+          const initialRun =
+            input.clientRequestId === undefined
+              ? undefined
+              : (yield* context.threads
+                  .getProjectThreadRecords({ projectId, threadId }, ["runs"], {
+                    runForMessageId: messageId,
+                  })
+                  .pipe(Effect.mapError(unavailable))).runs[0];
+          const existing = { threadId, projectId, link, modelSelection: thread.modelSelection };
+          if (initialRun || (!input.message?.trim() && !attachments.length))
+            return {
+              ...existing,
+              runId: initialRun?.id ?? null,
+              status: initialRun?.status ?? null,
+            };
+          if (attachments.length)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "An existing coordinator accepts text only.",
+            });
+          const service = yield* OrchestrationMcp.OrchestratorMcpService;
+          const sent = yield* service.sendToThread(scope, {
+            threadId,
+            message: input.message ?? "",
+            ...(input.clientRequestId === undefined
+              ? {}
+              : { clientRequestId: input.clientRequestId }),
+            ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+          });
+          if (input.notifyOnCompletion && caller)
+            yield* notifyWhenLaunchEnds({
+              callerId: caller.id,
+              threadId,
+              projectId,
+              runId: sent.runId,
+              link,
+            });
+          return {
+            ...existing,
+            runId: sent.runId,
+            status: sent.status,
+          };
+        }
+      }
+      const threadId = input.assistantCoordinator
+        ? ThreadId.make(
+            `${ASSISTANT_COORDINATOR_THREAD_PREFIX}${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`,
+          )
+        : ThreadId.make(commandId);
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.

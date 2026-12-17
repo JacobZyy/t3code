@@ -35,6 +35,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
+import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -167,6 +168,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
+    assistantCoordinator: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Open the project's /assistant coordinator, creating it if needed. Requires projectId. Omit scratch. Sends message even when reusing.",
+      }),
+    ),
     scratch: Schema.optional(
       Schema.Boolean.annotate({
         description:
@@ -217,6 +224,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   }),
   dependencies: [
     ...shared.dependencies,
+    OrchestrationMcp.OrchestratorMcpService,
     ThreadLaunchService.ThreadLaunchService,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,

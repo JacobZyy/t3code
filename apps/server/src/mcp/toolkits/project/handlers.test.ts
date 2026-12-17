@@ -4,6 +4,8 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  MessageId,
+  RunId,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
@@ -40,6 +42,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -73,7 +76,20 @@ const clientLaunchHarness = (input: {
   const projectDefaults: { model: ModelSelection | null } = {
     model: input.overrideModel === undefined ? modelSelection : null,
   };
+  const sent: string[] = [];
   const layerDependencies = Layer.mergeAll(
+    Layer.mock(OrchestrationMcp.OrchestratorMcpService)({
+      sendToThread: (_, { threadId, message }) => {
+        sent.push(message);
+        return Effect.succeed({
+          threadId,
+          messageId: MessageId.make("message:next"),
+          runId: RunId.make("run:next"),
+          status: "running" as const,
+          delivery: "started" as const,
+        });
+      },
+    }),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
       getProviders: Effect.succeed(input.providers ?? []),
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
@@ -129,6 +145,18 @@ const clientLaunchHarness = (input: {
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      listProjectThreads: ({ projectId }) =>
+        Effect.succeed(
+          input.launched
+            .filter((launch) => launch.projectId === projectId)
+            .map(
+              (launch) =>
+                ({
+                  id: launch.threadId,
+                  projectId: launch.projectId,
+                }) as OrchestrationV2ThreadShell,
+            ),
+        ),
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
         if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
@@ -140,6 +168,10 @@ const clientLaunchHarness = (input: {
                 id: launch.threadId,
                 projectId: launch.projectId,
                 modelSelection: launch.modelSelection,
+                title: launch.title,
+                runtimeMode: launch.runtimeMode,
+                interactionMode: launch.interactionMode,
+                archivedAt: null,
                 deletedAt: null,
               } as unknown as OrchestrationV2ThreadShell),
         );
@@ -210,7 +242,7 @@ const clientLaunchHarness = (input: {
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  return { projectId, modelSelection, projectDefaults, dependencies: layerDependencies };
+  return { projectId, modelSelection, projectDefaults, sent, dependencies: layerDependencies };
 };
 
 it.effect(
@@ -612,6 +644,44 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
     expect(fullAccess.launched.map((launch) => launch.modelSelection.options)).toEqual([
       [{ id: "_t3/session-mode", value: "yolo" }],
     ]);
+  }),
+);
+
+it.effect("creates one project assistant coordinator and reuses it for lookups and messages", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, dependencies, sent } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      launched,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (params: { projectId?: ProjectId; scratch?: boolean; message?: string }) =>
+      toolkit
+        .handle("t3_thread_launch", { title: "Assistant", assistantCoordinator: true, ...params })
+        .pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((results) => results.at(-1)?.result),
+          Effect.provide(dependencies),
+        );
+    expect(yield* launch({})).toMatchObject({ code: "invalid_request" });
+    expect(yield* launch({ projectId, scratch: true })).toMatchObject({ code: "invalid_request" });
+    const created = yield* launch({ projectId, message: "First" });
+    const threadId = launched[0]?.threadId;
+    expect(threadId).toMatch(/^thread:assistant:[0-9a-f-]{36}$/);
+    expect(created).toMatchObject({ threadId, projectId });
+    expect(launched[0]?.initialMessage?.text).toBe("First");
+    expect(yield* launch({ projectId })).toMatchObject({ threadId, runId: null });
+    expect(yield* launch({ projectId, message: "Next" })).toMatchObject({
+      threadId,
+      runId: "run:next",
+    });
+    expect(sent).toEqual(["Next"]);
+    expect(launched).toHaveLength(1);
   }),
 );
 
