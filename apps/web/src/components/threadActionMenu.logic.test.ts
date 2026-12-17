@@ -33,6 +33,20 @@ const baseState: ThreadActionMenuState = {
   ],
 };
 
+it.each(["thread:assistant:project", "thread:bug:42", "normal"])(
+  "guards permanent clear for %s",
+  (id) => {
+    for (const isRunning of [false, true]) {
+      const state = { ...baseState, threadId: ThreadId.make(id), isRunning, confirmsDelete: true };
+      for (const items of [buildThreadActionMenuItems(state), buildSidebarThreadMenuItems(state)]) {
+        expect(items.find((item) => item.id === "clear-thread")).toMatchObject({
+          destructive: true,
+          disabled: isRunning,
+        });
+      }
+    }
+  },
+);
 describe("buildThreadActionMenuItems", () => {
   it("keeps coordinator history and locks clear while running", () => {
     const items = buildThreadActionMenuItems({
@@ -63,6 +77,7 @@ describe("buildThreadActionMenuItems", () => {
             "rename",
             "regenerate-title",
             "auto-settle",
+            "clear-thread",
             "archive",
             "delete",
           ]
@@ -73,6 +88,7 @@ describe("buildThreadActionMenuItems", () => {
             "rename",
             "regenerate-title",
             "auto-settle",
+            "clear-thread",
             "archive",
             "delete",
           ];
@@ -137,6 +153,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "group",
       "move-workspace",
       "continue-elsewhere",
+      "clear-thread",
       "archive",
       "delete",
     ]);

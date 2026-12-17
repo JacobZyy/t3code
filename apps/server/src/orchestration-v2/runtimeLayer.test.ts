@@ -5650,6 +5650,162 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       }
     }),
   );
+  it.effect.each(["thread:assistant:clear", "thread:bug:clear", "thread:normal:clear"])(
+    "hard clears in place and replays %s",
+    (id) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(id);
+        const childId = ThreadId.make(id + "-child");
+        const projects = yield* ProjectService.ProjectService;
+        const projectId = ProjectId.make(id + "-project");
+        yield* projects.create({
+          commandId: CommandId.make(id + "-create-project"),
+          projectId,
+          title: "Hard clear",
+          workspaceRoot: "/tmp/" + id,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(threadId + "-create"),
+          createdBy: "user",
+          creationSource: "web",
+          threadId,
+          projectId,
+          title: "Parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(id + "-child-created"),
+              type: "thread.created",
+              threadId: childId,
+              occurredAt: parent.createdAt,
+              payload: {
+                ...parent,
+                id: childId,
+                lineage: {
+                  parentThreadId: threadId,
+                  rootThreadId: threadId,
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId,
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(id + "-send"),
+          messageId: MessageId.make(id + "-message"),
+          text: "discard me",
+          attachments: [
+            {
+              type: "image",
+              id: createAttachmentId(threadId)!,
+              name: "clear.png",
+              mimeType: "image/png",
+              sizeBytes: 5,
+            },
+          ],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const clear = (suffix: string) =>
+          orchestrator.dispatch({
+            type: "thread.clear",
+            commandId: CommandId.make(id + suffix),
+            threadId,
+          });
+        const rejected = yield* Effect.flip(clear("-busy"));
+        assert.equal(rejected._tag, "OrchestratorDispatchError");
+        const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(id + "-completed"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: run.requestedAt,
+              payload: { ...run, status: "completed", completedAt: run.requestedAt },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          threadId,
+          commandId: CommandId.make(id + "-context"),
+        });
+        yield* eventSink.write({
+          events: [childId, threadId].map((owner) => ({
+            id: EventId.make(owner + "-attached"),
+            type: "provider-session.attached" as const,
+            threadId: owner,
+            driver,
+            occurredAt: run.requestedAt,
+            payload: {
+              id: ProviderSessionId.make(id + "-session"),
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              status: "ready" as const,
+              cwd: "/tmp",
+              model: modelSelection.model,
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: run.requestedAt,
+              updatedAt: run.requestedAt,
+              lastError: null,
+            },
+          })),
+        });
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        assert.isNotEmpty(before.messages);
+        assert.isDefined(before.thread.contextClearedAfterRunOrdinal);
+        const result = yield* clear("-idle");
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(after.thread.id, threadId);
+        assert.isNull(after.thread.deletedAt);
+        assert.isNull(after.thread.activeProviderThreadId);
+        assert.isNull(after.thread.titleRegeneration);
+        assert.isUndefined(after.thread.contextClearedAfterRunOrdinal);
+        assert.equal(after.thread.contextRevision, (before.thread.contextRevision ?? 0) + 1);
+        assert.deepEqual(after.thread.lastVisitedAt, after.thread.updatedAt);
+        assert.deepEqual(
+          result.storedEvents.map(({ event }) => event.type),
+          ["provider-session.detached", "thread.cleared"],
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const effects = yield* sql<{
+          effect_type: string;
+        }>`SELECT effect_type FROM orchestration_v2_effect_outbox WHERE command_id = ${id + "-idle"} ORDER BY effect_type`;
+        assert.deepEqual(
+          effects.map((row) => row.effect_type),
+          ["attachment.cleanup", "provider-session.detach"],
+        );
+        assert.isEmpty(after.providerSessions);
+        assert.isNull((yield* orchestrator.getThreadShell(threadId))!.latestRunId);
+        const replay = yield* ProjectionReplay.ProjectionReplay;
+        assert.isTrue((yield* replay.rebuild).valid);
+        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), after);
+        assert.isEmpty(after.messages);
+        assert.isEmpty(after.runs);
+        assert.isEmpty(after.turnItems);
+        const child = yield* orchestrator.getThreadProjection(childId);
+        assert.isNull(child.thread.deletedAt);
+        assert.equal(child.thread.lineage.parentThreadId, threadId);
+        assert.deepEqual(child.providerSessions, before.providerSessions);
+      }),
+  );
+
   it.effect("rejects archive and delete commands on assistant coordinator threads", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;

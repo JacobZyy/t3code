@@ -1,3 +1,4 @@
+import { setAssistantProjectArchived } from "./assistantSidebarActions";
 import { parseAssistantRouteSearch } from "./routeState";
 import {
   scopedProjectKey,
@@ -11,7 +12,7 @@ import type {
   ThreadRunSummary,
 } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 import { EMPTY_OVERVIEW_COUNTS } from "../jtao/format";
@@ -106,7 +107,12 @@ describe("Assistant sidebar", () => {
     const remoteChat = { ...local, environmentId: remote.environmentId, title: "Remote notes" };
     const empty = { ...project, id: ProjectId.make("empty") };
     const inactive = { ...project, id: ProjectId.make("inactive") };
-    const retired = { ...project, id: ProjectId.make("retired"), archivedAt: later };
+    const retired = {
+      ...project,
+      id: ProjectId.make("retired"),
+      title: "Retired",
+      archivedAt: later,
+    };
     const key = (p: EnvironmentProject) => scopedProjectKey(scopeProjectRef(p.environmentId, p.id));
     const shells = [coordinator, older, local, archived, deleted];
     expect(resolveAssistantCoordinatorThread([older, coordinator])).toBe(coordinator);
@@ -128,7 +134,15 @@ describe("Assistant sidebar", () => {
         item("missing", { originSessionId: " " }),
       ),
     };
-    const rows = buildAssistantSidebarModel(input);
+    const { projects: rows, archivedProjects } = buildAssistantSidebarModel(input);
+    expect(archivedProjects).toEqual([retired]);
+    expect(buildAssistantSidebarModel({ ...input, query: "RETIRED" })).toEqual({
+      projects: [],
+      archivedProjects: [retired],
+    });
+    expect(
+      buildAssistantSidebarModel({ ...input, query: "remote notes" }).archivedProjects,
+    ).toEqual([]);
     expect(rows.map((row) => row.projectKey)).toEqual([key(project)]);
     expect(rows[0]?.coordinator).toBe(coordinator);
     expect(rows[0]?.standaloneThreads).toEqual([local]);
@@ -140,10 +154,10 @@ describe("Assistant sidebar", () => {
       selectedProjectKey: key(empty),
       draftProjectKeys: new Set([key(remote)]),
     };
-    expect(buildAssistantSidebarModel(withDraft).map((row) => row.projectKey)).toEqual(
+    expect(activeRows(withDraft).map((row) => row.projectKey)).toEqual(
       [empty, remote, project].map(key),
     );
-    expect(buildAssistantSidebarModel({ ...withDraft, query: "remote notes" })).toMatchObject([
+    expect(activeRows({ ...withDraft, query: "remote notes" })).toMatchObject([
       { projectKey: key(remote), coordinator: null, standaloneThreads: [remoteChat] },
     ]);
     expect(resolveDefaultAssistantProject(input.projects, input.shells)).toBe(project);
@@ -170,7 +184,7 @@ describe("Assistant sidebar", () => {
       lineage: { ...fork.lineage, parentThreadId: fork.id },
       hasPendingUserInput: true,
     });
-    const rows = buildAssistantSidebarModel({
+    const rows = activeRows({
       projects: [project],
       shells: [
         agent,
@@ -209,7 +223,7 @@ describe("Assistant sidebar", () => {
     });
     const approval = child("approval", { hasPendingApprovals: true });
     const row = (children: EnvironmentThreadShell[], ...items: WorkItemProgress[]) =>
-      buildAssistantSidebarModel({
+      activeRows({
         projects: [project],
         shells: [coordinator, ...children],
         snapshot: snapshot(...items),
@@ -242,7 +256,7 @@ describe("Assistant sidebar", () => {
     const reconnecting = child("reconnecting", { runtime, connectionPhase: "reconnecting" });
     const plan = child("plan", { interactionMode: "plan", hasActionableProposedPlan: true });
     const unread = child("unread", { latestRun: completed, runtime: null, lastVisitedAt: earlier });
-    const [row] = buildAssistantSidebarModel({
+    const [row] = activeRows({
       projects: [project],
       shells: [coordinator, unread, waiting, reconnecting, plan],
       snapshot: null,
@@ -256,7 +270,7 @@ describe("Assistant sidebar", () => {
     const thread = { ...coordinator, latestRun: completed };
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     const dot = (shell: EnvironmentThreadShell, local: string) =>
-      buildAssistantSidebarModel({
+      activeRows({
         projects: [project],
         shells: [shell],
         snapshot: null,
@@ -279,7 +293,7 @@ describe("Assistant sidebar", () => {
     const done = item("done", { state: "done", updatedAt: later });
     const push = item("push", { state: "done", canPush: true, updatedAt: later });
     const cancelled = item("cancelled", { state: "cancelled" });
-    const [row] = buildAssistantSidebarModel({
+    const [row] = activeRows({
       projects: [project],
       shells: [coordinator],
       snapshot: snapshot(
@@ -319,7 +333,7 @@ describe("Assistant sidebar", () => {
     const cancelled = item("cancelled", { state: "cancelled" });
     const older = child("older", { updatedAt: "2026-01-01T10:15:00.000Z" });
     const newer = child("newer", { updatedAt: "2026-01-01T10:45:00.000Z" });
-    const [row] = buildAssistantSidebarModel({
+    const [row] = activeRows({
       projects: [project],
       shells: [coordinator, older, newer],
       snapshot: snapshot(cancelled, toPush, local, pushed),
@@ -341,7 +355,7 @@ describe("Assistant sidebar", () => {
     const linked = item("WI-42", { title: "Publish docs", state: "running" });
     const archived = item("WI-15", { title: "Legacy migration", state: "blocked", archived: true });
     const search = (query: string) =>
-      buildAssistantSidebarModel({
+      activeRows({
         projects: [
           project,
           { ...project, id: ProjectId.make("other"), title: "Other", workspaceRoot: "/other" },
@@ -388,4 +402,44 @@ it("opens a bug without retaining a coordinator or a drawer", () => {
       focus: "old",
     }),
   ).toEqual({ env: "local", thread: "thread:bug:42" });
+});
+
+function activeRows(input: Parameters<typeof buildAssistantSidebarModel>[0]) {
+  return buildAssistantSidebarModel(input).projects;
+}
+
+describe("AssistantSidebar project actions", () => {
+  it.each([true, false])("syncs only the bound story when archived is %s", async (archived) => {
+    const update = vi.fn(async () => ({ _tag: "Success" }));
+    const sync = vi.fn(async () => undefined);
+    const stories = [
+      { id: "nested", storyWorkspaceRoot: project.workspaceRoot + "/nested" },
+      { id: "bound", storyWorkspaceRoot: project.workspaceRoot + "/" },
+    ];
+    expect(
+      await setAssistantProjectArchived(project, archived, {
+        update,
+        sync,
+        stories,
+        onSyncFailure: vi.fn(),
+      }),
+    ).toBe(true);
+    expect(update).toHaveBeenCalledWith({
+      environmentId: project.environmentId,
+      input: { projectId: project.id, archived },
+    });
+    expect(sync.mock.calls).toEqual([[{ projectId: "bound", archived }]]);
+  });
+  it("does not stop polling if T3 rejects Done", async () => {
+    const sync = vi.fn(async () => undefined);
+    expect(
+      await setAssistantProjectArchived(project, true, {
+        update: async () => ({ _tag: "Failure" }),
+        sync,
+        stories: [{ id: "bound", storyWorkspaceRoot: project.workspaceRoot }],
+        onSyncFailure: vi.fn(),
+      }),
+    ).toBe(false);
+    expect(sync).not.toHaveBeenCalled();
+  });
 });

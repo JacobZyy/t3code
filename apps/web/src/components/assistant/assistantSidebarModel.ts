@@ -135,7 +135,7 @@ export function buildAssistantSidebarModel(input: {
   readonly selectedProjectKey?: string | undefined;
   readonly draftProjectKeys?: ReadonlySet<string>;
   readonly query?: string;
-}): AssistantSidebarProject[] {
+}) {
   const shellsByProject = groupBy(input.shells, (shell) => scopedProjectKey(shell));
   const itemsByOrigin = groupBy(
     input.snapshot?.items ?? [],
@@ -144,9 +144,13 @@ export function buildAssistantSidebarModel(input: {
   const query = input.query?.trim().toLowerCase() ?? "";
   const matches = (value: string) => value.toLowerCase().includes(query);
   const rows: AssistantSidebarProject[] = [];
+  const archivedProjects: EnvironmentProject[] = [];
 
   for (const project of input.projects) {
-    if (project.archivedAt != null) continue;
+    if (project.archivedAt != null) {
+      if (matches(project.title) || matches(project.workspaceRoot)) archivedProjects.push(project);
+      continue;
+    }
     const projectKey = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
     const shells = shellsByProject[projectKey] ?? [];
     const coordinator = resolveAssistantCoordinatorThread(shells);
@@ -228,7 +232,7 @@ export function buildAssistantSidebarModel(input: {
       dot,
     });
   }
-  return rows;
+  return { projects: rows, archivedProjects };
 }
 
 export function bugInvestigationRows(
@@ -261,6 +265,7 @@ export function bugInvestigationRows(
         if (shell)
           return [
             {
+              shell,
               card,
               link,
               dot: resolveSidebarFolderDot([threadRow(shell, visits)]),

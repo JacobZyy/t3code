@@ -471,6 +471,29 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       expect(excludedIndex.excludedCountByRunId.get(runA.id)).toBe(2);
     });
 
+    it("drops loaded history and the previous context boundary on hard clear", () => {
+      const prior = windowOf([run], [runItem("prior", run.id, 1)]);
+      const thread = { ...prior.thread, contextRevision: 2 };
+      const next = applyOrchestrationV2ProjectionEvent(
+        {
+          ...prior,
+          thread: { ...prior.thread, contextClearedAfterRunOrdinal: 1 },
+        },
+        {
+          type: "thread.cleared",
+          id: EventId.make("hard-clear"),
+          threadId,
+          occurredAt: now,
+          payload: thread,
+        },
+        { partialTimeline: true },
+      );
+      expect(next?.thread).toEqual(thread);
+      expect(next?.runs).toEqual([]);
+      expect(next?.turnItems).toEqual([]);
+      expect(next?.visibleTurnItems).toEqual([]);
+    });
+
     it("preserves monotonic contextClearedAfterRunOrdinal and contextRevision across stale thread events", () => {
       const baseProjection = windowOf([run], []);
       const cleared = applyOrchestrationV2ProjectionEvent(baseProjection, {

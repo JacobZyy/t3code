@@ -585,6 +585,7 @@ const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
   "thread.snoozed",
   "thread.unsnoozed",
   "thread.auto-settle-set",
+  "thread.cleared",
   "thread.context-cleared",
   "thread.context-revision-updated",
   "thread.pinned",

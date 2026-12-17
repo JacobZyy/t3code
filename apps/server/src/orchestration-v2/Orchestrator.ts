@@ -263,7 +263,7 @@ import {
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
 import { newGroupFor } from "./threadGroups.ts";
-import { planThreadDeletion } from "./ThreadDeletion.ts";
+import { planConversationCleanup, planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -779,6 +779,7 @@ export function threadHasUnfinishedWork(records: {
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
+    case "thread.clear":
     case "thread.context.clear":
     case "thread.context.set-runs-excluded":
     case "thread.archive":
@@ -6773,7 +6774,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   type ContextCommand = Extract<
     OrchestrationV2Command,
-    { type: "thread.context.clear" | "thread.context.set-runs-excluded" }
+    { type: "thread.clear" | "thread.context.clear" | "thread.context.set-runs-excluded" }
   >;
   const prepareContextChange = Effect.fn("orchestrationV2.dispatch.prepareContextChange")(
     function* (
@@ -18681,6 +18682,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "side-chat",
           );
         }
+        break;
+      }
+      case "thread.clear": {
+        const { base, send, updated, projection } = yield* prepareContextChange(
+          command,
+          events,
+          effects,
+        );
+        const cleanup = yield* planConversationCleanup({
+          command,
+          projection,
+          now: base.occurredAt,
+          idAllocator,
+          attachmentIds: yield* projectionStore
+            .getThreadAttachmentIds(command.threadId)
+            .pipe(mapDispatchError(command)),
+        }).pipe(mapDispatchError(command));
+        yield* Ref.update(events, (current) => [...current, ...cleanup.events]);
+        yield* Ref.update(effects, (current) => [...current, ...cleanup.effects]);
+        const { contextClearedAfterRunOrdinal: _boundary, ...thread } = updated;
+        yield* send({
+          ...base,
+          type: "thread.cleared",
+          payload: {
+            ...thread,
+            forkedFrom: thread.forkedFrom?.type === "run" ? null : thread.forkedFrom,
+            activeProviderThreadId: null,
+            lastVisitedAt: base.occurredAt,
+            titleRegeneration: null,
+          },
+        });
         break;
       }
       case "thread.context.clear":

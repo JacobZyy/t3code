@@ -35,6 +35,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "clear-thread"
   | "clear-context"
   | "archive"
   | "delete";
@@ -531,6 +532,7 @@ export function buildSidebarThreadMenuItems(
       },
     ],
     [
+      clearThreadItem(state.isRunning, resolve),
       {
         id: "archive",
         label: resolve(msg({ context: "verb, archive the thread" })`Archive`),
@@ -550,6 +552,18 @@ export function buildSidebarThreadMenuItems(
     state.shortcutLabel,
   );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+}
+
+function clearThreadItem(
+  disabled: boolean,
+  resolve: MessageResolver,
+): ContextMenuItem<ThreadActionMenuId> {
+  return {
+    id: "clear-thread",
+    label: resolve(msg("Clear conversation")),
+    destructive: true,
+    disabled,
+  };
 }
 
 export function buildThreadActionMenuItems(
@@ -721,6 +735,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    clearThreadItem(state.isRunning, resolve),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),

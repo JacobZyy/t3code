@@ -1,4 +1,7 @@
-import { preserveThreadContextFields } from "@t3tools/shared/contextBoundary";
+import {
+  emptyThreadProjection,
+  preserveThreadContextFields,
+} from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
   applyOrchestrationV2ThreadVisit,
@@ -347,6 +350,8 @@ export function applyOrchestrationV2ProjectionEvent(
         ...projection,
         thread: applyThreadPullRequestLinkUpdate(projection.thread, event.payload),
       };
+    case "thread.cleared":
+      return emptyThreadProjection(event);
     case "thread.created":
     case "thread.archived":
     case "thread.unarchived":

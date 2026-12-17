@@ -796,6 +796,7 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  rowActions?: ReactNode;
   cardDisclosure?: ReactNode;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
@@ -2088,6 +2089,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
+            {props.rowActions}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
@@ -2262,6 +2264,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
+            {props.rowActions}
             {props.sweepAction !== null ? dragDestination : null}
             {props.cardDisclosure}
           </div>

@@ -2486,6 +2486,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.archived",
       "thread.unarchived",
       "thread.deleted",
+      "thread.cleared",
       "thread.settled",
       "thread.unsettled",
       "thread.snoozed",
@@ -3381,6 +3382,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.archived",
       "thread.unarchived",
       "thread.deleted",
+      "thread.cleared",
       "thread.settled",
       "thread.unsettled",
       "thread.snoozed",
@@ -3538,7 +3540,16 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+export const OrchestrationV2ClearThreadInput = Schema.Struct({
+  commandId: CommandId,
+  threadId: ThreadId,
+});
+
 export const OrchestrationV2Command = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.clear"),
+    ...OrchestrationV2ClearThreadInput.fields,
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
     commandId: CommandId,
@@ -4457,6 +4468,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
+  clearThread: "orchestration.clearThread",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   matchContextTopic: "orchestration.matchContextTopic",
@@ -5314,6 +5326,10 @@ export const OrchestrationV2RpcSchemas = {
   stopWorkflow: {
     input: OrchestrationV2StopWorkflowInput,
     output: Schema.Void,
+  },
+  clearThread: {
+    input: OrchestrationV2ClearThreadInput,
+    output: OrchestrationV2DispatchCommandResult,
   },
   forceStopThread: {
     input: OrchestrationV2ForceStopThreadInput,

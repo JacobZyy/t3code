@@ -7,7 +7,10 @@ import {
   pendingGuestMessageCount,
   ProviderRequestKind,
 } from "@t3tools/contracts";
-import { preserveThreadContextFields } from "@t3tools/shared/contextBoundary";
+import {
+  emptyThreadProjection,
+  preserveThreadContextFields,
+} from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1313,33 +1316,32 @@ function preserveCompletionDelivery(
   return { ...next, completionDelivery: current.completionDelivery };
 }
 
-export function emptyProjection<
-  Init extends Pick<
-    Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
-    "payload" | "occurredAt"
-  >,
->(event: Init): OrchestrationV2ThreadProjection {
-  return {
-    thread: event.payload,
-    runs: [],
-    attempts: [],
-    nodes: [],
-    subagents: [],
-    providerSessions: [],
-    providerThreads: [],
-    providerTurns: [],
-    runtimeRequests: [],
-    messages: [],
-    plans: [],
-    turnItems: [],
-    checkpointScopes: [],
-    checkpoints: [],
-    contextHandoffs: [],
-    contextTransfers: [],
-    visibleTurnItems: [],
-    updatedAt: event.occurredAt,
-  };
-}
+export const DELETED_THREAD_CONTENT_TABLES = [
+  "orchestration_v2_turn_item_positions",
+  "orchestration_v2_projection_turn_items",
+  "orchestration_v2_projection_messages",
+  "orchestration_v2_projection_nodes",
+  "orchestration_v2_projection_runs",
+  "orchestration_v2_projection_subagents",
+  "orchestration_v2_projection_context_handoffs",
+  "orchestration_v2_projection_runtime_requests",
+  "orchestration_v2_projection_plans",
+  "mcp_app_model_context",
+  // A legacy thread's transcript source; deleting it means the importer has nothing to restore.
+  "projection_thread_messages",
+] as const;
+const CLEARED_THREAD_CONTENT_TABLES = [
+  ...DELETED_THREAD_CONTENT_TABLES,
+  "orchestration_v2_projection_run_attempts",
+  "orchestration_v2_projection_checkpoint_scopes",
+  "orchestration_v2_projection_checkpoints",
+  "orchestration_v2_projection_provider_session_bindings",
+  "orchestration_v2_projection_provider_turns",
+  "orchestration_v2_projection_provider_threads",
+  "orchestration_v2_projection_provider_sessions",
+] as const;
+
+export const emptyProjection = emptyThreadProjection;
 
 export function applyToProjection(
   projection: OrchestrationV2ThreadProjection,
@@ -1363,6 +1365,8 @@ export function applyToProjection(
         ...projection,
         thread: applyThreadPullRequestLinkUpdate(projection.thread, event.payload),
       };
+    case "thread.cleared":
+      return emptyThreadProjection(event);
     case "thread.created":
     case "thread.archived":
     case "thread.unarchived":
@@ -3046,6 +3050,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               );
               break;
             }
+            case "thread.cleared":
             case "thread.created":
             case "thread.archived":
             case "thread.unarchived":
@@ -3073,6 +3078,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.context-cleared":
             case "thread.context-revision-updated":
             case "thread.guest-share-updated": {
+              if (event.type === "thread.cleared") {
+                // A runtime can still serve another thread even when this one last updated it.
+                writes.push(sql`
+                  UPDATE orchestration_v2_projection_provider_sessions AS session
+                  SET thread_id = binding.thread_id
+                  FROM orchestration_v2_projection_provider_session_bindings AS binding
+                  WHERE session.thread_id = ${event.threadId}
+                    AND session.provider_session_id = binding.provider_session_id
+                    AND binding.thread_id <> ${event.threadId}
+                `);
+                writes.push(sql`
+                  DELETE FROM orchestration_v2_projection_context_transfers
+                  WHERE source_thread_id = ${event.threadId} OR target_thread_id = ${event.threadId}
+                `);
+                for (const table of CLEARED_THREAD_CONTENT_TABLES) {
+                  writes.push(sql`DELETE FROM ${sql(table)} WHERE thread_id = ${event.threadId}`);
+                }
+              }
               const payloadJson = yield* encodeThreadPayload(event.payload);
               const payload = parseEncodedPayload(payloadJson);
               const settledAt = nullableStringField(payload, "settledAt");
@@ -3139,13 +3162,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 updated_at = excluded.updated_at,
                 archived_at = excluded.archived_at,
                 deleted_at = excluded.deleted_at,
-                payload_json = ${keepMonotonicThreadIntField(
-                  keepMonotonicThreadIntField(
-                    sql`excluded.payload_json`,
-                    "$.contextClearedAfterRunOrdinal",
-                  ),
-                  "$.contextRevision",
-                )}
+                payload_json = ${
+                  event.type === "thread.cleared"
+                    ? sql`excluded.payload_json`
+                    : keepMonotonicThreadIntField(
+                        keepMonotonicThreadIntField(
+                          sql`excluded.payload_json`,
+                          "$.contextClearedAfterRunOrdinal",
+                        ),
+                        "$.contextRevision",
+                      )
+                }
             `);
               // EventSink applies committed events serially; retries retain the original membership.
               if (event.type === "thread.created" && event.payload.forkedFrom?.type === "run") {
@@ -3998,6 +4025,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.model-selection-updated" &&
             event.type !== "thread.provider-switched" &&
             event.type !== "thread.guest-share-updated" &&
+            event.type !== "thread.cleared" &&
             event.type !== "thread.context-cleared" &&
             event.type !== "thread.context-revision-updated" &&
             event.type !== "provider-session.attached" &&

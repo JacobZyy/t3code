@@ -1,4 +1,19 @@
-import { useBugOverview } from "../jtao/bugStore";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  threadRuntimeCanArchive,
+  type EnvironmentProject,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useClearThread } from "~/hooks/useClearThread";
+import { useThreadActions } from "~/hooks/useThreadActions";
+import { readLocalApi } from "~/localApi";
+import { projectEnvironment } from "~/state/projects";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { toastManager } from "../ui/toast";
+import { archiveBugProject } from "../jtao/bugApi";
+import { setAssistantProjectArchived } from "./assistantSidebarActions";
+import { refreshBugOverview, useBugOverview } from "../jtao/bugStore";
 import { bugColumnLabel } from "../jtao/bugColumns";
 import { SidebarProjectFolderDot } from "../sidebar/SidebarProjectFolderHeader";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -10,7 +25,6 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   buildProjectGroups,
   memberIconFallbacks,
@@ -19,13 +33,15 @@ import {
 import {
   AuthOrchestrationOperateScope,
   isAssistantCoordinatorThreadId,
+  type ContextMenuSource,
+  type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, GitForkIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, EraserIcon, GitForkIcon, Trash2Icon } from "lucide-react";
 import { type ComponentProps, type MouseEvent, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -46,7 +62,12 @@ import {
   resolveProjectDefaultProviderModelSelection,
 } from "~/providerInstances";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
-import { useHiddenThreadKeys, useProjects, useServerConfigs } from "~/state/entities";
+import {
+  readThreadShell,
+  useHiddenThreadKeys,
+  useProjects,
+  useServerConfigs,
+} from "~/state/entities";
 import {
   useEnvironmentIdentities,
   useEnvironmentMachines,
@@ -86,8 +107,7 @@ const projectKeysSchema = Schema.Array(Schema.String);
 const EMPTY_PROVIDERS: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const noop = () => {};
 
-// Assistant owns navigation only. Its coordinators never participate in Home's triage shelves.
-const navigationOnly = {
+const homeTriageDefaults = {
   variantAction: "settle",
   settlementSupported: false,
   snoozeSupported: false,
@@ -245,7 +265,216 @@ function WorkItemRow({
   );
 }
 
+function useAssistantActions(
+  search: AssistantRouteSearch,
+  rows: AssistantSidebarProject[],
+  projects: readonly EnvironmentProject[],
+  writable: ReadonlySet<EnvironmentId>,
+  bridge: ReturnType<typeof useBugOverview>,
+) {
+  const gt = useGT();
+  const router = useRouter();
+  const update = useOrchestrationCommand(projectEnvironment.update);
+  const { archiveThread, confirmAndDeleteThread } = useThreadActions();
+  const clear = useClearThread();
+  const location = useLocation();
+  const pendingSync = useRef(new Map<string, Promise<void>>());
+  function replace(next: AssistantRouteSearch) {
+    if (router.state.location === location)
+      void router.navigate({ to: "/assistant", search: next, replace: true });
+  }
+  function setArchived(project: EnvironmentProject, archived: boolean) {
+    return setAssistantProjectArchived(project, archived, {
+      update,
+      stories: bridge.connection === "live" ? bridge.snapshot?.projects : undefined,
+      sync: async (request) => {
+        // A quick Undo must reach the bridge after its archive request.
+        const pending = pendingSync.current;
+        const previous = pending.get(request.projectId);
+        const write = (previous ?? Promise.resolve()).then(async () => {
+          await archiveBugProject(request);
+        });
+        const settled = write.catch(noop);
+        pending.set(request.projectId, settled);
+        await settled;
+        if (pending.get(request.projectId) === settled) pending.delete(request.projectId);
+        await write;
+        await refreshBugOverview();
+      },
+      onSyncFailure: () =>
+        toastManager.add({ type: "error", title: gt`Could not update story archive status` }),
+    });
+  }
+  async function archiveProject(project: EnvironmentProject, archived: boolean) {
+    const success = await setArchived(project, archived);
+    if (!success || !archived) return;
+    const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    if ((search.project ?? search.inboxProject) === key) {
+      const index = rows.findIndex((row) => row.projectKey === key);
+      const next = rows[index + 1] ?? rows.find((row) => row.projectKey !== key);
+      const fallback = projects.find((p) => p !== project && p.archivedAt == null);
+      replace(
+        next
+          ? { project: next.projectKey }
+          : fallback
+            ? { project: scopedProjectKey(scopeProjectRef(fallback.environmentId, fallback.id)) }
+            : {},
+      );
+    }
+    const id = toastManager.add({
+      type: "success",
+      title: gt`Project marked as done`,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          toastManager.close(id);
+          void setArchived(project, false);
+        },
+      },
+    });
+  }
+  function actions(
+    thread: EnvironmentThreadShell | null,
+    project?: EnvironmentProject,
+    draft?: DraftId,
+  ) {
+    const environmentId = project?.environmentId ?? thread?.environmentId;
+    if (!environmentId || !writable.has(environmentId)) return {};
+    const ref = thread ? scopeThreadRef(environmentId, thread.id) : null;
+    const running = !threadRuntimeCanArchive(thread?.runtime);
+    const target = ref ?? draft;
+    async function act(id: string) {
+      if (id === "clear") {
+        if (target && !running) await clear(target);
+      } else if (project) {
+        if (id === "done") await archiveProject(project, true);
+      } else if (ref && thread) {
+        const close = () => {
+          if (search.thread === ref.threadId && search.env === ref.environmentId)
+            replace(search.project ? { project: search.project } : {});
+        };
+        if (id === "done" && !running) {
+          const result = await archiveThread(ref, { onArchived: close });
+          if (result._tag === "Failure")
+            toastManager.add({ type: "error", title: gt`Failed to archive thread` });
+        } else if (id === "delete") {
+          const result = await confirmAndDeleteThread(ref, thread.title, true);
+          if (result._tag === "Failure")
+            toastManager.add({ type: "error", title: gt`Failed to delete thread` });
+          else if (!readThreadShell(ref)) close();
+        }
+      }
+    }
+    const items = [
+      {
+        id: "done",
+        label: gt({ context: "mark sidebar item done" })`Done`,
+        disabled: !project && running,
+      },
+      ...(project ? [] : [{ id: "delete", label: gt`Delete`, disabled: false, destructive: true }]),
+      ...(target
+        ? [{ id: "clear", label: gt`Clear conversation`, disabled: running, destructive: true }]
+        : []),
+    ];
+    function show(position: { x: number; y: number }, source: ContextMenuSource) {
+      void readLocalApi()
+        ?.contextMenu.show(items, position, source)
+        .then((id) => {
+          if (id) void act(id);
+        });
+    }
+    return {
+      onContextMenu: (
+        _: ScopedThreadRef,
+        position: { x: number; y: number },
+        source: ContextMenuSource,
+      ) => show(position, source),
+      menu: (event: MouseEvent) => {
+        event.preventDefault();
+        show({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+      },
+      rowActions: (
+        <span className="hidden shrink-0 items-center group-hover/sidebar-row:flex group-focus-within/sidebar-row:flex [@media(hover:none)]:flex">
+          {items.slice(0, 2).map((item) => {
+            const Icon =
+              item.id === "done" ? CheckIcon : item.id === "clear" ? EraserIcon : Trash2Icon;
+            const label =
+              item.id === "clear" ? gt({ context: "erase conversation" })`Clear` : item.label;
+            return (
+              <SharedTooltipTrigger
+                key={item.id}
+                render={<span />}
+                label={item.disabled ? gt`Wait for the run to finish` : label}
+              >
+                <Button
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={label}
+                  disabled={item.disabled}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void act(item.id);
+                  }}
+                >
+                  <Icon aria-hidden />
+                </Button>
+              </SharedTooltipTrigger>
+            );
+          })}
+        </span>
+      ),
+    };
+  }
+  return { actions, archiveProject };
+}
+type RowActions = ReturnType<typeof useAssistantActions>["actions"];
+
+function ArchivedProjects({
+  projects,
+  restore,
+  writable,
+  searching,
+}: {
+  projects: readonly EnvironmentProject[];
+  restore: (project: EnvironmentProject) => void;
+  writable: ReadonlySet<EnvironmentId>;
+  searching: boolean;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(searching);
+  if (!projects.length) return null;
+  return (
+    <section>
+      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>{gt({
+        context: "completed sidebar projects",
+      })`Done`}</CollapsibleSectionHeader>
+      {expanded &&
+        projects.map((project) => (
+          <div
+            className="flex items-center gap-2 px-2 py-1 text-sm"
+            key={scopedProjectKey(scopeProjectRef(project.environmentId, project.id))}
+          >
+            <SharedTooltipTrigger
+              render={<span className="min-w-0 flex-1 truncate" />}
+              label={project.workspaceRoot}
+            >
+              {project.title}
+            </SharedTooltipTrigger>
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              disabled={!writable.has(project.environmentId)}
+              onClick={() => restore(project)}
+            >{gt`Restore`}</Button>
+          </div>
+        ))}
+    </section>
+  );
+}
+
 function ProjectRows({
+  actions,
   row,
   presentation,
   draftId,
@@ -258,6 +487,7 @@ function ProjectRows({
   select,
   openItem,
 }: {
+  actions: RowActions;
   row: AssistantSidebarProject;
   presentation: ReturnType<typeof useRowPresentation>;
   draftId: DraftId | undefined;
@@ -282,7 +512,7 @@ function ProjectRows({
   const group = presentation.byProject.get(projectKey);
   const projectDisplayName = group?.projectDisplayName ?? project.title;
   const rowProps = {
-    ...navigationOnly,
+    ...homeTriageDefaults,
     layout: presentation.rowLayout,
     timestampFormat: presentation.timestampFormat,
     project,
@@ -294,8 +524,10 @@ function ProjectRows({
     multiplePullRequestsSupported: presentation.configs.has(environmentId),
   };
   const selectProject = () => select({ project: projectKey });
+  const { menu, ...projectActions } = actions(coordinator, project, draftId);
   const cardProps = {
     ...rowProps,
+    ...projectActions,
     isActive: selected,
     isRouteThread: selected,
     onThreadClick: selectProject,
@@ -323,6 +555,7 @@ function ProjectRows({
   ) => (
     <SidebarThreadRow
       {...drawerProps}
+      {...actions(thread)}
       key={thread.id}
       thread={thread}
       variant="outline"
@@ -385,7 +618,7 @@ function ProjectRows({
       ) : draftId ? (
         <CoordinatorDraftCard {...cardProps} draftId={draftId} />
       ) : searching ? (
-        <li className="list-none">
+        <li className="group/sidebar-row flex list-none items-center" onContextMenu={menu}>
           <SidebarMenuButton type="button" data-sidebar-row={projectKey} onClick={selectProject}>
             <ProjectFavicon
               project={project}
@@ -394,6 +627,7 @@ function ProjectRows({
             />
             <span dir={textDirection(projectDisplayName)}>{projectDisplayName}</span>
           </SidebarMenuButton>
+          {projectActions.rowActions}
         </li>
       ) : null}
       {!collapsed &&
@@ -449,6 +683,7 @@ function ProjectRows({
         row.standaloneThreads.map((thread) => (
           <SidebarThreadRow
             {...drawerProps}
+            {...actions(thread)}
             key={thread.id}
             thread={thread}
             variant="slim"
@@ -577,8 +812,9 @@ export function AssistantSidebar() {
     select({ workspace: item.workspacePath, workItem: item.id, project: projectKey });
   });
 
-  const bugs = bugInvestigationRows(useBugOverview().snapshot, shells, visits, query);
-  const rows = buildAssistantSidebarModel({
+  const bridge = useBugOverview();
+  const bugs = bugInvestigationRows(bridge.snapshot, shells, visits, query);
+  const { projects: rows, archivedProjects } = buildAssistantSidebarModel({
     projects,
     shells,
     snapshot,
@@ -587,6 +823,7 @@ export function AssistantSidebar() {
     threadLastVisitedAtById: visits,
     query,
   });
+  const { actions, archiveProject } = useAssistantActions(search, rows, projects, writable, bridge);
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
@@ -627,7 +864,7 @@ export function AssistantSidebar() {
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {searching && !bugs.length && rows.length === 0 && (
+          {searching && !bugs.length && !archivedProjects.length && rows.length === 0 && (
             <p
               role="status"
               className="px-2 py-4 text-center text-sm text-sidebar-muted-foreground"
@@ -638,6 +875,7 @@ export function AssistantSidebar() {
           <ul ref={attachSidebarTree} role="presentation" className="relative flex flex-col gap-px">
             {rows.map((row) => (
               <ProjectRows
+                actions={actions}
                 key={row.projectKey}
                 row={row}
                 presentation={presentation}
@@ -662,11 +900,19 @@ export function AssistantSidebar() {
             ))}
           </ul>
           <BugInvestigationSection
+            actions={actions}
             key={query}
             rows={bugs}
             search={search}
             select={select}
             searching={searching}
+          />
+          <ArchivedProjects
+            key={String(searching)}
+            projects={archivedProjects}
+            writable={writable}
+            searching={searching}
+            restore={(project) => void archiveProject(project, false)}
           />
         </SidebarGroup>
       </SidebarContent>
@@ -676,11 +922,13 @@ export function AssistantSidebar() {
 }
 
 function BugInvestigationSection({
+  actions,
   rows,
   select,
   search,
   searching,
 }: {
+  actions: RowActions;
   rows: ReturnType<typeof bugInvestigationRows>;
   select: (next: AssistantRouteSearch) => void;
   search: AssistantRouteSearch;
@@ -692,25 +940,32 @@ function BugInvestigationSection({
   const [resolved, setResolved] = useState(searching);
   if (!rows.length) return null;
   const done = rows.filter(({ card }) => card.columnStatus === "resolved");
-  function row({ card, link, dot }: (typeof rows)[number]) {
+  function row({ card, link, dot, shell }: (typeof rows)[number]) {
+    const controls = actions(shell);
     const active = search.thread === link.threadId && search.env === link.environmentId;
     return (
-      <button
-        type="button"
+      <div
         key={card.id}
-        aria-current={active ? "page" : undefined}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-sidebar-row-hover aria-current:bg-sidebar-row-active"
-        onClick={() => select(bugThreadRoute(link).search)}
+        className="group/sidebar-row flex items-center"
+        onContextMenu={controls.menu}
       >
-        {dot && <SidebarProjectFolderDot dot={dot} />}
-        <span className="min-w-0 flex-1 truncate">
-          {card.meegleWorkItemId && "#" + card.meegleWorkItemId + " "}
-          {card.title}
-        </span>
-        <Badge size="sm" variant="secondary">
-          {m(bugColumnLabel(card))}
-        </Badge>
-      </button>
+        <button
+          type="button"
+          aria-current={active ? "page" : undefined}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-sidebar-row-hover aria-current:bg-sidebar-row-active"
+          onClick={() => select(bugThreadRoute(link).search)}
+        >
+          {dot && <SidebarProjectFolderDot dot={dot} />}
+          <span className="min-w-0 flex-1 truncate">
+            {card.meegleWorkItemId && "#" + card.meegleWorkItemId + " "}
+            {card.title}
+          </span>
+          <Badge size="sm" variant="secondary">
+            {m(bugColumnLabel(card))}
+          </Badge>
+        </button>
+        {controls.rowActions}
+      </div>
     );
   }
   return (

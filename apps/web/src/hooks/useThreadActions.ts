@@ -1171,13 +1171,18 @@ export function useThreadActions() {
     );
   };
 
-  const confirmAndDeleteThread = async (target: ScopedThreadRef, knownTitle?: string) => {
+  const confirmAndDeleteThread = async (
+    target: ScopedThreadRef,
+    knownTitle?: string,
+    forceConfirm = false,
+  ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
     const localApi = readLocalApi();
     const resolved = resolveThreadTarget(target);
 
-    if (confirmThreadDelete && localApi) {
+    if (forceConfirm && !localApi) return AsyncResult.success(undefined);
+    if ((forceConfirm || confirmThreadDelete) && localApi) {
       const title =
         resolved?.thread.title ?? knownTitle ?? readArchivedThreadShell(target)?.title ?? null;
       const confirmationResult = await settlePromise(() =>

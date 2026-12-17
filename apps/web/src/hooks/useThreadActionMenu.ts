@@ -1,3 +1,4 @@
+import { useClearThread } from "~/hooks/useClearThread";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -118,6 +119,7 @@ export function useThreadActionMenu(input: {
     markThreadUnread,
     turnThreadIntoProject,
   } = useThreadActions();
+  const clearThread = useClearThread();
   const setThreadGroups = useSetThreadGroups();
   const clearContext = useOrchestrationCommand(threadEnvironment.clearContext);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
@@ -417,6 +419,9 @@ export function useThreadActionMenu(input: {
           return;
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+          return;
+        case "clear-thread":
+          await clearThread(threadRef);
           return;
         case "archive": {
           if (confirmThreadArchive) {

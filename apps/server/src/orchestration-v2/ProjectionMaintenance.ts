@@ -69,20 +69,7 @@ export const DELETED_THREAD_TITLE = "Deleted thread";
 // the metadata that storage cleanup and usage history still read (checkpoints, provider sessions,
 // provider turns, run attempts, context transfers) stays with it. Storage cleanup removes the
 // checkpoint rows itself, once the refs they name are gone.
-export const DELETED_THREAD_CONTENT_TABLES = [
-  "orchestration_v2_turn_item_positions",
-  "orchestration_v2_projection_turn_items",
-  "orchestration_v2_projection_messages",
-  "orchestration_v2_projection_nodes",
-  "orchestration_v2_projection_runs",
-  "orchestration_v2_projection_subagents",
-  "orchestration_v2_projection_context_handoffs",
-  "orchestration_v2_projection_runtime_requests",
-  "orchestration_v2_projection_plans",
-  "mcp_app_model_context",
-  // A legacy thread's transcript source; deleting it means the importer has nothing to restore.
-  "projection_thread_messages",
-] as const;
+export const DELETED_THREAD_CONTENT_TABLES = ProjectionStore.DELETED_THREAD_CONTENT_TABLES;
 
 type MetadataRow = {
   readonly projection_name: string;
@@ -164,7 +151,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             CASE
               WHEN event.application_event_version = 1 THEN 0
               -- The legacy importer treats a thread without thread.created as not yet imported.
-              WHEN event.event_type = 'thread.created' THEN 0
+              WHEN event.event_type IN ('thread.created', 'thread.cleared') THEN 0
               -- Codex usage history reads the selection a run attempt started with.
               WHEN event.event_type = 'run.updated'
                 AND json_extract(event.payload_json, '$.status') = 'running' THEN 0

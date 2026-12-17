@@ -14,6 +14,82 @@ export interface ThreadDeletionPlan {
   readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
 }
 
+export const planConversationCleanup = Effect.fn("ThreadDeletion.planConversationCleanup")(
+  function* (input: {
+    readonly command: Extract<OrchestrationV2Command, { type: "thread.delete" | "thread.clear" }>;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "providerSessions">;
+    readonly attachmentIds: ReadonlyArray<string>;
+    readonly now: DateTime.Utc;
+    readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  }) {
+    const { command, projection, now, idAllocator } = input;
+    const reason = command.type === "thread.clear" ? "Thread cleared." : "Thread deleted.";
+    const events: Array<OrchestrationV2DomainEvent> = [];
+    const effects: Array<PendingOrchestrationEffectV2> = [];
+    for (const session of projection.providerSessions) {
+      // An errored session can still own a reusable live runtime.
+      if (session.status === "stopped") continue;
+      events.push({
+        id: yield* idAllocator.allocate.event({
+          threadId: command.threadId,
+          commandId: command.commandId,
+        }),
+        type: "provider-session.detached",
+        threadId: command.threadId,
+        driver: session.driver,
+        providerInstanceId: session.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          providerSessionId: session.id,
+          detachedAt: now,
+          reason,
+        },
+      });
+      effects.push({
+        id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: {
+          type: "provider-session.detach",
+          providerSessionId: session.id,
+          detail: reason,
+          revokeMcpCredential: true,
+        },
+      });
+    }
+    if (command.type === "thread.delete") {
+      effects.push({
+        id: `effect:${command.commandId}:scheduled-tasks.cleanup`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: { type: "scheduled-tasks.cleanup" },
+      });
+      effects.push({
+        id: `effect:${command.commandId}:terminal.cleanup`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: { type: "terminal.cleanup" },
+      });
+      effects.push({
+        id: `effect:${command.commandId}:preview.cleanup`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: { type: "preview.cleanup" },
+      });
+    }
+    const attachmentIds = Array.from(new Set(input.attachmentIds));
+    if (attachmentIds.length > 0) {
+      effects.push({
+        id: `effect:${command.commandId}:attachment.cleanup`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: { type: "attachment.cleanup", attachmentIds },
+      });
+    }
+    return { events, effects };
+  },
+);
+
 export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
@@ -182,60 +258,9 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   }
 
-  for (const session of projection.providerSessions) {
-    // An errored session can still own a reusable live runtime.
-    if (session.status === "stopped") continue;
-    yield* emitEvent({
-      type: "provider-session.detached",
-      threadId: command.threadId,
-      driver: session.driver,
-      providerInstanceId: session.providerInstanceId,
-      occurredAt: now,
-      payload: {
-        providerSessionId: session.id,
-        detachedAt: now,
-        reason: "Thread deleted.",
-      },
-    });
-    effects.push({
-      id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-      commandId: command.commandId,
-      threadId: command.threadId,
-      request: {
-        type: "provider-session.detach",
-        providerSessionId: session.id,
-        detail: "Thread deleted.",
-        revokeMcpCredential: true,
-      },
-    });
-  }
-  effects.push({
-    id: `effect:${command.commandId}:scheduled-tasks.cleanup`,
-    commandId: command.commandId,
-    threadId: command.threadId,
-    request: { type: "scheduled-tasks.cleanup" },
-  });
-  effects.push({
-    id: `effect:${command.commandId}:terminal.cleanup`,
-    commandId: command.commandId,
-    threadId: command.threadId,
-    request: { type: "terminal.cleanup" },
-  });
-  effects.push({
-    id: `effect:${command.commandId}:preview.cleanup`,
-    commandId: command.commandId,
-    threadId: command.threadId,
-    request: { type: "preview.cleanup" },
-  });
-  const attachmentIds = Array.from(new Set(input.attachmentIds));
-  if (attachmentIds.length > 0) {
-    effects.push({
-      id: `effect:${command.commandId}:attachment.cleanup`,
-      commandId: command.commandId,
-      threadId: command.threadId,
-      request: { type: "attachment.cleanup", attachmentIds },
-    });
-  }
+  const cleanup = yield* planConversationCleanup(input);
+  events.push(...cleanup.events);
+  effects.push(...cleanup.effects);
   effects.push({
     id: `effect:${command.commandId}:thread-content.purge`,
     commandId: command.commandId,

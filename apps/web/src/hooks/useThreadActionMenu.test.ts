@@ -158,6 +158,9 @@ vi.mock("./useSettings", () => ({
       timestampFormat: "12-hour",
     }),
 }));
+vi.mock("./useClearThread", () => ({
+  useClearThread: () => async () => recordEffect("clear-thread"),
+}));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
   useThreadActions: () =>

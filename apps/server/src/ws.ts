@@ -1642,11 +1642,10 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       ) {
         return yield* snapshotThenLive();
       }
-      // A deleted thread reads as gone: its replay starts at the deletion.
-      const deletion = replayed.findLastIndex((item) => item.event.type === "thread.deleted");
-      const replay = coalesceLiveUpdatedEvents(
-        deletion === -1 ? replayed : replayed.slice(deletion),
+      const reset = replayed.findLastIndex(
+        ({ event }) => event.type === "thread.deleted" || event.type === "thread.cleared",
       );
+      const replay = coalesceLiveUpdatedEvents(reset === -1 ? replayed : replayed.slice(reset));
       const plan = decideThreadResume({
         afterSequence: input.afterSequence,
         highWater,
@@ -2813,6 +2812,19 @@ export const layerWsRpc = (
                     });
                   }),
                 ),
+            ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.clearThread]: (input) =>
+          startup.enqueueCommand(threadManagement.clearThread(input)).pipe(
+            Effect.map(({ sequence }) => ({ sequence })),
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2DispatchCommandError({
+                  commandId: input.commandId,
+                  commandType: "thread.clear",
+                  message: userFacingDispatchErrorMessage(cause) ?? "Failed to clear thread",
+                  cause,
+                }),
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),

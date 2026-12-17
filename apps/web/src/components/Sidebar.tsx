@@ -1,3 +1,4 @@
+import { useClearThread } from "~/hooks/useClearThread";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -1025,6 +1026,7 @@ export default function Sidebar({
     archiveThread,
     deleteThread,
   } = useThreadActions();
+  const clearThread = useClearThread();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -3399,6 +3401,9 @@ export default function Sidebar({
             return;
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+            return;
+          case "clear-thread":
+            await clearThread(threadRef);
             return;
           case "archive": {
             if (confirmThreadArchive) {

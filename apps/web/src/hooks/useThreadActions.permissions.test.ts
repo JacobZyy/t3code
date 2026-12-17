@@ -124,6 +124,7 @@ vi.mock("../state/use-atom-query-runner", () => ({
 }));
 vi.mock("../state/orchestration", () => ({
   orchestrationEnvironment: {
+    clearThread: "clearThread",
     archivedShellSnapshot: "archivedShellSnapshot",
     threadFamily: "threadFamily",
     worktreeThreadIds: "worktreeThreadIds",
@@ -176,14 +177,18 @@ vi.mock("../components/Sidebar.logic", () => ({
   getFallbackThreadIdAfterDelete: () => null,
   pinOrderKeyBetween: () => "a",
 }));
-vi.mock("../composerDraftStore", () => ({
-  useComposerDraftStore: (select: (store: unknown) => unknown) =>
-    select({
-      clearDraftThread: (ref: ScopedThreadRef) =>
-        state.localEffects.push(`clear-draft:${ref.threadId}`),
-      clearProjectDraftThreadById: () => state.localEffects.push("clear-project-draft"),
+vi.mock("../composerDraftStore", () => {
+  const store = {
+    clearDraftThread: (ref: ScopedThreadRef) =>
+      state.localEffects.push(`clear-draft:${ref.threadId}`),
+    clearProjectDraftThreadById: () => state.localEffects.push("clear-project-draft"),
+  };
+  return {
+    useComposerDraftStore: Object.assign((select: (store: unknown) => unknown) => select(store), {
+      getState: () => store,
     }),
-}));
+  };
+});
 vi.mock("../terminalUiStateStore", () => ({
   useTerminalUiStateStore: (select: (store: unknown) => unknown) =>
     select({
@@ -237,6 +242,7 @@ vi.mock("./useSettings", () => ({
     }),
 }));
 
+import { useClearThread } from "./useClearThread";
 import { useThreadActions } from "./useThreadActions";
 
 function seedThreadPanelState(ref: ScopedThreadRef) {
@@ -391,6 +397,31 @@ describe("thread action permissions", () => {
       ]);
     },
   );
+
+  it("clears only the confirmed thread draft after a successful permanent clear", async () => {
+    const clear = useClearThread();
+    state.confirm.mockResolvedValueOnce(false);
+    await clear(target);
+    expect(state.confirm).toHaveBeenCalledWith(expect.stringContaining("permanently deletes"), {
+      variant: "destructive",
+    });
+    await clear(target);
+    expect(state.requests).toEqual([]);
+    expect(state.localEffects).toEqual([]);
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    await clear(target);
+    expect(state.requests).toEqual([
+      {
+        action: "clearThread",
+        environmentId: secondary,
+        input: { threadId: target.threadId, commandId: expect.any(String) },
+      },
+    ]);
+    expect(state.localEffects).toEqual([
+      `release-uploads:${target.threadId}`,
+      `clear-draft:${target.threadId}`,
+    ]);
+  });
 
   it("names an archived thread in its delete confirmation and preserves it on cancel", async () => {
     state.threads = [];

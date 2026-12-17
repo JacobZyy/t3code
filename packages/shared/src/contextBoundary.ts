@@ -1,10 +1,39 @@
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
   OrchestrationV2ContextTransfer,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   ScheduledTaskId,
 } from "@t3tools/contracts";
+
+export function emptyThreadProjection<
+  Init extends Pick<
+    Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
+    "payload" | "occurredAt"
+  >,
+>(event: Init): OrchestrationV2ThreadProjection {
+  return {
+    thread: event.payload,
+    runs: [],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    providerSessions: [],
+    providerThreads: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    plans: [],
+    turnItems: [],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    visibleTurnItems: [],
+    updatedAt: event.occurredAt,
+  };
+}
 
 export type ContextBoundaryRun = Pick<
   OrchestrationV2Run,

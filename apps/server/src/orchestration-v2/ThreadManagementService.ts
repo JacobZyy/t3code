@@ -453,6 +453,7 @@ export interface ThreadManagementServiceShape {
   readonly ensureLegacyTranscript: (
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
+  readonly clearThread: ThreadManagementServiceShape["clearContext"];
   readonly clearContext: (input: {
     threadId: ThreadId;
     commandId: CommandId;
@@ -2330,6 +2331,9 @@ const make = Effect.gen(function* () {
     hasUnsettledCheckpointCapture: orchestrator.hasUnsettledCheckpointCapture,
     hasUnreadSteer: orchestrator.hasUnreadSteer,
     awaitActiveSteerDelivery: orchestrator.awaitActiveSteerDelivery,
+    clearThread: Effect.fn("ThreadManagementService.clearThread")((input) =>
+      dispatch({ ...input, type: "thread.clear" }),
+    ),
     clearContext: Effect.fn("ThreadManagementService.clearContext")((input) =>
       dispatch({ ...input, type: "thread.context.clear" }),
     ),
