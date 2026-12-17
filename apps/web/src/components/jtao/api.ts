@@ -62,6 +62,7 @@ const JtaoBackendStatusSchema = Schema.Struct({
 });
 
 export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiError", {
+  code: Schema.optional(Schema.String),
   detail: Schema.String,
   status: Schema.Number,
   backendStatus: Schema.optional(JtaoBackendStatusSchema),

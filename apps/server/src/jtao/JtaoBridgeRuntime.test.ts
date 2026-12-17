@@ -329,6 +329,7 @@ it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoBridgeHttp", (i
       const response = yield* request(url, { as: "read" });
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/png");
+      expect(response.headers.get("cache-control")).toBe("private, max-age=300");
       expect(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(png);
       expect(String(upstream.mock.calls[0]![0])).toBe(`${origin}/api${path}`);
     }),

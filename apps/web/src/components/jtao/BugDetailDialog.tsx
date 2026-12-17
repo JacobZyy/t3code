@@ -32,8 +32,9 @@ import {
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { fetchBugDetail, fetchBugImage, triageBug } from "./bugApi";
-import { useBugDialogData } from "./bugStore";
+import { isJtaoApiError } from "./api";
+import { fetchBugImage, triageBug } from "./bugApi";
+import { directBugImages, useBugDetail } from "./bugStore";
 import type {
   BugCardRecord,
   BugCommentItem,
@@ -158,26 +159,35 @@ function BugDetailImage({
 }) {
   const gt = useGT();
   const label = gt`Preview image ${{ number: position + 1 }}`;
-  const [src, setSrc] = useState<string | null>();
+  const [src, setSrc] = useState<string | null | undefined>(() =>
+    directBugImages.has(url) ? url : undefined,
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The bridge request and its object URL live only while this screenshot is mounted.
   useEffect(() => {
+    if (directBugImages.has(url)) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
-    void fetchBugImage(bugId, index, controller.signal)
+    void fetchBugImage(bugId, index, url, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
         setSrc(objectUrl);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setSrc(null);
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        const fallback =
+          isJtaoApiError(cause) &&
+          (cause.status === 422 ||
+            cause.status === 502 ||
+            cause.code === "unsupported_resource_type");
+        setSrc(fallback ? url : null);
       });
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [bugId, index]);
+  }, [bugId, index, url]);
 
   if (src === undefined) {
     return (
@@ -192,6 +202,7 @@ function BugDetailImage({
       <Button
         variant="outline"
         size="xs"
+        title={gt`Sign in to Feishu Project in your browser to view this attachment.`}
         render={<a href={url} target="_blank" rel="noreferrer" />}
       >
         <ImageIcon aria-hidden />
@@ -207,7 +218,13 @@ function BugDetailImage({
           src={src}
           alt={label}
           className="max-h-60 w-full cursor-zoom-in rounded-md border border-border bg-muted/30 object-contain"
-          onError={() => setSrc(null)}
+          onLoad={() => {
+            if (src === url) directBugImages.add(url);
+          }}
+          onError={() => {
+            if (src === url) directBugImages.delete(url);
+            setSrc(src === url ? null : url);
+          }}
         />
       </DialogTrigger>
       <DialogPopup
@@ -331,7 +348,7 @@ export function BugDetailDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { loading, data, error, refresh } = useBugDialogData(selectedCard.id, fetchBugDetail);
+  const { loading, refreshing, detail: data, error, refresh } = useBugDetail(selectedCard.id);
   const [triaging, setTriaging] = useState(false);
   // Link changes don't bump the bug timestamp. Prefer the streaming overview on ties.
   const card =
@@ -357,7 +374,9 @@ export function BugDetailDialog({
   const fields = detail?.displayFields ?? [];
   const assignees = detail?.operators?.map(userName).filter(Boolean).join(", ");
   const operators = detail?.currentOperators?.map(userName).filter(Boolean).join(", ");
-  const description = detail?.cleanDescription ?? card.description;
+  const description =
+    detail?.cleanDescription ??
+    card.description.replace(/<!--[\s\S]*?-->|!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "").trim();
   const images = new Map<string, number>();
   for (const [index, url] of (detail?.imageUrls ?? []).entries()) {
     if (isBugLink(url) && !images.has(url)) images.set(url, index);
@@ -427,7 +446,7 @@ export function BugDetailDialog({
               <T>Loading Feishu details…</T>
             </div>
           )}
-          {(detailError || (!loading && !detail && card.meegleWorkItemId)) && (
+          {!detail && (detailError || (!loading && card.meegleWorkItemId)) && (
             <Alert variant="warning" size="compact">
               <AlertTitle>
                 <T>Feishu details unavailable. Showing local bug data.</T>
@@ -437,9 +456,31 @@ export function BugDetailDialog({
           )}
           <div className="space-y-4 text-sm wrap-anywhere">
             <section className="space-y-2 rounded-lg border border-border bg-muted/35 p-3">
-              <h3 className="font-medium">
-                <T>Feishu Project</T>
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="flex-1 font-medium">
+                  <T>Feishu Project</T>
+                </h3>
+                {refreshing && (
+                  <span
+                    role="status"
+                    className="text-xs text-muted-foreground"
+                  >{gt`Refreshing…`}</span>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt`Refresh`}
+                  disabled={loading || refreshing}
+                  onClick={refresh}
+                >
+                  <RefreshCwIcon aria-hidden />
+                </Button>
+              </div>
+              {detail && detailError && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  <T>Refresh failed.</T> {detailError}
+                </p>
+              )}
               <dl className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
                 <DetailField label={gt`Reporter`}>
                   {userName(detail?.reporter) || card.reporter}

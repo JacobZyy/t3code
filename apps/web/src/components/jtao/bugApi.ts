@@ -1,3 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
+
 import { fetchJtaoEndpoint, JtaoApiError, readJtaoEventStream } from "./api";
 import type {
   BotRegistrationStatus,
@@ -29,10 +32,14 @@ async function requestBugEndpoint(
   const response = await fetchJtaoEndpoint(`${API_PREFIX}${path}`, init, searchParams);
   if (response.ok) return response;
 
-  const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+  const payload = (await response.json().catch(() => null)) as {
+    error?: unknown;
+    code?: unknown;
+  } | null;
   throw new JtaoApiError({
     detail: typeof payload?.error === "string" ? payload.error : `HTTP ${response.status}`,
     status: response.status,
+    ...(typeof payload?.code === "string" ? { code: payload.code } : {}),
   });
 }
 
@@ -58,15 +65,29 @@ export function fetchBugOverview(): Promise<BugOverviewSnapshot> {
   return requestJson("/bugs/overview");
 }
 
-export function fetchBugDetail(bugId: string, signal?: AbortSignal): Promise<BugDetailResponse> {
-  return requestJson("/bugs/detail", { signal: signal ?? null }, { bugId });
+export function fetchBugDetail(
+  bugId: string,
+  options?: { refresh?: boolean; signal?: AbortSignal },
+): Promise<BugDetailResponse> {
+  return requestJson(
+    "/bugs/detail",
+    { signal: options?.signal ?? null },
+    options?.refresh ? { bugId, refresh: "1" } : { bugId },
+  );
 }
 
-export function fetchBugImage(bugId: string, index: number, signal?: AbortSignal): Promise<Blob> {
+export function fetchBugImage(
+  bugId: string,
+  index: number,
+  url: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  // An index can be reused after refresh. Keep signed attachment URLs out of proxy logs.
+  const version = bytesToHex(sha256(new TextEncoder().encode(url)));
   return requestBugEndpoint(
     "/bugs/image",
     { signal: signal ?? null },
-    { bugId, index: String(index) },
+    { bugId, index: String(index), version },
   ).then((res) => res.blob());
 }
 

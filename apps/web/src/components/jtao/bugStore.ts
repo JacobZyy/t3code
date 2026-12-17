@@ -1,8 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { isJtaoApiError } from "./api";
-import { fetchBugOverview, fetchBugResolveFields, streamBugOverview } from "./bugApi";
+import {
+  fetchBugDetail,
+  fetchBugOverview,
+  fetchBugResolveFields,
+  streamBugOverview,
+} from "./bugApi";
 import type {
+  BugDetailResponse,
   BugOverviewSnapshot,
   BugResolveFieldsResponse,
   BugResolveFieldSpec,
@@ -21,6 +27,15 @@ const initialState: BugStoreState = { snapshot: null, connection: "idle", error:
 let state = initialState;
 const listeners = new Set<() => void>();
 const resolveFieldCache = new Map<string, BugResolveFieldsResponse>();
+const bugDetailCache = new Map<string, BugDetailResponse>();
+export const directBugImages = new Set<string>();
+let cacheGeneration = 0;
+function clearBugCaches() {
+  cacheGeneration++;
+  resolveFieldCache.clear();
+  bugDetailCache.clear();
+  directBugImages.clear();
+}
 let streamController: AbortController | undefined;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let reconnectDelayMs = RECONNECT_MIN_MS;
@@ -53,7 +68,7 @@ async function followStream(controller: AbortController): Promise<void> {
   const error = failure instanceof Error ? failure.message : String(failure);
   if (isJtaoApiError(failure) && (failure.status === 401 || failure.status === 403)) {
     refreshId++;
-    resolveFieldCache.clear();
+    clearBugCaches();
     publish({ snapshot: null, connection: "error", error });
     return;
   }
@@ -86,7 +101,7 @@ function subscribe(listener: () => void): () => void {
     streamController = undefined;
     controller?.abort();
     refreshId++;
-    resolveFieldCache.clear();
+    clearBugCaches();
     state = initialState;
   };
 }
@@ -174,33 +189,69 @@ export function useBugResolveFields(
   };
 }
 
-export function useBugDialogData<T>(
-  bugId: string,
-  load: (id: string, signal: AbortSignal) => Promise<T>,
-) {
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ revision: number; data?: T; error?: string }>();
+interface DetailState {
+  bugId: string;
+  detail: BugDetailResponse | undefined;
+  request?: "load" | "refresh";
+  error?: string;
+}
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel stale bridge requests when the dialog refreshes or closes.
+function initialDetail(bugId: string): DetailState {
+  const detail = bugDetailCache.get(bugId);
+  return { bugId, detail, request: detail ? "refresh" : "load" };
+}
+
+export function useBugDetail(bugId: string) {
+  const [result, setResult] = useState(() => initialDetail(bugId));
+  if (result.bugId !== bugId) setResult(initialDetail(bugId));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel bridge reads when switching bugs or closing the dialog.
   useEffect(() => {
+    const { detail, request } = result;
+    if (!request) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void load(bugId, signal).then(
-      (data) => {
-        if (!signal.aborted) setResult({ revision, data });
+    const generation = cacheGeneration;
+    function fail(message: string) {
+      if (signal.aborted || generation !== cacheGeneration) return;
+      setResult({ bugId, detail, error: message });
+    }
+    void fetchBugDetail(bugId, { signal, refresh: request === "refresh" }).then(
+      (response) => {
+        if (signal.aborted || generation !== cacheGeneration) return;
+        if (!response.ok || (detail?.detail && response.detailError && !response.detail)) {
+          fail(response.detailError ?? "");
+          return;
+        }
+        if (response.detail) bugDetailCache.set(bugId, response);
+        if (request === "load" && response.cached) {
+          setResult({ bugId, detail: response, request: "refresh" });
+        } else {
+          setResult({ bugId, detail: response });
+        }
       },
       (cause: unknown) => {
-        if (!signal.aborted)
-          setResult({ revision, error: cause instanceof Error ? cause.message : String(cause) });
+        if (signal.aborted || generation !== cacheGeneration) return;
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (isJtaoApiError(cause) && (cause.status === 401 || cause.status === 403)) {
+          clearBugCaches();
+          setResult({ bugId, detail: undefined, error: message });
+        } else fail(message);
       },
     );
     return () => controller.abort();
-  }, [bugId, load, revision]);
+  }, [bugId, result]);
+
+  const { detail, request, error } = result;
 
   return {
-    loading: result?.revision !== revision,
-    data: result?.data,
-    error: result?.error,
-    refresh: () => setRevision((current) => current + 1),
+    detail,
+    loading: Boolean(request && !detail),
+    refreshing: Boolean(request && detail),
+    error,
+    refresh: () =>
+      setResult((current) =>
+        current.bugId === bugId ? { bugId, detail: current.detail, request: "refresh" } : current,
+      ),
   };
 }

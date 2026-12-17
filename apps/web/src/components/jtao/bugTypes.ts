@@ -212,6 +212,8 @@ export interface BugMeegleDetail {
 }
 
 export interface BugDetailResponse {
+  readonly cached?: boolean;
+  readonly fetchedAt?: string;
   readonly ok: boolean;
   readonly card: BugCardRecord;
   readonly detail?: BugMeegleDetail;

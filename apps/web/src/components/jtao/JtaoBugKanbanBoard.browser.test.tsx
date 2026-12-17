@@ -738,7 +738,10 @@ it("shows a proxied screenshot inline and reuses it in the lightbox until the bu
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
   const request = load.mock.calls[0]![0];
   expect(request.method).toBe("GET");
-  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}&index=0`);
+  const params = new URL(request.url).searchParams;
+  expect(params.get("bugId")).toBe(BUG.id);
+  expect(params.get("index")).toBe("0");
+  expect(params.get("version")).toBeTruthy();
 
   const canvas = new OffscreenCanvas(960, 540);
   canvas.getContext("2d")!.fillRect(0, 0, 960, 540);
@@ -766,11 +769,137 @@ it("shows a proxied screenshot inline and reuses it in the lightbox until the bu
   expect(revoke).toHaveBeenCalledWith(src);
 });
 
+it("shows cached details during refresh, preserves them on failure and revalidates on reopen", async () => {
+  await page.viewport(1280, 900);
+  const live = Promise.withResolvers<Response>();
+  const reply = (cleanDescription: string, cached: boolean) =>
+    Response.json({
+      ok: true,
+      card: BUG,
+      cached,
+      detail: { workItemId: "42", cleanDescription },
+    });
+  const requests: string[] = [];
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/detail": (request) => {
+      requests.push(new URL(request.url).search);
+      switch (requests.length) {
+        case 1:
+          return reply("SQLite description", true);
+        case 2:
+          return live.promise;
+        case 3:
+          return reply("Updated description", false);
+        default:
+          return Response.json({ error: "Still offline" }, { status: 502 });
+      }
+    },
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  const open = screen.getByRole("button", { name: BUG.title });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  await expect.element(dialog.getByText("SQLite description")).toBeVisible();
+  await expect.element(dialog.getByText("Refreshing…")).toBeVisible();
+  live.resolve(Response.json({ error: "Bridge offline" }, { status: 502 }));
+  await expect.element(dialog.getByText(/Bridge offline/)).toBeVisible();
+  await expect.element(dialog.getByText("SQLite description")).toBeVisible();
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.element(dialog.getByText("Updated description")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await open.click();
+  await expect.element(dialog.getByText(/Still offline/)).toBeVisible();
+  await expect.element(dialog.getByText("Updated description")).toBeVisible();
+  const query = `?bugId=${BUG.id}`;
+  const refresh = query + "&refresh=1";
+  expect(requests).toEqual([query, refresh, refresh, refresh]);
+});
+
+it("tries the original after a corrupt proxy image and invalidates replaced screenshots", async () => {
+  await page.viewport(1280, 900);
+  const original = new URL("/favicon-32x32.png", location.href).href;
+  const replacement = original + "?replacement";
+  const versions: Array<string | null> = [];
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/detail": (request) =>
+      Response.json({
+        ok: true,
+        card: BUG,
+        detail: {
+          workItemId: "42",
+          imageUrls: [new URL(request.url).searchParams.has("refresh") ? replacement : original],
+        },
+      }),
+    "/api/jtao-bridge/bugs/image": (request) => {
+      versions.push(new URL(request.url).searchParams.get("version"));
+      return new Response("corrupt", { headers: { "Content-Type": "image/png" } });
+    },
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  await screen.getByRole("button", { name: BUG.title }).click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  const image = dialog.getByRole("img", { name: "Preview image 1" });
+  await expect.element(image).toHaveAttribute("src", original);
+  await (image.element() as HTMLImageElement).decode();
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.element(image).toHaveAttribute("src", replacement);
+  await (image.element() as HTMLImageElement).decode();
+  expect(versions).toHaveLength(2);
+  expect(versions[1]).not.toBe(versions[0]);
+});
+
+it("uses a browser image with lightbox for unsupported attachments without repeating the live read", async () => {
+  await page.viewport(1280, 900);
+  const original = new URL("/favicon-32x32.png", location.href).href;
+  const detail = vi.fn(() =>
+    Response.json({
+      ok: true,
+      cached: false,
+      card: BUG,
+      detail: { workItemId: "42", imageUrls: [original] },
+    }),
+  );
+  const proxy = vi.fn(() => Response.json({ code: "unsupported_resource_type" }, { status: 422 }));
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/detail": detail,
+    "/api/jtao-bridge/bugs/image": proxy,
+  });
+  await using screen = await render(
+    <JtaoBugKanbanBoard focusedBugId={undefined} canOperate={false} />,
+  );
+  const open = screen.getByRole("button", { name: BUG.title });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: BUG.title });
+  const image = dialog.getByRole("img", { name: "Preview image 1" });
+  await expect.element(image).toHaveAttribute("src", original);
+  await (image.element() as HTMLImageElement).decode();
+  await image.click();
+  const preview = page.getByRole("dialog", { name: "Expanded image preview" });
+  await expect.element(preview.getByRole("img")).toHaveAttribute("src", original);
+  expect(detail).toHaveBeenCalledTimes(1);
+  await preview.getByRole("button", { name: "Close image preview" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await open.click();
+  await expect.element(image).toHaveAttribute("src", original);
+  expect(proxy).toHaveBeenCalledTimes(1);
+  image.element().dispatchEvent(new Event("error"));
+  await expect
+    .element(dialog.getByRole("link", { name: "Preview image 1" }))
+    .toHaveAttribute("href", original);
+});
+
 it("opens an outside-ownership bug with live Feishu fields, ordered comments, and local actions", async () => {
   await page.viewport(1440, 960);
   const card: BugCard = {
     ...BUG,
     columnStatus: "out_of_scope",
+    description: "Local summary ![screen](https://example.com/a.png)<!-- secret -->",
     boundaryVerdict: "out_of_scope_backend",
     boundaryReason: "The API dropped the selected variant.",
     meegleStoryId: "123",
@@ -778,7 +907,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     linkedWorkItems: [ACTIVE_LINK],
   };
   const storyUrl = "https://project.feishu.cn/commerce/story/detail/123";
-  const imageUrl = "https://example.com/checkout.png";
+  const imageUrl = new URL("/manifest.webmanifest", location.href).href;
   const snapshot = {
     ...bugSnapshot([card]),
     projects: [
@@ -808,6 +937,7 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
   await article.getByRole("button", { name: card.title }).click();
   const dialog = page.getByRole("dialog", { name: card.title });
   await expect.element(dialog.getByRole("status")).toHaveTextContent("Loading Feishu details…");
+  await expect.element(dialog.getByText("Local summary", { exact: true })).toBeVisible();
   const request = detail.mock.calls[0]![0];
   expect(request.method).toBe("GET");
   expect(new URL(request.url).searchParams.get("bugId")).toBe(card.id);
@@ -867,6 +997,9 @@ it("opens an outside-ownership bug with live Feishu fields, ordered comments, an
     .toHaveAttribute("href", storyUrl);
   const fallback = dialog.getByRole("link", { name: "Preview image 1" });
   await expect.element(fallback).toHaveAttribute("href", imageUrl);
+  await expect
+    .element(fallback)
+    .toHaveAttribute("title", "Sign in to Feishu Project in your browser to view this attachment.");
   await expect.element(fallback).toHaveAttribute("target", "_blank");
   expect(image).toHaveBeenCalledTimes(1);
   expect(new URL(image.mock.calls[0]![0].url).searchParams.get("index")).toBe("1");

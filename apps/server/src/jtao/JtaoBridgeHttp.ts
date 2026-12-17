@@ -91,11 +91,14 @@ const handler = Effect.fn("JtaoBridgeHttp.handle")(
     const sessions = yield* SessionStore.SessionStore;
     const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(Effect.ignore);
     const contentType = response.headers["content-type"];
+    const cacheImage = path === "/bugs/image" && response.status >= 200 && response.status < 300;
     return HttpServerResponse.stream(response.stream.pipe(Stream.interruptWhen(invalidated)), {
       status: response.status,
       ...(contentType ? { contentType } : {}),
       headers: {
-        "cache-control": "no-store, no-transform",
+        ...(cacheImage
+          ? { "cache-control": "private, max-age=300", vary: "Authorization, Cookie" }
+          : { "cache-control": "no-store, no-transform" }),
         "x-accel-buffering": "no",
         "x-content-type-options": "nosniff",
         "content-security-policy": "default-src 'none'; sandbox",
