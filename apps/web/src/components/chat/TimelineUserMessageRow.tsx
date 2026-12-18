@@ -1,4 +1,4 @@
-import { ContextTurn } from "./ContextTurn";
+import { useContextTurn } from "./ContextTurn";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -333,6 +333,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const turn = useContextTurn(row);
   const specialRow =
     ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock
@@ -353,18 +354,33 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       {item?.type === "user_message" && item.freshContext ? (
         <FreshSessionRow rowId={row.id} />
       ) : null}
-      <ContextTurn row={row}>
+      <div className="group/context relative">
         {specialRow ? (
           <>
-            {specialRow}
-            {note ? <div className="flex justify-end pe-1 pt-1">{note}</div> : null}
+            <div className={turn.excluded ? "opacity-50" : undefined}>{specialRow}</div>
+            {note || turn.actions ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 pe-1 pt-1">
+                {note}
+                {turn.actions && (
+                  <div
+                    className={
+                      turn.excluded
+                        ? undefined
+                        : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/context:opacity-100"
+                    }
+                  >
+                    {turn.actions}
+                  </div>
+                )}
+              </div>
+            ) : null}
           </>
         ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-          <AutomationMessageRow row={row} note={note} />
+          <AutomationMessageRow row={row} note={note} turn={turn} />
         ) : (
-          <UserTimelineRow row={row} note={note} />
+          <UserTimelineRow row={row} note={note} turn={turn} />
         )}
-      </ContextTurn>
+      </div>
     </>
   );
 }
@@ -415,7 +431,9 @@ function ThreadMovedRow(props: {
 function AutomationMessageRow({
   row,
   note,
+  turn,
 }: {
+  turn: ReturnType<typeof useContextTurn>;
   row: Extract<TimelineRow, { kind: "message" }>;
   note: ReactNode;
 }) {
@@ -447,6 +465,7 @@ function AutomationMessageRow({
         className={cn(
           "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
+          turn.excluded && "opacity-50",
           expanded && "w-full",
         )}
         data-user-message-bubble=""
@@ -475,38 +494,44 @@ function AutomationMessageRow({
       <UserMessageProjectedStatus row={row} />
       {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
       {expanded ? (
-        <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
-          <div className="flex shrink-0 items-center gap-2">
-            {scheduledTaskId ? (
-              <Link
-                to="/settings/scheduled-tasks"
-                search={{ environmentId: ctx.activeThreadEnvironmentId, taskId: scheduledTaskId }}
-                className="rounded-sm text-xs text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <T>Open automation</T>
-              </Link>
-            ) : null}
-            <TimelineRowTimestamp
-              createdAt={row.message.createdAt}
-              timestampFormat={ctx.timestampFormat}
-              alwaysVisible
-            />
-            <div className="flex items-center gap-0.5">
-              {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
-              )}
-              <MessageCopyButton text={text} variant="ghost" />
-              {promptLink !== null && (
-                <MessageCopyButton
-                  text={promptLink}
-                  label={gt`Copy prompt link`}
-                  icon={LinkIcon}
-                  variant="ghost"
-                />
-              )}
-            </div>
+        <div
+          className={cn(
+            "flex max-w-full flex-wrap items-center justify-end gap-2 pe-1",
+            actionsRevealClassName(turn.excluded),
+          )}
+        >
+          {scheduledTaskId ? (
+            <Link
+              to="/settings/scheduled-tasks"
+              search={{ environmentId: ctx.activeThreadEnvironmentId, taskId: scheduledTaskId }}
+              className="rounded-sm text-xs text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <T>Open automation</T>
+            </Link>
+          ) : null}
+          <TimelineRowTimestamp
+            createdAt={row.message.createdAt}
+            timestampFormat={ctx.timestampFormat}
+            alwaysVisible
+          />
+          <div className="flex flex-wrap items-center justify-end gap-0.5">
+            {typeof revertTurnCount === "number" && (
+              <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+            )}
+            <MessageCopyButton text={text} variant="ghost" />
+            {promptLink !== null && (
+              <MessageCopyButton
+                text={promptLink}
+                label={gt`Copy prompt link`}
+                icon={LinkIcon}
+                variant="ghost"
+              />
+            )}
+            {turn.actions}
           </div>
         </div>
+      ) : turn.actions ? (
+        <div className={actionsRevealClassName(turn.excluded)}>{turn.actions}</div>
       ) : null}
     </div>
   );
@@ -582,7 +607,9 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
 function UserTimelineRow({
   row,
   note,
+  turn,
 }: {
+  turn: ReturnType<typeof useContextTurn>;
   row: Extract<TimelineRow, { kind: "message" }>;
   note: ReactNode;
 }) {
@@ -1000,15 +1027,10 @@ function UserTimelineRow({
     ) : null;
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
-  // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  // bubble. The persistent excluded badge needs the full footer width.
+  const floatActions = row.groupedWithNext === true && !coarsePointer && !turn.excluded;
   const messageActions = (
-    <div
-      className={cn(
-        "flex items-center justify-end gap-x-2 gap-y-0.5",
-        floatActions ? "flex-wrap" : "shrink-0",
-      )}
-    >
+    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
       {folded && senderRef && canOpenSender ? (
         <InlineButton
           onClick={() => ctx.onOpenThread(senderRef.threadId, senderRef.environmentId)}
@@ -1029,7 +1051,7 @@ function UserTimelineRow({
           m,
         )}
       </SharedTooltipTrigger>
-      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+      <div className="flex flex-wrap items-center justify-end gap-0.5">
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}
@@ -1054,20 +1076,21 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        {turn.actions}
       </div>
     </div>
   );
   const footerActions =
-    !folded || expanded ? (
+    !folded || expanded || turn.actions ? (
       <div
         className={cn(
           "flex justify-end",
-          note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          note ? "max-w-full shrink-0" : "w-full @min-[26rem]:max-w-[80%] pe-1",
           floatActions && "@min-[37rem]:hidden",
-          ACTIONS_REVEAL_CLASS_NAME,
+          actionsRevealClassName(turn.excluded),
         )}
       >
-        {messageActions}
+        {folded && !expanded ? turn.actions : messageActions}
       </div>
     ) : null;
   const intent = row.message.inputIntent;
@@ -1099,7 +1122,7 @@ function UserTimelineRow({
         />
       ) : null}
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className={cn("flex max-w-[80%] justify-end", turn.excluded && "opacity-50")}>
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>
             {gt({ context: "author of the user's own message" })`You`}
@@ -1109,7 +1132,7 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          className={cn("flex max-w-[80%] flex-col items-end gap-1", turn.excluded && "opacity-50")}
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : (
@@ -1133,6 +1156,7 @@ function UserTimelineRow({
         grouped={Boolean(row.groupedWithPrevious || row.groupedWithNext)}
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
+          turn.excluded && "opacity-50",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
@@ -1325,7 +1349,7 @@ function UserTimelineRow({
           <div
             className={cn(
               "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
-              ACTIONS_REVEAL_CLASS_NAME,
+              actionsRevealClassName(false),
             )}
           >
             {messageActions}
@@ -1367,8 +1391,11 @@ function UserTimelineRow({
   );
 }
 
-const ACTIONS_REVEAL_CLASS_NAME =
-  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+function actionsRevealClassName(excluded: boolean) {
+  return excluded
+    ? "items-center text-xs tabular-nums"
+    : "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+}
 
 function UserMessageIntentMarker({
   intent,

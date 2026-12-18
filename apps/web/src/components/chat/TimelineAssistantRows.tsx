@@ -1,4 +1,4 @@
-import { ContextTurn } from "./ContextTurn";
+import { useContextTurn } from "./ContextTurn";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -100,6 +100,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
+  const { excluded, actions } = useContextTurn(row);
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
@@ -108,10 +109,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       : text;
 
   return (
-    <ContextTurn row={row}>
-      <div className="relative min-w-0 px-1 py-0.5">
-        <AssistantAvatarRow row={row}>
-          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+    <div className="relative min-w-0 px-1 py-0.5">
+      <AssistantAvatarRow row={row}>
+        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        <div className={excluded ? "opacity-50" : undefined}>
           {renderAssistantContent(
             ctx.assistantBubbleMode,
             row,
@@ -161,25 +162,30 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               </AssistantCitationSource>
             </div>,
           )}
-          {!row.showAssistantMeta &&
-          !row.assistantMetaBelow &&
-          row.projectedItem?.item.status === "interrupted" ? (
-            <div className="mt-1.5 flex">
-              <AssistantStatusBadge status="interrupted" />
-            </div>
-          ) : null}
-          {row.showAssistantMeta ? (
-            <AssistantMessageMeta
-              className="mt-1.5"
-              projectedItem={row.projectedItem}
-              message={row.message}
-              showCopyButton={row.showAssistantCopyButton}
-              copyStreaming={row.assistantCopyStreaming}
-            />
-          ) : null}
-        </AssistantAvatarRow>
-      </div>
-    </ContextTurn>
+        </div>
+        {!row.showAssistantMeta &&
+        !row.assistantMetaBelow &&
+        row.projectedItem?.item.status === "interrupted" ? (
+          <div className="mt-1.5 flex">
+            <AssistantStatusBadge status="interrupted" />
+          </div>
+        ) : null}
+        {row.contextActionsOnly && actions ? (
+          <div className={cn("mt-1.5 flex", !excluded && ASSISTANT_ACTIONS_REVEAL)}>{actions}</div>
+        ) : null}
+        {row.showAssistantMeta ? (
+          <AssistantMessageMeta
+            className="mt-1.5"
+            contextActions={actions}
+            alwaysVisible={excluded}
+            projectedItem={row.projectedItem}
+            message={row.message}
+            showCopyButton={row.showAssistantCopyButton}
+            copyStreaming={row.assistantCopyStreaming}
+          />
+        ) : null}
+      </AssistantAvatarRow>
+    </div>
   );
 }
 
@@ -281,9 +287,11 @@ export function AssistantMetaTimelineRow({
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const { actions } = useContextTurn(row);
   return (
     <div className="px-1">
       <AssistantMessageMeta
+        contextActions={actions}
         className={cn(
           "mt-0.5",
           ctx.showAssistantAvatar && ctx.avatarPlacement === "inline" && "ps-10",
@@ -298,12 +306,16 @@ export function AssistantMetaTimelineRow({
   );
 }
 
+const ASSISTANT_ACTIONS_REVEAL =
+  "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100";
+
 function AssistantMessageMeta({
   className,
   projectedItem,
   message,
   showCopyButton,
   copyStreaming,
+  contextActions,
   alwaysVisible = false,
 }: {
   className?: string;
@@ -311,6 +323,7 @@ function AssistantMessageMeta({
   message: ChatMessage;
   showCopyButton: boolean;
   copyStreaming: boolean;
+  contextActions: ReactNode;
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -319,10 +332,8 @@ function AssistantMessageMeta({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
-        alwaysVisible
-          ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+        "@container flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums transition-opacity duration-200",
+        !alwaysVisible && ASSISTANT_ACTIONS_REVEAL,
         className,
       )}
     >
@@ -343,6 +354,7 @@ function AssistantMessageMeta({
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
       )}
+      {contextActions}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}

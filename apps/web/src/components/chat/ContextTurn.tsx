@@ -1,9 +1,23 @@
-import { use, type ReactNode } from "react";
 import type { RunId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { Button } from "../ui/button";
+import { Link2Icon, Link2OffIcon, MessageSquareOffIcon, MessageSquarePlusIcon } from "lucide-react";
+import { use } from "react";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TimelineRowActivityCtx, TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+
+export function useContextTurn(row: Extract<TimelineRow, { kind: "message" | "assistant-meta" }>) {
+  const { excludedRunIds, onSetRunsExcluded, replyChainIndex } = use(TimelineRowCtx);
+  const id = row.projectedItem?.item.runId ?? row.message.runId;
+  const excluded = id ? (excludedRunIds?.has(id) ?? false) : false;
+  const inCurrentContext = id ? (replyChainIndex?.sizeByRunId.has(id) ?? false) : false;
+  const actions =
+    id && (excluded || (onSetRunsExcluded && inCurrentContext)) ? (
+      <ContextTurnActions id={id} excluded={excluded} inCurrentContext={inCurrentContext} />
+    ) : null;
+  return { excluded, actions };
+}
 
 function ContextTurnActions({
   id,
@@ -17,83 +31,66 @@ function ContextTurnActions({
   const { onSetRunsExcluded, replyChainIndex, hasOlderHistory } = use(TimelineRowCtx);
   const { isWorking } = use(TimelineRowActivityCtx);
   const gt = useGT();
-  const canMutate = !isWorking && onSetRunsExcluded !== undefined && (excluded || inCurrentContext);
   const localChainActionCount =
-    onSetRunsExcluded && inCurrentContext
-      ? excluded
-        ? (replyChainIndex?.excludedCountByRunId.get(id) ?? 0)
-        : (replyChainIndex?.activeCountByRunId.get(id) ?? 0)
-      : 0;
+    (excluded ? replyChainIndex?.excludedCountByRunId : replyChainIndex?.activeCountByRunId)?.get(
+      id,
+    ) ?? 0;
   const showChainAction =
-    Boolean(onSetRunsExcluded && inCurrentContext) &&
-    (hasOlderHistory === true || localChainActionCount > 1);
-  const handleChainAction = () => {
-    if (!canMutate || !showChainAction) return;
-    onSetRunsExcluded([id], !excluded, { expandReplyChain: true });
-  };
-  const hideWhileWorking = !excluded && isWorking;
+    inCurrentContext && (hasOlderHistory === true || localChainActionCount > 1);
+  const singleLabel = excluded ? gt`Restore to context` : gt`Exclude from context`;
+  const chainLabel =
+    hasOlderHistory === true
+      ? excluded
+        ? gt`Restore reply chain`
+        : gt`Exclude reply chain`
+      : excluded
+        ? gt`Restore reply chain (${localChainActionCount})`
+        : gt`Exclude reply chain (${localChainActionCount})`;
+  const SingleIcon = excluded ? MessageSquarePlusIcon : MessageSquareOffIcon;
+  const ChainIcon = excluded ? Link2Icon : Link2OffIcon;
   return (
-    <div
-      className={
-        excluded
-          ? "flex items-center justify-center gap-2"
-          : hideWhileWorking
-            ? "pointer-events-none flex justify-center gap-1 opacity-0"
-            : "flex justify-center gap-1 pointer-fine:opacity-0 group-hover/context:opacity-100 focus-within:opacity-100"
-      }
-      aria-hidden={hideWhileWorking ? true : undefined}
-    >
-      {excluded && <Badge>{gt`Excluded from context`}</Badge>}
-      {onSetRunsExcluded && (excluded || inCurrentContext) && (
-        <Button
-          size="compact"
-          variant="ghost"
-          disabled={!canMutate}
-          tabIndex={hideWhileWorking ? -1 : undefined}
-          onClick={() => canMutate && onSetRunsExcluded([id], !excluded)}
-        >
-          {excluded ? gt`Restore to context` : gt`Exclude from context`}
-        </Button>
+    <div className="flex max-w-full flex-wrap items-center gap-0.5 border-s border-border ps-1">
+      {excluded && (
+        <span className={onSetRunsExcluded ? "@max-[26rem]:sr-only" : undefined}>
+          <Badge size="sm" variant="secondary">{gt`Excluded from context`}</Badge>
+        </span>
       )}
-      {showChainAction && (
-        <Button
-          size="compact"
-          variant="ghost"
-          disabled={!canMutate}
-          tabIndex={hideWhileWorking ? -1 : undefined}
-          onClick={handleChainAction}
+      {onSetRunsExcluded && (
+        <SharedTooltipTrigger
+          label={singleLabel}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              disabled={isWorking}
+              aria-label={singleLabel}
+              onClick={() => !isWorking && onSetRunsExcluded([id], !excluded)}
+            />
+          }
         >
-          {hasOlderHistory === true
-            ? excluded
-              ? gt`Restore reply chain`
-              : gt`Exclude reply chain`
-            : excluded
-              ? gt`Restore reply chain (${localChainActionCount})`
-              : gt`Exclude reply chain (${localChainActionCount})`}
-        </Button>
+          <SingleIcon className="size-3" />
+        </SharedTooltipTrigger>
       )}
-    </div>
-  );
-}
-
-export function ContextTurn({
-  row,
-  children,
-}: {
-  row: Extract<TimelineRow, { kind: "message" }>;
-  children: ReactNode;
-}) {
-  const { excludedRunIds, onSetRunsExcluded, replyChainIndex } = use(TimelineRowCtx);
-  const id = row.projectedItem?.item.runId ?? row.message.runId;
-  const excluded = id ? (excludedRunIds?.has(id) ?? false) : false;
-  const inCurrentContext = id ? (replyChainIndex?.sizeByRunId.has(id) ?? false) : false;
-  const showActions = Boolean(id && (excluded || (onSetRunsExcluded && inCurrentContext)));
-  return (
-    <div className="group/context relative">
-      <div className={excluded ? "opacity-50" : undefined}>{children}</div>
-      {showActions && id ? (
-        <ContextTurnActions id={id} excluded={excluded} inCurrentContext={inCurrentContext} />
-      ) : null}
+      {onSetRunsExcluded && showChainAction && (
+        <SharedTooltipTrigger
+          label={chainLabel}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              disabled={isWorking}
+              aria-label={chainLabel}
+              onClick={() =>
+                !isWorking && onSetRunsExcluded([id], !excluded, { expandReplyChain: true })
+              }
+            />
+          }
+        >
+          <ChainIcon className="size-3" />
+        </SharedTooltipTrigger>
+      )}
     </div>
   );
 }

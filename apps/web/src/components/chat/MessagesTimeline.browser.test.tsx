@@ -1232,7 +1232,11 @@ describe("MessagesTimeline messages", () => {
       replyChainIndex: makeChainIndex(new Set()),
     };
     await using screen = await renderTimeline(entries, props);
-    await screen.getByRole("button", { name: "Exclude reply chain (3)" }).click();
+    const chain = screen.getByRole("button", { name: "Exclude reply chain (3)" });
+    await userEvent.hover(chain);
+    await expect.element(page.getByText("Exclude reply chain (3)", { exact: true })).toBeVisible();
+    chain.element().focus();
+    await userEvent.keyboard("{Enter}");
     expect(setRuns).toHaveBeenCalledWith([id1], true, { expandReplyChain: true });
 
     const partialExcluded = new Set<RunId>([id1, id2]);
@@ -1244,7 +1248,18 @@ describe("MessagesTimeline messages", () => {
       />,
     );
     await expect.element(screen.getByText("Excluded from context")).toBeVisible();
-    await screen.getByRole("button", { name: "Restore reply chain (2)" }).click();
+    screen.container.style.width = "320px";
+    const restoreChain = screen.getByRole("button", { name: "Restore reply chain (2)" });
+    const bounds = screen.container.getBoundingClientRect();
+    for (const button of [
+      restoreChain,
+      screen.getByRole("button", { name: "Restore to context" }),
+    ]) {
+      const rect = button.element().getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(rect.right).toBeLessThanOrEqual(bounds.right);
+    }
+    await restoreChain.click();
     expect(setRuns).toHaveBeenLastCalledWith([id1], false, { expandReplyChain: true });
     await screen.getByRole("button", { name: "Restore to context" }).click();
     expect(setRuns).toHaveBeenLastCalledWith([id1], false);
@@ -1426,9 +1441,12 @@ describe("MessagesTimeline messages", () => {
     expect(messageEl.isConnected).toBe(true);
     expect(screen.getByText("Stable mounted row").element()).toBe(messageEl);
     expect(wrapperEl!.getBoundingClientRect().height).toBe(idleHeight);
-    expect(
-      screen.container.querySelector<HTMLButtonElement>("button[disabled]")?.textContent,
-    ).toContain("Exclude from context");
+    await expect
+      .element(screen.getByRole("button", { name: "Exclude from context" }))
+      .toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: /Exclude reply chain/ }))
+      .not.toBeInTheDocument();
 
     await screen.rerender(<MessagesTimeline {...props} isWorking={false} />);
     expect(messageEl.isConnected).toBe(true);
@@ -1436,6 +1454,84 @@ describe("MessagesTimeline messages", () => {
     expect(wrapperEl!.getBoundingClientRect().height).toBe(idleHeight);
     await screen.getByRole("button", { name: "Exclude from context" }).click();
     expect(setRuns).toHaveBeenCalledWith([id1], true);
+  });
+  it("places context controls once on the final assistant footer, including after tools", async () => {
+    const runId = RunId.make("run-1");
+    const setRuns = vi.fn();
+    const entries = [
+      message("First bubble", { role: "assistant", runId }, "first"),
+      message("Last bubble", { role: "assistant", runId }, "last"),
+    ];
+    const props = {
+      ...baseProps(),
+      timelineEntries: entries,
+      onSetRunsExcluded: setRuns,
+      replyChainIndex: buildContextReplyChainIndex(
+        {
+          runs: [{ id: runId, ordinal: 1, status: "completed", excludedFromContext: false }],
+          turnItems: [],
+          messages: [],
+        } as unknown as Parameters<typeof buildContextReplyChainIndex>[0],
+        1,
+      ),
+    };
+    await using screen = await renderTimeline(entries, props);
+    const exclude = screen.getByRole("button", { name: "Exclude from context" });
+    await expect.element(exclude).toBeEnabled();
+    expect(exclude.element().closest("[data-message-id]")?.getAttribute("data-message-id")).toBe(
+      "last",
+    );
+    await exclude.click();
+    expect(setRuns).toHaveBeenCalledWith([runId], true);
+
+    const withTools = [...entries, work("work-step", { runId, label: "Ran check", tone: "tool" })];
+    const excluded = new Set([runId]);
+    await screen.rerender(
+      <MessagesTimeline {...props} timelineEntries={withTools} excludedRunIds={excluded} />,
+    );
+    const restore = screen.getByRole("button", { name: "Restore to context" });
+    await expect.element(restore).toBeEnabled();
+    await screen.getByRole("button", { name: /^Worked for/ }).click();
+    expect(restore.element().closest('[data-timeline-row-kind="assistant-meta"]')).not.toBeNull();
+    await restore.click();
+    expect(setRuns).toHaveBeenLastCalledWith([runId], false);
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={withTools}
+        excludedRunIds={excluded}
+        isWorking
+      />,
+    );
+    await expect.element(restore).toBeDisabled();
+  });
+  it("keeps context controls on folded automation and async-only responses", async () => {
+    const runId = RunId.make("run-1");
+    const setRuns = vi.fn();
+    const entries = [
+      message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID, runId }),
+      {
+        ...message("Async answer", { role: "assistant", runId }, "async"),
+        projectedItem: v2Item("assistant_message", { runId, delivery: "async" }),
+      } as Entry,
+    ];
+    await using screen = await renderTimeline(entries, {
+      excludedRunIds: new Set([runId]),
+      onSetRunsExcluded: setRuns,
+      onReplyToResponse: vi.fn(),
+    });
+    const restores = screen.getByRole("button", { name: "Restore to context" });
+    await expect.element(restores.nth(1)).toBeEnabled();
+    expect(restores.elements()).toHaveLength(2);
+    await expect
+      .element(screen.getByRole("button", { name: "Reply to this response" }))
+      .not.toBeInTheDocument();
+    await restores.first().click();
+    await restores.nth(1).click();
+    expect(setRuns.mock.calls).toEqual([
+      [[runId], false],
+      [[runId], false],
+    ]);
   });
   it("requests the detached page for a missing focused entry", async () => {
     const onLoadEarlier = vi.fn();

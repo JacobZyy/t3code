@@ -726,6 +726,7 @@ type MessagesTimelineRowContent =
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       replyReference?: AssistantBubbleReplyReference;
       showAssistantMeta: boolean;
+      contextActionsOnly?: true;
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
       suppressEmptyResponse?: boolean;
@@ -1993,6 +1994,11 @@ export function deriveMessagesTimelineRows(
     : new Map<MessageId, number>();
   const nextRows: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
+  // Async-only responses have no standard footer. Keep one context control without adding Reply.
+  const contextFallbacks = new Map<
+    RunId,
+    Extract<MessagesTimelineRow, { kind: "message" }> | null
+  >();
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
@@ -2777,7 +2783,7 @@ export function deriveMessagesTimelineRows(
       terminalAssistantMessageIds.has(timelineEntry.message.id) &&
       !assistantResponseStillInProgress;
 
-    nextRows.push({
+    const messageRow: Extract<MessagesTimelineRow, { kind: "message" }> = {
       kind: "message",
       id: timelineEntry.id,
       createdAt: timelineEntry.createdAt,
@@ -2796,7 +2802,19 @@ export function deriveMessagesTimelineRows(
         timelineEntry.message.role === "user"
           ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
           : undefined,
-    });
+    };
+    nextRows.push(messageRow);
+    const contextRunId = messageRow.projectedItem?.item.runId ?? messageRow.message.runId;
+    if (
+      messageRow.message.role === "assistant" &&
+      contextRunId &&
+      contextFallbacks.get(contextRunId) !== null
+    ) {
+      contextFallbacks.set(contextRunId, showAssistantMeta ? null : messageRow);
+    }
+  }
+  for (const fallback of contextFallbacks.values()) {
+    if (fallback) fallback.contextActionsOnly = true;
   }
 
   const setupHandedOff =
@@ -3604,6 +3622,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.projectedItem === bm.projectedItem &&
         shallow(a.replyReference, bm.replyReference) &&
         a.showAssistantMeta === bm.showAssistantMeta &&
+        a.contextActionsOnly === bm.contextActionsOnly &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
