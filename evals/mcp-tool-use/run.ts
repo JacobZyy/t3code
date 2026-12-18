@@ -38,7 +38,10 @@ import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { ASSISTANT_COORDINATOR_INSTRUCTIONS } from "../../apps/server/src/orchestration-v2/assistantCoordinator.ts";
+import {
+  ASSISTANT_COORDINATOR_INSTRUCTIONS,
+  BUG_INVESTIGATION_INSTRUCTIONS,
+} from "../../apps/server/src/orchestration-v2/assistantCoordinator.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -389,6 +392,7 @@ export const McpToolUseCase = Schema.Struct({
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
     assistantCoordinator: Schema.optional(Schema.Boolean),
+    bugInvestigation: Schema.optional(Schema.Boolean),
     priorTurns: Schema.optional(
       Schema.Array(
         Schema.Struct({
@@ -1105,16 +1109,27 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   return {
     testCase,
     base,
-    tools: testCase.setup.assistantCoordinator
-      ? [
-          ...base.nativeTools,
-          {
-            name: "workflow_work_create",
-            description: "Create a JTAO work item for the current project.",
-            input_schema: { type: "object", additionalProperties: true },
-          },
-        ]
-      : [...base.nativeTools],
+    tools:
+      testCase.setup.assistantCoordinator || testCase.setup.bugInvestigation
+        ? [
+            ...base.nativeTools,
+            {
+              name: "workflow_work_create",
+              description: "Create a JTAO work item for the current project.",
+              input_schema: { type: "object", additionalProperties: true },
+            },
+            {
+              name: "scheduler_solo_start",
+              description: "Start a Solo run for a JTAO work item.",
+              input_schema: { type: "object", additionalProperties: true },
+            },
+            {
+              name: "bug_link_workitem",
+              description: "Link a JTAO work item to a bug card.",
+              input_schema: { type: "object", additionalProperties: true },
+            },
+          ]
+        : [...base.nativeTools],
     repo: testCase.setup.world?.repo ?? "acme/app",
     shell,
     shellUsage: emptyUsage(),
@@ -1275,6 +1290,7 @@ export const buildMessages = (sample: Sample) => {
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,
     testCase.setup.assistantCoordinator ? ASSISTANT_COORDINATOR_INSTRUCTIONS : undefined,
+    testCase.setup.bugInvestigation ? BUG_INVESTIGATION_INSTRUCTIONS : undefined,
     context,
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));

@@ -21,6 +21,7 @@ import * as JtaoOverviewService from "./JtaoOverviewService.ts";
 type Snapshot = JtaoOverviewService.OverviewSnapshot;
 type Dispatch = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
 const origin = ThreadId.make("thread:assistant:project");
+const bug = ThreadId.make("thread:bug:uuid");
 const other = ThreadId.make("thread:assistant:other");
 const at = "2026-03-24T12:00:00.000Z";
 const now = DateTime.makeUnsafe(at);
@@ -31,6 +32,7 @@ const layerThreads = Layer.effectDiscard(
     for (const thread of [
       makeThread(origin, now),
       makeThread(other, now),
+      makeThread(bug, now),
       makeThread(ThreadId.make("thread:normal"), now),
       makeThread(ThreadId.make("thread:assistant:archived"), now, { archivedAt: now }),
       makeThread(ThreadId.make("thread:assistant:deleted"), now, { deletedAt: now }),
@@ -121,7 +123,30 @@ it.effect(
     }),
 );
 
-it.effect("limits unseen milestones to recent work from a live assistant coordinator", () =>
+it.effect("wakes the originating bug thread for each Solo milestone", () =>
+  Effect.gen(function* () {
+    const states = ["blocked", "merge_pending", "to_push", "done"];
+    const commands = yield* replay([
+      frame(...states.map((id) => item(id, "running", { originSessionId: bug }))),
+      frame(
+        ...states.map((id) =>
+          item(id, id === "to_push" ? "done" : id, {
+            originSessionId: bug,
+            canPush: id === "to_push",
+          }),
+        ),
+      ),
+    ]);
+    expect(commands).toHaveLength(states.length);
+    for (const state of states) {
+      expect(commands).toContainEqual(
+        expect.objectContaining({ threadId: bug, text: expect.stringContaining(`[${state}]`) }),
+      );
+    }
+  }),
+);
+
+it.effect("limits unseen milestones to recent work from a live coordinator or bug thread", () =>
   Effect.gen(function* () {
     const recent = item("quick", "done", { canPush: true, updatedAt: "2026-03-24T11:59:55Z" });
     const snapshot = frame(

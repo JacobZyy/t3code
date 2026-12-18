@@ -2,6 +2,7 @@ import {
   canonicalJsonDigest,
   CommandId,
   isAssistantCoordinatorThreadId,
+  isBugInvestigationThreadId,
   MessageId,
   type OrchestrationV2ServerCommand,
   ThreadId,
@@ -149,7 +150,11 @@ const make = Effect.gen(function* () {
     const handle = Effect.fnUntraced(function* (snapshot: JtaoOverviewService.OverviewSnapshot) {
       for (const item of snapshot.items) {
         const origin = item.originSessionId?.trim();
-        if (!origin || !isAssistantCoordinatorThreadId(origin)) continue;
+        if (
+          !origin ||
+          !(isAssistantCoordinatorThreadId(origin) || isBugInvestigationThreadId(origin))
+        )
+          continue;
         const identity = `${origin}\0${item.workspacePath}\0${item.id}`;
         if (item.archived) {
           observed.delete(identity);

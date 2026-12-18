@@ -65,7 +65,7 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   assert.match(prompt, /L2 .*L1 read-only child.*before asking/);
   assert.match(
     prompt,
-    /clear, low-risk.*reversible defaults.*directly to workflow_work_create without waiting/,
+    /clear, low-risk.*reversible defaults.*directly to workflow_work_create and scheduler_solo_start without waiting/,
   );
   assert.match(
     prompt,
@@ -87,6 +87,23 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   assert.match(prompt, /same target.*depends_on/);
   assert.match(prompt, /supersedes.*task_cancel.*scheduler_stop/);
   assert.equal(turn.providerMessage.text, "Check the logs.");
+});
+
+it("keeps bug investigation read-only and routes fixes to Solo on follow-up turns", () => {
+  const threadId = ThreadId.make("thread:bug:uuid");
+  const prompt = applyAssistantCoordinatorPrompt(
+    { ...turn, providerMessage: { ...turn.providerMessage, threadId } },
+    { project, subagents: [], snapshot: overview(item("fix", { originSessionId: threadId })) },
+  );
+  assert.include(prompt, "<t3_bug_investigation>");
+  assert.notInclude(prompt, "<t3_assistant_coordinator>");
+  assert.notInclude(prompt, "delegate_task");
+  assert.match(prompt, /read-only.*bug_get.*bug_record_triage/);
+  assert.match(prompt, /edit repository files.*git commit.*git push.*bypass jtao/);
+  assert.match(prompt, /workflow_work_create.*scheduler_solo_start.*bug_link_workitem/);
+  assert.include(prompt, "<t3_active_tasks>");
+  assert.include(prompt, "work_item_id=fix");
+  assert.isTrue(prompt.endsWith(turn.promptText));
 });
 
 it("keeps a stable prefix and places only active, relevant work before the assembled prompt", () => {

@@ -7,6 +7,7 @@ import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
+  isBugInvestigationThreadId,
   latestProviderTurnForAttempt,
   type CheckpointId,
   type MessageId,
@@ -951,6 +952,7 @@ export const layer: Layer.Layer<
               Effect.orElseSucceed(() => undefined),
             )
           : leaseProject;
+      if (isBugInvestigationThreadId(thread.id)) return { subagents, project, snapshot };
       const recentChildren = yield* projectionStore
         .listRecentCompletedChildren(thread.id)
         .pipe(Effect.orElseSucceed(() => []));
@@ -1800,7 +1802,8 @@ export const layer: Layer.Layer<
       const coordinatorTurn = { providerMessage, promptText, slashCommand, goalCommand };
       const coordinatedPrompt = applyAssistantCoordinatorPrompt(
         coordinatorTurn,
-        isAssistantCoordinatorTurn(coordinatorTurn)
+        isBugInvestigationThreadId(providerMessage.threadId) ||
+          isAssistantCoordinatorTurn(coordinatorTurn)
           ? yield* readActiveTasks(
               projection.thread,
               leaseProject,
