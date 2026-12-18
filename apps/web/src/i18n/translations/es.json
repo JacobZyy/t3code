@@ -13515,6 +13515,13 @@
   "d26c10f610a659f4": "Comando de reinicio",
   "269743dab2085ab7": "No se han configurado destinos de despliegue.",
   "fc07d5ba6f172109": "Confirmar eliminación",
+  "c7833cf9956f8ca1": "Ejecutando…",
+  "f0d3d19fba5b7d70": "Vista previa completada",
+  "ce38a1bdb2294f2d": "Error en la vista previa",
+  "b7062f73d131fcb8": "Comando completado",
+  "40965ed980963a80": "Error al ejecutar el comando",
+  "1f16b008c6e4ec05": "Sin salida",
+  "9a174183db704246": "Repetir vista previa",
   "5fd3e9d8430ef53c": "En cola",
   "c7f7061b6a8f948d": "No hay tareas en cola ni en pausa",
   "f29f7dfa5a918065": "Arrastra aquí una tarea en cola o bloqueada para iniciarla.",
@@ -13688,12 +13695,22 @@
   "214c6d8954ddb5db": "Ninguna tarea coincide con estos filtros.",
   "bfd211aef6285aa9": "Mostrar todas las tareas",
   "ccd09b008685bcd7": "En {{workspacePath}}, sube la rama {{branch}} en el commit {{commitHash}} y abre una solicitud de cambios para {{workItemId}}. Devuelve su URL.",
+  "984e07e11101b2b9": "Sube {{branch}} en {{workspacePath}} y crea o actualiza una solicitud de incorporación a la rama predeterminada. Devuelve su URL.",
   "351b0a5bb7193f62": "Publica los commits pendientes de {{branch}} en {{workspacePath}} e informa del resultado.",
   "1349cf95ba9cc854": "Subir y abrir PR",
   "fdf81714b88ddaab": "Publicación con agente",
   "1bb4bc7b25c94495": ["Iniciar un hilo con ", ["provider"]],
   "9271f6464e102e5a": "Iniciar hilo",
-  "984e07e11101b2b9": "Sube {{branch}} en {{workspacePath}} y crea o actualiza una solicitud de incorporación a la rama predeterminada. Devuelve su URL.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " commit"],
+        "other": [["formatted"], " commits"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Enviar",
   "f363d35f6b6a1f0f": "Marcar como publicado",
@@ -13713,8 +13730,16 @@
   "72db765a711d2660": "Instalación local",
   "76ff46389a7f67ff": "Plantilla de instrucciones",
   "567b3bdb8e1a12a0": "ID del destino de despliegue",
+  "50ea494861e59f3d": "Comandos personalizados",
+  "cd31ebcb15054d4a": "Etiqueta",
+  "4f8ae55cce48228c": "Comando de vista previa (opcional)",
+  "bdcdd717b7d6bdb4": "Comando de eliminación",
+  "895eed5aca23e3d8": "Añadir comando",
   "a88a5f313dac798f": "Guardado",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Escaneando…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -13724,9 +13749,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Escaneando…",
   "88520f583bd9918c": "Ocultar detalles",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -15302,16 +15324,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commits no disponibles",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " commit"],
-        "other": [["formatted"], " commits"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -19030,7 +19042,6 @@
   "0bdf6ae2117b6c23": "¿No encuentras un ajuste? Mantén este proyecto seleccionado arriba y ve a cualquier otra página de ajustes.",
   "3310e10f1efdc9bd": "Elegir icono",
   "c2a156c79373dce9": "Comando de creación",
-  "bdcdd717b7d6bdb4": "Comando de eliminación",
   "fde32582280275c3": "Diseño de worktrees",
   "7acdb0a46d9d1b5b": "No se pudieron cargar los comandos de diseño de worktrees",
   "79088ee5bdc1853e": "No se pudo aprobar el comando",

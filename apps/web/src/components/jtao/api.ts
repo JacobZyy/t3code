@@ -67,6 +67,7 @@ const JtaoBackendStatusSchema = Schema.Struct({
 export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiError", {
   code: Schema.optional(Schema.String),
   detail: Schema.String,
+  output: Schema.optional(Schema.String),
   status: Schema.Number,
   backendStatus: Schema.optional(JtaoBackendStatusSchema),
 }) {
@@ -115,6 +116,7 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
         : undefined;
     throw new JtaoApiError({
       detail: message,
+      ...(typeof obj?.output === "string" ? { output: obj.output } : {}),
       status: response.status,
       ...(backendStatus !== undefined ? { backendStatus } : {}),
     });
@@ -188,8 +190,22 @@ export function pushWorkspace(workspacePath: string) {
   return post("/workspaces/push", { workspacePath });
 }
 
-export function runFinishAction(workspacePath: string, actionId: string) {
-  return post("/workspaces/finish-action", { workspacePath, actionId });
+export async function runFinishAction(
+  workspacePath: string,
+  actionId: string,
+  mode?: "preview" | "run",
+) {
+  try {
+    return await post<{ actionId: string; mode: "preview" | "run"; ok: boolean; output: string }>(
+      "/workspaces/finish-action",
+      { workspacePath, actionId, mode },
+    );
+  } catch (cause) {
+    if (isJtaoApiError(cause) && cause.status === 409 && cause.output !== undefined) {
+      return { actionId, mode: mode ?? "run", ok: false, output: cause.output || cause.detail };
+    }
+    throw cause;
+  }
 }
 
 export function markReleased(workspacePath: string, workItemId: string) {

@@ -16,9 +16,9 @@ export function JtaoWorkspacePolicyForm({ workspacePath }: { readonly workspaceP
   return <PolicyEditor workspacePath={workspacePath} policy={policy} />;
 }
 
-function newDeliveryId(actions: readonly FinishAction[]) {
-  let id = "delivery";
-  for (let i = 2; actions.some((a) => a.id === id); i++) id = "delivery-" + i;
+function newActionId(actions: readonly FinishAction[], prefix: string) {
+  let id = prefix;
+  for (let i = 2; actions.some((a) => a.id === id); i++) id = prefix + "-" + i;
   return id;
 }
 
@@ -41,7 +41,9 @@ function PolicyEditor({
   readonly policy: WorkspacePolicy;
 }) {
   const gt = useGT();
-  const actions = policy.finishActions ?? [];
+  const [edited, setEdited] = useState<readonly FinishAction[]>();
+  const actions = edited ?? policy.finishActions ?? [];
+
   const primary = primaryDeliveryAction(actions);
   const [draft, setDraft] = useState<FinishAction>();
   const [saving, setSaving] = useState(false);
@@ -69,16 +71,23 @@ function PolicyEditor({
     setSaved(false);
     setError(undefined);
   }
+  function editCommands(next: readonly FinishAction[]) {
+    setEdited(next);
+    setSaved(false);
+    setError(undefined);
+  }
   async function save() {
-    if (!draft || saving) return;
+    if ((!draft && !edited) || saving) return;
     setSaving(true);
     try {
       await saveWorkspacePolicy(workspacePath, {
-        deliveryMode: presetMode(draft.kind),
-        finishActions: [
-          draft,
-          ...actions.filter((a) => a.id !== draft.id).map((a) => ({ ...a, primary: false })),
-        ],
+        deliveryMode: draft ? presetMode(draft.kind) : policy.deliveryMode,
+        finishActions: draft
+          ? [
+              draft,
+              ...actions.filter((a) => a.id !== draft.id).map((a) => ({ ...a, primary: false })),
+            ]
+          : actions,
       });
       setSaved(true);
       await refreshJtaoOverview();
@@ -100,7 +109,7 @@ function PolicyEditor({
             disabled={saving}
             onClick={() =>
               change({
-                id: primary?.id ?? newDeliveryId(actions),
+                id: primary?.id ?? newActionId(actions, "delivery"),
                 kind,
                 primary: true,
                 ...(kind === "agent_handoff"
@@ -152,14 +161,94 @@ function PolicyEditor({
           />
         </label>
       )}
+      <CustomCommands actions={actions} saving={saving} editCommands={editCommands} />
       <Button
         size="sm"
-        disabled={saving || saved || !draft || invalidAction(draft)}
+        disabled={
+          saving ||
+          saved ||
+          (!draft && !edited) ||
+          (draft && invalidAction(draft)) ||
+          actions.some(
+            (a) => a.kind === "command" && (!a.command?.trim() || !(a.label ?? a.id).trim()),
+          )
+        }
         onClick={() => void save()}
       >
         {saved ? gt`Saved` : gt`Save`}
       </Button>
       {error && <p role="alert">{error}</p>}
     </div>
+  );
+}
+
+function CustomCommands({
+  actions,
+  saving,
+  editCommands,
+}: {
+  readonly actions: readonly FinishAction[];
+  readonly saving: boolean;
+  readonly editCommands: (actions: readonly FinishAction[]) => void;
+}) {
+  const gt = useGT();
+  const commands = actions.filter((a) => a.kind === "command");
+  return (
+    <details>
+      <summary className="cursor-pointer">{gt`Custom commands`}</summary>
+      <div className="mt-2 space-y-3">
+        {commands.map((command) => (
+          <fieldset key={command.id} disabled={saving} className="space-y-2 rounded-md border p-3">
+            {(
+              [
+                ["label", gt`Label`],
+                ["previewCommand", gt`Preview command (optional)`],
+                ["command", gt`Command`],
+              ] as const
+            ).map(([field, label]) => {
+              const Control = field === "label" ? Input : Textarea;
+              return (
+                <label key={field} className="block">
+                  {label}
+                  <Control
+                    value={command[field] ?? (field === "label" ? command.id : "")}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const next = field === "previewCommand" && !value.trim() ? undefined : value;
+                      editCommands(
+                        actions.map((a) =>
+                          a === command
+                            ? {
+                                ...a,
+                                [field]: next,
+                              }
+                            : a,
+                        ),
+                      );
+                    }}
+                  />
+                </label>
+              );
+            })}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => editCommands(actions.filter((a) => a !== command))}
+            >{gt`Remove command`}</Button>
+          </fieldset>
+        ))}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={() =>
+            editCommands([
+              ...actions,
+              { id: newActionId(actions, "command"), kind: "command", label: "", command: "" },
+            ])
+          }
+        >{gt`Add command`}</Button>
+      </div>
+    </details>
   );
 }

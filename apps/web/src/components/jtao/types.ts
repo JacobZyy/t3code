@@ -50,6 +50,8 @@ export interface FinishAction {
   readonly promptTemplate?: string;
   readonly targetId?: string;
   readonly command?: string;
+  readonly previewCommand?: string;
+  readonly hasPreview?: boolean;
 }
 
 export interface WorkspacePolicy {

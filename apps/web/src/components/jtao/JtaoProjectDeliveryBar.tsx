@@ -1,3 +1,4 @@
+import { localCommands, useFinishCommand } from "./JtaoFinishCommandDialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { deliveryCommitCount, primaryDeliveryAction, renderDeliveryPrompt } from "./format";
 import { part, plural, useGT } from "gt-react";
@@ -121,11 +122,13 @@ function ProjectCard({
   targets,
   canOperate,
   running,
+  onCommand,
 }: {
   readonly workspace: WorkspaceSummary;
   readonly targets: readonly DeployTargetStatus[];
   readonly canOperate: boolean;
   readonly running: boolean;
+  readonly onCommand: (path: string, action: FinishAction) => void;
 }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
@@ -190,6 +193,18 @@ function ProjectCard({
               )}
           </>
         )}
+        {canOperate &&
+          localCommands(workspace).map((action) => (
+            <Button
+              key={action.id}
+              size="xs"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => onCommand(workspace.path, action)}
+            >
+              {action.label || action.id}
+            </Button>
+          ))}
       </div>
       {releases.map((release, index) => (
         <div key={release.workItemId} className="flex flex-wrap items-center gap-2">
@@ -240,6 +255,7 @@ export function JtaoProjectDeliveryBar({
   readonly canOperate: boolean;
 }) {
   const gt = useGT();
+  const command = useFinishCommand();
   const rows = new Map<string, { workspace: WorkspaceSummary; targets: DeployTargetStatus[] }>();
   const visible = targets.filter(
     (t) => t.syncState !== "synced" && (t.syncState !== "unknown" || t.error),
@@ -263,16 +279,26 @@ export function JtaoProjectDeliveryBar({
     row.targets.push(target);
     rows.set(path, row);
   }
-  if (!rows.size) return null;
   const running = targets.some((t) => t.syncState === "running");
   return (
-    <section
-      aria-label={gt`Project delivery`}
-      className="mx-5 mt-3 grid max-h-[35%] shrink-0 grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3"
-    >
-      {Array.from(rows.values(), (row) => (
-        <ProjectCard key={row.workspace.path} {...row} canOperate={canOperate} running={running} />
-      ))}
-    </section>
+    <>
+      {rows.size > 0 && (
+        <section
+          aria-label={gt`Project delivery`}
+          className="mx-5 mt-3 grid max-h-[35%] shrink-0 grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {Array.from(rows.values(), (row) => (
+            <ProjectCard
+              key={row.workspace.path}
+              {...row}
+              canOperate={canOperate}
+              running={running}
+              onCommand={command.open}
+            />
+          ))}
+        </section>
+      )}
+      {canOperate && command.dialog}
+    </>
   );
 }

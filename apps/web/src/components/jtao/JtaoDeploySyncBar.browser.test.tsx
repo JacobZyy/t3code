@@ -463,3 +463,96 @@ it("bounds conflict chips and jumps to a peer in the same workspace", async () =
   await screen.getByRole("button", { name: "Overlaps wi-2" }).click();
   expect(select).toHaveBeenCalledWith("/repo", "wi-2");
 });
+
+it("requires a successful preview before running a local command and preserves conflict output", async () => {
+  const workspacePath = APP.workspacePath;
+  const calls: unknown[] = [];
+  using _requests = stubRequests(async (path, request) => {
+    expect(path).toBe("/api/jtao/workspaces/finish-action");
+    const body = await request.json();
+    calls.push(body);
+    if (calls.length === 1)
+      return Response.json({ error: "Conflict", output: "Missing input" }, { status: 409 });
+    return Response.json({
+      ...body,
+      ok: true,
+      output: body.mode === "preview" ? "Would update" : "Updated",
+    });
+  });
+  const workspace = {
+    path: workspacePath,
+    label: "Demo",
+    workItemCount: 0,
+    finishActions: [
+      { id: "update", label: "Update", kind: "command", localExecutable: true, hasPreview: true },
+      { id: "hidden", kind: "command", localExecutable: false },
+      { id: "check", label: "Check", kind: "command", localExecutable: true },
+    ] as const,
+  };
+  const bar = (targets: DeployTargetStatus[]) => (
+    <JtaoProjectDeliveryBar workspaces={[workspace]} targets={targets} canOperate />
+  );
+  await using screen = await render(bar([]));
+  expect(screen.getByRole("region").query()).toBeNull();
+  await screen.rerender(bar([APP]));
+  expect(screen.getByRole("button", { name: "hidden" }).query()).toBeNull();
+  await screen.getByRole("button", { name: "Update", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "Update" });
+  await expect.element(dialog.getByText("Missing input")).toBeVisible();
+  await expect.element(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "Re-run preview" }).click();
+  await expect.element(dialog.getByText("Would update")).toBeVisible();
+  expect(calls).toHaveLength(2);
+  await confirm.click();
+  await expect.element(dialog.getByText("Updated")).toBeVisible();
+  expect(calls).toEqual(
+    ["preview", "preview", "run"].map((mode) => ({ workspacePath, actionId: "update", mode })),
+  );
+  await dialog.getByRole("button", { name: "Close" }).first().click();
+  await screen.getByRole("button", { name: "Check", exact: true }).click();
+  await expect.element(dialog.getByRole("button", { name: "Check" })).toBeVisible();
+  expect(calls).toHaveLength(3);
+  await dialog.getByRole("button", { name: "Check" }).click();
+  await expect.element(dialog.getByText("Updated")).toBeVisible();
+  expect(calls.at(-1)).toEqual({ workspacePath, actionId: "check", mode: "run" });
+});
+
+it("edits custom commands without changing the delivery preset", async () => {
+  const primary = { id: "ship", kind: "open_pr", primary: true };
+  const calls: unknown[] = [];
+  using _requests = stubRequests(async (_, request) => {
+    if (request.method === "POST") calls.push(await request.json());
+    return Response.json({ deliveryMode: "branch_release", finishActions: [primary] });
+  });
+  await using screen = await render(<JtaoWorkspacePolicyForm workspacePath="/demo" />);
+  await screen.getByText("Custom commands").click();
+  await screen.getByRole("button", { name: "Add command" }).click();
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+  await expect.element(save).toBeDisabled();
+  await screen.getByLabelText("Label").fill("Sync");
+  await screen.getByLabelText("Preview command (optional)").fill("sync --dry-run");
+  await screen.getByLabelText("Command", { exact: true }).fill("sync");
+  await save.click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  await screen.getByRole("button", { name: "Remove command" }).click();
+  await save.click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  const base = { workspacePath: "/demo", deliveryMode: "branch_release" };
+  expect(calls).toEqual([
+    {
+      ...base,
+      finishActions: [
+        primary,
+        {
+          id: expect.any(String),
+          kind: "command",
+          label: "Sync",
+          command: "sync",
+          previewCommand: "sync --dry-run",
+        },
+      ],
+    },
+    { ...base, finishActions: [primary] },
+  ]);
+});

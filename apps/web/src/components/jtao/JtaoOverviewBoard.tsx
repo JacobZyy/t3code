@@ -1,3 +1,4 @@
+import { localCommands, useFinishCommand } from "./JtaoFinishCommandDialog";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -192,6 +193,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
   const m = useMessages();
   const navigate = useNavigate();
   const [healthOpen, setHealthOpen] = useState(false);
+  const command = useFinishCommand();
   const [policyPath, setPolicyPath] = useState<string | null>(null);
   const [scanPath, setScanPath] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1227,6 +1229,18 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
                     {gt`Delivery policy for ${{ project: ws.label || ws.path }}`}
                   </MenuItem>
                 ))}
+              {canOperate &&
+                workspaces.flatMap((ws) =>
+                  localCommands(ws).map((action) => (
+                    <MenuItem
+                      key={JSON.stringify([ws.path, action.id])}
+                      onClick={() => command.open(ws.path, action)}
+                    >
+                      <PlayIcon />
+                      {action.label || action.id} · {ws.label || ws.path}
+                    </MenuItem>
+                  )),
+                )}
               <MenuItem onClick={() => setHealthOpen(true)}>{gt`Worktree disk usage`}</MenuItem>
               <MenuItem disabled={workspaceBusy} onClick={showManualScan}>
                 <FolderSearchIcon aria-hidden />
@@ -1249,6 +1263,7 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
           </Menu>
         </div>
       </WorkspacePageHeader>
+      {canOperate && command.dialog}
       <Dialog
         open={policyPath !== null}
         onOpenChange={(open) => {

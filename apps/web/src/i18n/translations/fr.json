@@ -13591,6 +13591,13 @@
   "d26c10f610a659f4": "Commande de redémarrage",
   "269743dab2085ab7": "Aucune cible de déploiement configurée.",
   "fc07d5ba6f172109": "Confirmer le retrait",
+  "c7833cf9956f8ca1": "Exécution en cours…",
+  "f0d3d19fba5b7d70": "Aperçu terminé",
+  "ce38a1bdb2294f2d": "Échec de l’aperçu",
+  "b7062f73d131fcb8": "Commande terminée",
+  "40965ed980963a80": "Échec de la commande",
+  "1f16b008c6e4ec05": "Aucune sortie",
+  "9a174183db704246": "Relancer l’aperçu",
   "5fd3e9d8430ef53c": "En file d’attente",
   "c7f7061b6a8f948d": "Aucune tâche en attente ou en pause",
   "f29f7dfa5a918065": "Faites glisser ici une tâche en attente ou bloquée pour la démarrer.",
@@ -13768,12 +13775,22 @@
   "214c6d8954ddb5db": "Aucune tâche ne correspond à ces filtres.",
   "bfd211aef6285aa9": "Afficher toutes les tâches",
   "ccd09b008685bcd7": "Dans {{workspacePath}}, pousse la branche {{branch}} au commit {{commitHash}} et ouvre une pull request pour {{workItemId}}. Renvoie son URL.",
+  "984e07e11101b2b9": "Pousse {{branch}} dans {{workspacePath}} et crée ou mets à jour une pull request vers la branche par défaut. Renvoie son URL.",
   "351b0a5bb7193f62": "Publie les commits en attente sur {{branch}} dans {{workspacePath}} et indique le résultat.",
   "1349cf95ba9cc854": "Pousser et ouvrir une PR",
   "fdf81714b88ddaab": "Publication par agent",
   "1bb4bc7b25c94495": ["Démarrer un fil avec ", ["provider"]],
   "9271f6464e102e5a": "Démarrer un fil",
-  "984e07e11101b2b9": "Pousse {{branch}} dans {{workspacePath}} et crée ou mets à jour une pull request vers la branche par défaut. Renvoie son URL.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " commit"],
+        "other": [["formatted"], " commits"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Envoyer",
   "f363d35f6b6a1f0f": "Marquer comme publié",
@@ -13793,8 +13810,16 @@
   "72db765a711d2660": "Installation locale",
   "76ff46389a7f67ff": "Modèle de prompt",
   "567b3bdb8e1a12a0": "ID de la cible de déploiement",
+  "50ea494861e59f3d": "Commandes personnalisées",
+  "cd31ebcb15054d4a": "Libellé",
+  "4f8ae55cce48228c": "Commande d’aperçu (facultative)",
+  "bdcdd717b7d6bdb4": "Commande de suppression",
+  "895eed5aca23e3d8": "Ajouter une commande",
   "a88a5f313dac798f": "Enregistré",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Analyse…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -13804,9 +13829,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Analyse…",
   "88520f583bd9918c": "Masquer les détails",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -15377,16 +15399,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commits indisponibles",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " commit"],
-        "other": [["formatted"], " commits"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -19121,7 +19133,6 @@
   "0bdf6ae2117b6c23": "Vous ne trouvez pas un paramètre ? Gardez ce projet sélectionné ci-dessus et passez à n’importe quelle autre page de paramètres.",
   "3310e10f1efdc9bd": "Choisir une icône",
   "c2a156c79373dce9": "Commande de création",
-  "bdcdd717b7d6bdb4": "Commande de suppression",
   "fde32582280275c3": "Disposition des worktrees",
   "7acdb0a46d9d1b5b": "Impossible de charger les commandes de disposition des worktrees",
   "79088ee5bdc1853e": "Impossible d’approuver la commande",

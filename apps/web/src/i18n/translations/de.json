@@ -13636,6 +13636,13 @@
   "d26c10f610a659f4": "Neustartbefehl",
   "269743dab2085ab7": "Keine Deployment-Ziele konfiguriert.",
   "fc07d5ba6f172109": "Entfernen bestätigen",
+  "c7833cf9956f8ca1": "Wird ausgeführt…",
+  "f0d3d19fba5b7d70": "Vorschau abgeschlossen",
+  "ce38a1bdb2294f2d": "Vorschau fehlgeschlagen",
+  "b7062f73d131fcb8": "Befehl abgeschlossen",
+  "40965ed980963a80": "Befehl fehlgeschlagen",
+  "1f16b008c6e4ec05": "Keine Ausgabe",
+  "9a174183db704246": "Vorschau erneut ausführen",
   "5fd3e9d8430ef53c": "In der Warteschlange",
   "c7f7061b6a8f948d": "Keine wartenden oder pausierten Aufgaben",
   "f29f7dfa5a918065": "Ziehe eine wartende oder blockierte Aufgabe hierher, um sie zu starten.",
@@ -13812,12 +13819,22 @@
   "214c6d8954ddb5db": "Keine Aufgaben entsprechen diesen Filtern.",
   "bfd211aef6285aa9": "Alle Aufgaben anzeigen",
   "ccd09b008685bcd7": "Pushe in {{workspacePath}} den Branch {{branch}} mit Stand {{commitHash}} und erstelle einen Pull Request für {{workItemId}}. Gib die URL zurück.",
+  "984e07e11101b2b9": "Pushe {{branch}} in {{workspacePath}} und erstelle oder aktualisiere einen Pull Request für den Standardbranch. Gib die URL des Pull Requests zurück.",
   "351b0a5bb7193f62": "Veröffentliche die ausstehenden Commits auf {{branch}} in {{workspacePath}} und melde das Ergebnis.",
   "1349cf95ba9cc854": "Pushen und PR erstellen",
   "fdf81714b88ddaab": "Release per Agent",
   "1bb4bc7b25c94495": ["Thread mit ", ["provider"], " starten"],
   "9271f6464e102e5a": "Thread starten",
-  "984e07e11101b2b9": "Pushe {{branch}} in {{workspacePath}} und erstelle oder aktualisiere einen Pull Request für den Standardbranch. Gib die URL des Pull Requests zurück.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " Commit"],
+        "other": [["formatted"], " Commits"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Pushen",
   "f363d35f6b6a1f0f": "Als veröffentlicht markieren",
@@ -13837,8 +13854,16 @@
   "72db765a711d2660": "Lokal installieren",
   "76ff46389a7f67ff": "Prompt-Vorlage",
   "567b3bdb8e1a12a0": "ID des Deployment-Ziels",
+  "50ea494861e59f3d": "Benutzerdefinierte Befehle",
+  "cd31ebcb15054d4a": "Bezeichnung",
+  "4f8ae55cce48228c": "Vorschaubefehl (optional)",
+  "bdcdd717b7d6bdb4": "Befehl zum Entfernen",
+  "895eed5aca23e3d8": "Befehl hinzufügen",
   "a88a5f313dac798f": "Gespeichert",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Wird gescannt…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -13848,9 +13873,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Wird gescannt…",
   "88520f583bd9918c": "Details ausblenden",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -15387,16 +15409,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commits nicht verfügbar",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " Commit"],
-        "other": [["formatted"], " Commits"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -19113,7 +19125,6 @@
   "0bdf6ae2117b6c23": "Einstellung nicht gefunden? Lass dieses Projekt oben ausgewählt und wechsle zu einer anderen Einstellungsseite.",
   "3310e10f1efdc9bd": "Symbol auswählen",
   "c2a156c79373dce9": "Befehl zum Erstellen",
-  "bdcdd717b7d6bdb4": "Befehl zum Entfernen",
   "fde32582280275c3": "Worktree-Layout",
   "7acdb0a46d9d1b5b": "Die Worktree-Layout-Befehle konnten nicht geladen werden",
   "79088ee5bdc1853e": "Der Befehl konnte nicht genehmigt werden",

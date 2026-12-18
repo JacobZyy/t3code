@@ -14628,6 +14628,13 @@
   "d26c10f610a659f4": "Polecenie ponownego uruchomienia",
   "269743dab2085ab7": "Nie skonfigurowano celów wdrożenia.",
   "fc07d5ba6f172109": "Potwierdź usunięcie",
+  "c7833cf9956f8ca1": "Uruchamianie…",
+  "f0d3d19fba5b7d70": "Podgląd gotowy",
+  "ce38a1bdb2294f2d": "Nie udało się wyświetlić podglądu",
+  "b7062f73d131fcb8": "Polecenie wykonane",
+  "40965ed980963a80": "Nie udało się wykonać polecenia",
+  "1f16b008c6e4ec05": "Brak danych wyjściowych",
+  "9a174183db704246": "Ponów podgląd",
   "5fd3e9d8430ef53c": "W kolejce",
   "c7f7061b6a8f948d": "Brak zadań w kolejce lub wstrzymanych",
   "f29f7dfa5a918065": "Przeciągnij tu zadanie z kolejki lub zablokowane zadanie, aby je uruchomić.",
@@ -14801,12 +14808,24 @@
   "214c6d8954ddb5db": "Żadne zadanie nie pasuje do tych filtrów.",
   "bfd211aef6285aa9": "Pokaż wszystkie zadania",
   "ccd09b008685bcd7": "W {{workspacePath}} wypchnij gałąź {{branch}} ze zmianą {{commitHash}} i otwórz pull request dla {{workItemId}}. Zwróć jego adres URL.",
+  "984e07e11101b2b9": "Wypchnij {{branch}} w {{workspacePath}} i otwórz lub zaktualizuj pull request do domyślnej gałęzi. Zwróć jego adres URL.",
   "351b0a5bb7193f62": "Opublikuj oczekujące zmiany na gałęzi {{branch}} w {{workspacePath}} i podaj wynik.",
   "1349cf95ba9cc854": "Wypchnij i otwórz PR",
   "fdf81714b88ddaab": "Publikacja przez agenta",
   "1bb4bc7b25c94495": ["Rozpocznij wątek z ", ["provider"]],
   "9271f6464e102e5a": "Rozpocznij wątek",
-  "984e07e11101b2b9": "Wypchnij {{branch}} w {{workspacePath}} i otwórz lub zaktualizuj pull request do domyślnej gałęzi. Zwróć jego adres URL.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["formatted"], " commity"],
+        "many": [["formatted"], " commitów"],
+        "one": [["formatted"], " commit"],
+        "other": [["formatted"], " commitów"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Wypchnij",
   "f363d35f6b6a1f0f": "Oznacz jako opublikowane",
@@ -14826,8 +14845,16 @@
   "72db765a711d2660": "Instalacja lokalna",
   "76ff46389a7f67ff": "Szablon polecenia",
   "567b3bdb8e1a12a0": "ID celu wdrożenia",
+  "50ea494861e59f3d": "Polecenia niestandardowe",
+  "cd31ebcb15054d4a": "Etykieta",
+  "4f8ae55cce48228c": "Polecenie podglądu (opcjonalne)",
+  "bdcdd717b7d6bdb4": "Polecenie usuwania",
+  "895eed5aca23e3d8": "Dodaj polecenie",
   "a88a5f313dac798f": "Zapisane",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Skanowanie…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -14837,9 +14864,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Skanowanie…",
   "88520f583bd9918c": "Ukryj szczegóły",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -16510,18 +16534,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commity niedostępne",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["formatted"], " commity"],
-        "many": [["formatted"], " commitów"],
-        "one": [["formatted"], " commit"],
-        "other": [["formatted"], " commitów"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -20484,7 +20496,6 @@
   "0bdf6ae2117b6c23": "Nie możesz znaleźć ustawienia? Zostaw wybrany powyżej projekt i przejdź do dowolnej innej strony ustawień.",
   "3310e10f1efdc9bd": "Wybierz ikonę",
   "c2a156c79373dce9": "Polecenie tworzenia",
-  "bdcdd717b7d6bdb4": "Polecenie usuwania",
   "fde32582280275c3": "Układ worktree",
   "7acdb0a46d9d1b5b": "Nie udało się wczytać poleceń układu worktree",
   "79088ee5bdc1853e": "Nie udało się zatwierdzić polecenia",

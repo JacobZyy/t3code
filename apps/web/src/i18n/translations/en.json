@@ -13316,6 +13316,13 @@
   "d26c10f610a659f4": "Restart command",
   "269743dab2085ab7": "No deploy targets configured.",
   "fc07d5ba6f172109": "Confirm removal",
+  "c7833cf9956f8ca1": "Running…",
+  "f0d3d19fba5b7d70": "Preview complete",
+  "ce38a1bdb2294f2d": "Preview failed",
+  "b7062f73d131fcb8": "Command completed",
+  "40965ed980963a80": "Command failed",
+  "1f16b008c6e4ec05": "No output",
+  "9a174183db704246": "Re-run preview",
   "5fd3e9d8430ef53c": "Queued",
   "c7f7061b6a8f948d": "No queued or paused work items",
   "f29f7dfa5a918065": "Drag a queued or blocked work item here to start it.",
@@ -13492,12 +13499,22 @@
   "214c6d8954ddb5db": "No work items match these filters.",
   "bfd211aef6285aa9": "Show all work items",
   "ccd09b008685bcd7": "Push branch {{branch}} at {{commitHash}} in {{workspacePath}} and open a pull request for {{workItemId}}. Return the pull request URL.",
+  "984e07e11101b2b9": "Push {{branch}} in {{workspacePath}} and open or update a pull request against the default branch. Return the pull request URL.",
   "351b0a5bb7193f62": "Release the pending commits on {{branch}} in {{workspacePath}} and report the result.",
   "1349cf95ba9cc854": "Push and open PR",
   "fdf81714b88ddaab": "Agent release",
   "1bb4bc7b25c94495": ["Start a thread with ", ["provider"]],
   "9271f6464e102e5a": "Start thread",
-  "984e07e11101b2b9": "Push {{branch}} in {{workspacePath}} and open or update a pull request against the default branch. Return the pull request URL.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " commit"],
+        "other": [["formatted"], " commits"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Push",
   "f363d35f6b6a1f0f": "Mark released",
@@ -13517,8 +13534,16 @@
   "72db765a711d2660": "Local install",
   "76ff46389a7f67ff": "Prompt template",
   "567b3bdb8e1a12a0": "Deploy target ID",
+  "50ea494861e59f3d": "Custom commands",
+  "cd31ebcb15054d4a": "Label",
+  "4f8ae55cce48228c": "Preview command (optional)",
+  "bdcdd717b7d6bdb4": "Remove command",
+  "895eed5aca23e3d8": "Add command",
   "a88a5f313dac798f": "Saved",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Scanning…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -13528,9 +13553,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Scanning…",
   "88520f583bd9918c": "Hide details",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -15110,16 +15132,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commits unavailable",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " commit"],
-        "other": [["formatted"], " commits"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -18815,7 +18827,6 @@
   "0bdf6ae2117b6c23": "Can't find a setting? Keep this project picked above and hop to any other settings page.",
   "3310e10f1efdc9bd": "Choose icon",
   "c2a156c79373dce9": "Create command",
-  "bdcdd717b7d6bdb4": "Remove command",
   "fde32582280275c3": "Worktree layout",
   "7acdb0a46d9d1b5b": "Could not load the worktree layout commands",
   "79088ee5bdc1853e": "Could not approve the command",

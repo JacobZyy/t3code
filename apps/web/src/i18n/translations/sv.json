@@ -13461,6 +13461,13 @@
   "d26c10f610a659f4": "Omstartskommando",
   "269743dab2085ab7": "Inga distributionsmål har konfigurerats.",
   "fc07d5ba6f172109": "Bekräfta borttagning",
+  "c7833cf9956f8ca1": "Körs…",
+  "f0d3d19fba5b7d70": "Förhandsgranskningen är klar",
+  "ce38a1bdb2294f2d": "Förhandsgranskningen misslyckades",
+  "b7062f73d131fcb8": "Kommandot slutfördes",
+  "40965ed980963a80": "Kommandot misslyckades",
+  "1f16b008c6e4ec05": "Inga utdata",
+  "9a174183db704246": "Förhandsgranska igen",
   "5fd3e9d8430ef53c": "I kö",
   "c7f7061b6a8f948d": "Inga arbetsobjekt i kö eller pausade",
   "f29f7dfa5a918065": "Dra hit ett köat eller blockerat arbetsobjekt för att starta det.",
@@ -13634,12 +13641,22 @@
   "214c6d8954ddb5db": "Inga arbetsobjekt matchar filtren.",
   "bfd211aef6285aa9": "Visa alla arbetsobjekt",
   "ccd09b008685bcd7": "Pusha grenen {{branch}} vid {{commitHash}} i {{workspacePath}} och öppna en pull request för {{workItemId}}. Returnera dess URL.",
+  "984e07e11101b2b9": "Pusha {{branch}} i {{workspacePath}} och skapa eller uppdatera en pull request mot standardgrenen. Returnera dess URL.",
   "351b0a5bb7193f62": "Publicera väntande incheckningar på {{branch}} i {{workspacePath}} och rapportera resultatet.",
   "1349cf95ba9cc854": "Pusha och öppna PR",
   "fdf81714b88ddaab": "Publicera med agent",
   "1bb4bc7b25c94495": ["Starta tråd med ", ["provider"]],
   "9271f6464e102e5a": "Starta tråd",
-  "984e07e11101b2b9": "Pusha {{branch}} i {{workspacePath}} och skapa eller uppdatera en pull request mot standardgrenen. Returnera dess URL.",
+  "c5a7e552ba583177": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " commit"],
+        "other": [["formatted"], " commits"]
+      }
+    ]
+  ],
   "2e56ba8fc428aa2e": "PR",
   "eb4b4bdfec9dbb03": "Pusha",
   "f363d35f6b6a1f0f": "Markera som publicerad",
@@ -13659,8 +13676,16 @@
   "72db765a711d2660": "Lokal installation",
   "76ff46389a7f67ff": "Promptmall",
   "567b3bdb8e1a12a0": "Distributionsmålets ID",
+  "50ea494861e59f3d": "Anpassade kommandon",
+  "cd31ebcb15054d4a": "Etikett",
+  "4f8ae55cce48228c": "Förhandsgranskningskommando (valfritt)",
+  "bdcdd717b7d6bdb4": "Kommando för att ta bort",
+  "895eed5aca23e3d8": "Lägg till kommando",
   "a88a5f313dac798f": "Sparat",
   "6b90fa6d1937f87f": ["Worktrees (", ["count"], ") use ", ["size"]],
+  "dab1248911f93f98": "Critically low disk space",
+  "676ccd5d97f3bdfc": "Low disk space",
+  "d66fb5526257009b": "Genomsöker…",
   "62751bf0050fa9ae": ["Removed ", ["count"], " worktrees and freed ", ["size"]],
   "4e75b196c0ba0a9e": [
     "Stripped artifacts from ",
@@ -13670,9 +13695,6 @@
     "."
   ],
   "3cd16345ba9ce16a": "Could not prune worktrees",
-  "dab1248911f93f98": "Critically low disk space",
-  "676ccd5d97f3bdfc": "Low disk space",
-  "d66fb5526257009b": "Genomsöker…",
   "88520f583bd9918c": "Dölj detaljer",
   "7376dbc9ea6bdcdd": "Safe prune (all workspaces)",
   "6cc6375dc6beab42": "Prune all and strip stale artifacts",
@@ -15230,16 +15252,6 @@
     ]
   ],
   "6b51a7f49ba4aec0": "Commits är inte tillgängliga",
-  "c5a7e552ba583177": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " commit"],
-        "other": [["formatted"], " commits"]
-      }
-    ]
-  ],
   "a8d94a4c87b65d96": [
     [
       "count",
@@ -18926,7 +18938,6 @@
   "0bdf6ae2117b6c23": "Hittar du inte en inställning? Behåll projektet valt ovan och gå till valfri annan inställningssida.",
   "3310e10f1efdc9bd": "Välj ikon",
   "c2a156c79373dce9": "Kommando för att skapa",
-  "bdcdd717b7d6bdb4": "Kommando för att ta bort",
   "fde32582280275c3": "Worktree-layout",
   "7acdb0a46d9d1b5b": "Kunde inte läsa in layoutkommandona för worktrees",
   "79088ee5bdc1853e": "Det gick inte att godkänna kommandot",
