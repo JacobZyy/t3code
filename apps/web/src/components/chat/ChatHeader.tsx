@@ -401,7 +401,10 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className={cn("min-w-10 flex-1", coordinator && "gap-1.5")}
+        >
           {coordinator ? (
             isServerThread && (
               <Button
@@ -482,7 +485,7 @@ export const ChatHeader = memo(function ChatHeader({
               label={gt`Clear screen`}
               render={
                 <Button
-                  variant="ghost"
+                  variant={coordinator ? "ghost-muted" : "ghost"}
                   size="icon-sm"
                   aria-label={gt`Clear screen`}
                   disabled={clearScreenDisabled}

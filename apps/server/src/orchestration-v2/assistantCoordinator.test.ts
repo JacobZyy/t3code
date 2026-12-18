@@ -69,19 +69,21 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   );
   assert.match(
     prompt,
-    /Pause only.*high-impact ambiguity.*architectural fork.*external effects.*superseding active work/,
+    /pure Q&A.*explanations.*status reports.*research summaries.*finish cleanly/,
   );
+  assert.include(prompt, "Do not invent follow-up offers or call t3_confirm_action");
+  assert.include(prompt, "routine reversible local steps without confirmation");
   assert.match(
     prompt,
-    /Whenever any turn ends.*confirmation.*pick an option.*follow-up actions.*scope choices.*t3_confirm_action/,
+    /Pause only.*irreversible actions.*external side effects.*architectural forks.*superseding active work/,
   );
-  assert.match(prompt, /after summarizing an L1 read-only child investigation.*three repos.*two/);
+  assert.match(prompt, /genuine confirmation or choice.*always call t3_confirm_action/);
   assert.match(prompt, /Never make prose offers.*say the word.*let me know.*说一声我就/);
   assert.match(prompt, /2–4.*clickable options, recommended option first/);
   assert.notInclude(prompt, "wait for their explicit confirmation");
   assert.match(prompt, /Before workflow_work_create.*acceptance criteria.*non-goals.*verify_spec/);
   assert.match(prompt, /coding nodes.*Stop Hook.*repo-wide checks.*final verify node/);
-  assert.match(prompt, /review node.*opt-in/);
+  assert.match(prompt, /review node.*opts in/);
   assert.match(prompt, /same target.*depends_on/);
   assert.match(prompt, /supersedes.*task_cancel.*scheduler_stop/);
   assert.equal(turn.providerMessage.text, "Check the logs.");
