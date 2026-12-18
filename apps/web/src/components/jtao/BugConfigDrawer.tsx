@@ -400,13 +400,18 @@ function ProjectMapping({
   const gt = useGT();
   const m = useMessages();
   const id = useId();
+  const headerTitle =
+    project.meegleStoryName?.trim() ||
+    (project.meegleStoryId?.trim() ? `#${project.meegleStoryId.trim()}` : "") ||
+    project.name.trim() ||
+    gt`New project mapping`;
 
   return (
     <div className="rounded-lg border border-border">
       <Collapsible defaultOpen={initiallyOpen}>
         <div className="flex flex-wrap items-center justify-between gap-2 p-2">
           <CollapsibleTrigger render={<Button variant="ghost" size="sm-multiline" />}>
-            <span className="min-w-0 wrap-anywhere">{project.name || gt`New project mapping`}</span>
+            <span className="min-w-0 wrap-anywhere">{headerTitle}</span>
             <ChevronDownIcon aria-hidden />
           </CollapsibleTrigger>
           <Button
@@ -688,7 +693,13 @@ function BugConfigForm({
               <ProjectMapping
                 key={project.id}
                 project={project}
-                initiallyOpen={!project.name || projects.length === 1}
+                initiallyOpen={
+                  !(
+                    project.meegleStoryName?.trim() ||
+                    project.meegleStoryId?.trim() ||
+                    project.name.trim()
+                  ) || projects.length === 1
+                }
                 disabled={disabled}
                 onChange={(patch) => editProject(project.id, patch)}
                 onRemove={() => editProject(project.id, null)}

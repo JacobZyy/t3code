@@ -1446,6 +1446,9 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   });
 
   await screen.getByRole("button", { name: "Bug settings" }).click();
+  await expect
+    .element(drawer.getByRole("button", { name: "Improve checkout", exact: true }))
+    .toHaveAttribute("aria-expanded", "false");
   await expect.element(interval).toHaveValue(0);
   await expect.element(assigned).not.toBeChecked();
   await expect.element(mute).not.toBeChecked();
