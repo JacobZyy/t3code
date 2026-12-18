@@ -13234,6 +13234,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         released: false,
                       };
                       context.pendingPromptSteers.push(pendingSteer);
+                    } else {
+                      yield* closeTextStreams(context);
                     }
                   }
                   if (previousPromptSettled) {

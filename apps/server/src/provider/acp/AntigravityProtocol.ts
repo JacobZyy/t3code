@@ -1498,19 +1498,16 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
   // The first reply after a steer that ends in text answers it; later tool calls must not fold it.
   let answeringSteer = false;
   let replyEndsInText = false;
-  // That answer is final, so the adapter no longer reports it as a reply a new steer follows.
-  let answeredSteer = false;
+  let awaitingReply = true;
   return {
     onSteerQueued: ({ previousPromptSettled, hasPendingSteers, hasAssistantReply }) => {
-      if (!replyOpen && !hasPendingSteers && (hasAssistantReply || answeredSteer)) {
-        answeringSteer = true;
-        return "finalize_prior_reply";
-      }
-      if (replyOpen || hasPendingSteers || !previousPromptSettled) {
+      const replyInFlight = replyOpen || (awaitingReply && !previousPromptSettled);
+      if (replyInFlight || hasPendingSteers) {
         return "defer";
       }
       answeringSteer = true;
-      return "none";
+      awaitingReply = true;
+      return hasAssistantReply ? "finalize_prior_reply" : "none";
     },
     onSessionUpdate: ({
       notification,
@@ -1522,12 +1519,12 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
       const update = notification.update;
       if (update.sessionUpdate === "usage_update") {
         replyOpen = false;
+        awaitingReply = false;
         const answered = replyEndsInText;
         replyEndsInText = false;
         if (hasPendingSteers) return "mark_reply_complete";
         if (!answeringSteer || !answered) return "none";
         answeringSteer = false;
-        answeredSteer = true;
         return "finalize_reply";
       }
       if (
@@ -1538,7 +1535,6 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
         return "none";
       }
       replyOpen = true;
-      answeredSteer = false;
       if (update.sessionUpdate === "agent_message_chunk") replyEndsInText = true;
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         replyEndsInText = false;
@@ -1550,21 +1546,18 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
     onPermissionRequest: ({ hasPendingSteers, hasCompletedPreSteerReply, isKnownToolCall }) => {
       if (isKnownToolCall) return "none";
       replyOpen = true;
-      answeredSteer = false;
       if (!hasCompletedPreSteerReply || !hasPendingSteers) return "none";
       answeringSteer = true;
       return "release_deferred";
     },
     onUserInputRequest: ({ hasPendingSteers, hasCompletedPreSteerReply }) => {
       replyOpen = true;
-      answeredSteer = false;
       if (!hasCompletedPreSteerReply || !hasPendingSteers) return "none";
       answeringSteer = true;
       return "release_deferred";
     },
     onReplyResumed: () => {
       replyOpen = true;
-      answeredSteer = false;
     },
   };
 }
