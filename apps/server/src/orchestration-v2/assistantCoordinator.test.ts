@@ -89,6 +89,30 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
   assert.equal(turn.providerMessage.text, "Check the logs.");
 });
 
+it("reserves assistant writes and local installs for Solo by default", () => {
+  const prompt = applyAssistantCoordinatorPrompt(turn);
+  assert.include(prompt, 'delegate_task is strictly read-only (roles "research" or "review")');
+  assert.match(
+    prompt,
+    /Never use delegate_task.*role: "implementation".*files.*code.*install.*config/,
+  );
+  assert.match(
+    prompt,
+    /overrides <t3_code_instructions>.*explicitly.*bypass jtao.*another provider/,
+  );
+  assert.match(prompt, /outside the repo.*local_only.*t3_confirm_action/);
+});
+
+it("keeps outgoing and incoming handoffs silent unless a response is needed", () => {
+  const prompt = applyAssistantCoordinatorPrompt(turn);
+  assert.match(prompt, /omit notifyOnCompletion.*do not request a callback/);
+  assert.include(prompt, "notifyOnCompletion: true only when this thread must act on the result");
+  assert.match(
+    prompt,
+    /reply in this thread only.*Never call t3_thread_send.*senderThreadId.*explicitly asks/,
+  );
+});
+
 it("keeps bug investigation read-only and routes fixes to Solo on follow-up turns", () => {
   const threadId = ThreadId.make("thread:bug:uuid");
   const prompt = applyAssistantCoordinatorPrompt(
