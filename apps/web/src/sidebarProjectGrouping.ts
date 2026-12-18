@@ -239,12 +239,15 @@ export function buildSidebarProjectSnapshots(
 }
 
 export function buildSidebarProjectPickerEntries(input: {
+  includeArchived?: boolean;
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   preferredProjectRef: ScopedProjectRef | null;
 }) {
   const preferredProjectRef = input.preferredProjectRef;
   const entries = input.groups.flatMap((group): SidebarProjectPickerEntry[] => {
-    const members = group.memberProjects.filter(isPickableProjectMember);
+    const open = group.memberProjects.filter(isPickableProjectMember);
+    const members =
+      input.includeArchived && group.archived && open.length === 0 ? group.memberProjects : open;
     const isPreferred = preferredProjectRef
       ? group.memberProjectRefs.some(
           (projectRef) =>

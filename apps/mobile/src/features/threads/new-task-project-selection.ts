@@ -3,6 +3,7 @@ import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operation
 import {
   isPickableProjectMember,
   isRepositoryRootProject,
+  pickableProjectGroups,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
@@ -45,8 +46,8 @@ function selectOpenProjectScopeMember(
 }
 
 /**
- * Picker scopes have an open copy; prefer a connected one, then the selected environment, with a
- * repository root ahead of a sub-folder.
+ * Prefer a connected open copy. Archived search results have no open copy,
+ * so the representative becomes the draft target.
  */
 export function getProjectScopeSelectionTarget(
   scope: HomeProjectScope,
@@ -58,8 +59,7 @@ export function getProjectScopeSelectionTarget(
     preferredEnvironmentId,
     connectedEnvironmentIds,
   );
-  if (!project) throw new Error("A pickable project group must have an open workspace");
-  return project;
+  return project ?? scope.representative;
 }
 
 export function filterProjectScopes(
@@ -68,7 +68,7 @@ export function filterProjectScopes(
 ): ReadonlyArray<HomeProjectScope> {
   const fold = (text: string) => foldLatinDiacritics(text).toLowerCase();
   const query = fold(searchText.trim());
-  if (!query) return scopes;
+  if (!query) return pickableProjectGroups(scopes);
   return scopes.filter(
     (scope) =>
       fold(scope.title).includes(query) ||

@@ -81,6 +81,15 @@ describe("getProjectScopeSelectionTarget", () => {
 });
 
 describe("filterProjectScopes", () => {
+  it("only offers an archived scope for a matching search and selects its representative", () => {
+    const project = { ...makeProject("legacy"), archivedAt: "2026-01-01T00:00:00.000Z" };
+    const scope = { ...makeScope([project]), archived: true };
+    expect(filterProjectScopes([scope], " ")).toEqual([]);
+    expect(filterProjectScopes([scope], "other")).toEqual([]);
+    expect(filterProjectScopes([scope], "legacy")).toEqual([scope]);
+    expect(getProjectScopeSelectionTarget(scope, null, new Set())).toBe(project);
+  });
+
   it("finds a project typed without its accents", () => {
     const composed = makeScope([makeProject("cv", "environment", { title: "Résumé" })]);
     const decomposed = makeScope([

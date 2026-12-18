@@ -32,6 +32,15 @@ interface ProjectItemsInput {
   readonly pin?: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
 }
 
+function ProjectDoneLabel() {
+  const gt = useGT();
+  return (
+    <span className="shrink-0 text-muted-foreground">{gt({
+      context: "completed sidebar projects",
+    })`Done`}</span>
+  );
+}
+
 /** A grouped project shows a nested checkout's icon when its own has none, as the sidebar does. */
 function projectFaviconIcon(input: ProjectItemsInput) {
   return (project: CommandPaletteProject) => (
@@ -75,6 +84,11 @@ export function buildProjectSearchItems(input: ProjectItemsInput, resolve: Messa
       );
       return members.length > 1 ? (
         <span className="truncate">
+          {project.archivedAt ? (
+            <>
+              <ProjectDoneLabel /> ·{" "}
+            </>
+          ) : null}
           {metadata.environmentLabels.map((label, index) => (
             <Fragment key={label}>
               {index > 0 ? " · " : null}
@@ -84,6 +98,7 @@ export function buildProjectSearchItems(input: ProjectItemsInput, resolve: Messa
         </span>
       ) : (
         <ProjectLocationDescription
+          archived={project.archivedAt != null}
           location={input.locationByEnvironmentId.get(project.environmentId)}
           workspaceRoot={project.workspaceRoot}
         />
@@ -115,6 +130,7 @@ export function buildNewThreadInProjectItems(
     },
     renderDescription: (project) => (
       <ProjectLocationDescription
+        archived={project.archivedAt != null}
         location={input.locationByEnvironmentId.get(project.environmentId)}
         workspaceRoot={project.workspaceRoot}
         current={input.currentProjectKey === `${project.environmentId}:${project.id}`}
@@ -129,6 +145,7 @@ export function buildNewThreadInProjectItems(
 function ProjectLocationDescription(props: {
   readonly location: CommandPaletteProjectLocation | undefined;
   readonly workspaceRoot: string;
+  readonly archived: boolean;
   readonly current?: boolean;
 }) {
   const gt = useGT();
@@ -139,6 +156,12 @@ function ProjectLocationDescription(props: {
   };
   return (
     <span className="flex min-w-0 items-center gap-1">
+      {props.archived ? (
+        <>
+          <ProjectDoneLabel />
+          <CommandPaletteMetaDot />
+        </>
+      ) : null}
       {props.current ? (
         <>
           <span className="shrink-0">

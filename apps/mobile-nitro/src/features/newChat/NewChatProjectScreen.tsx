@@ -147,17 +147,15 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
 
   const scopes = useMemo(
     () =>
-      pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: buildHomeProjectScopes(
-            { projects: allProjects, environmentId: null, projectGroupingMode },
-            m,
-          ),
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
-        }),
-      ),
+      sortHomeProjectScopes({
+        scopes: buildHomeProjectScopes(
+          { projects: allProjects, environmentId: null, projectGroupingMode },
+          m,
+        ),
+        threads,
+        pendingTasks: [],
+        projectSortOrder: "updated_at",
+      }),
     [allProjects, projectGroupingMode, threads, m],
   );
   // The scratch folder has its own row above the list.
@@ -171,7 +169,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
   const needle = fold(query.trim());
   const visible =
     needle === ""
-      ? listed
+      ? pickableProjectGroups(listed)
       : listed.filter(
           (scope) =>
             fold(scope.title).includes(needle) ||

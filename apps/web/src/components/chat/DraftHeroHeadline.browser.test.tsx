@@ -107,3 +107,37 @@ it("lays a right-to-left project name out right to left in the project tooltip",
   });
   expect(tooltip.element().closest("[dir]")?.getAttribute("dir")).toBe("rtl");
 });
+
+it("offers done projects after active matches only when searching and selects one", async () => {
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [
+      { id: ProjectId.make("done"), title: "render-old", archivedAt: "2026-01-01T00:00:00.000Z" },
+    ],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-search-done");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+
+  await page.getByRole("combobox", { name: "render" }).click();
+  const done = page.getByRole("option", { name: /render-old/ });
+  await expect.element(page.getByRole("option", { name: "render", exact: true })).toBeVisible();
+  await expect.element(done).not.toBeInTheDocument();
+  const search = page.getByPlaceholder("Search projects...");
+  await search.fill("render");
+  await expect.element(done.getByText("Done", { exact: true })).toBeVisible();
+  expect(done.element()).toBe(page.getByRole("option").nth(1).element());
+  expect(done.element().querySelector("button")).toBeNull();
+  await search.fill("   ");
+  await expect.element(done).not.toBeInTheDocument();
+  await search.fill("old");
+  await done.click();
+  await expect.element(page.getByRole("combobox", { name: "render-old" })).toBeVisible();
+});

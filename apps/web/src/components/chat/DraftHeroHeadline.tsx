@@ -22,7 +22,6 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
 import {
   groupIconFallbacks,
-  isPickableProjectMember,
   pickableProjectGroups,
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
@@ -97,7 +96,7 @@ export function DraftHeroHeadline({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
 
   const hasResolvedProject = activeProjectTitle !== null;
-  const canChooseProject = projects.some(isPickableProjectMember);
+  const canChooseProject = projects.length > 0;
   const activeProject =
     activeProjectRef === null
       ? null
@@ -319,7 +318,8 @@ export function ProjectPicker({
 
   const projectPickerEntries = hasPopupContent
     ? buildSidebarProjectPickerEntries({
-        groups: pickableGroups,
+        groups: [...pickableGroups, ...projectGroups.filter((group) => group.archived)],
+        includeArchived: true,
         preferredProjectRef: activeProjectRef,
       })
     : [];
@@ -347,17 +347,18 @@ export function ProjectPicker({
   const orderedKeys = useOrderWhileOpen(baseKeys, identityKey, hasPopupContent);
 
   const pickerSearch = hasPopupContent ? pickerQuery.trim().normalize("NFC") : "";
-  const filteredKeys =
-    !hasPopupContent || pickerSearch.length === 0
-      ? orderedKeys
-      : orderedKeys.filter((key) => {
-          if (key === ADD_PROJECT_VALUE) return false;
-          const entry = projectEntryByKey.get(key);
-          return (
-            entry !== undefined &&
-            baseFilter.contains(entry.group.displayName.normalize("NFC"), pickerSearch)
-          );
-        });
+  const filteredKeys: string[] = [];
+  const archivedMatches: string[] = [];
+  for (const key of orderedKeys) {
+    const group = projectEntryByKey.get(key)?.group;
+    if (!pickerSearch) {
+      if (!group?.archived || key === activeProjectKey) filteredKeys.push(key);
+    } else if (group && baseFilter.contains(group.displayName.normalize("NFC"), pickerSearch)) {
+      if (group.archived) archivedMatches.push(key);
+      else filteredKeys.push(key);
+    }
+  }
+  filteredKeys.push(...archivedMatches);
   const labelForKey = (key: string) =>
     key === ADD_PROJECT_VALUE
       ? gt`Add project`
@@ -434,7 +435,12 @@ export function ProjectPicker({
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             const highlighted = combobox.getHighlightedKey();
             const group = highlighted ? projectEntryByKey.get(highlighted)?.group : undefined;
-            if (group && canPinProjectGroup(group) && isProjectPinShortcut(event, keybindings)) {
+            if (
+              group &&
+              !group.archived &&
+              canPinProjectGroup(group) &&
+              isProjectPinShortcut(event, keybindings)
+            ) {
               event.preventDefault();
               event.stopPropagation();
               toggleProjectGroupPin(group);
@@ -478,7 +484,12 @@ export function ProjectPicker({
                 >
                   <DraftProjectName value={label} />
                 </SharedTooltipTrigger>
-                {entry && canPinProjectGroup(entry.group) ? (
+                {entry?.group.archived ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">{gt({
+                    context: "completed sidebar projects",
+                  })`Done`}</span>
+                ) : null}
+                {entry && !entry.group.archived && canPinProjectGroup(entry.group) ? (
                   <ProjectPinButton
                     name={entry.group.displayName}
                     pinned={entry.group.pinned}

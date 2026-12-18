@@ -769,8 +769,13 @@ function OpenCommandPaletteDialog(props: {
     defaultProjectRef,
     handleNewThread,
   });
+  const searchingProjects = deferredQuery.trim().length > 0;
   const projectPickerEntries = buildSidebarProjectPickerEntries({
-    groups: pickableProjectGroups(projectGroups),
+    groups: [
+      ...pickableProjectGroups(projectGroups),
+      ...(searchingProjects ? projectGroups.filter((group) => group.archived) : []),
+    ],
+    includeArchived: searchingProjects,
     preferredProjectRef: contextualProjectRef,
   });
   const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
@@ -790,7 +795,7 @@ function OpenCommandPaletteDialog(props: {
     projectGroupByTargetKey.get(item.value.slice(prefix.length + 1))?.projectKey ?? item.value;
   const projectPin = (project: CommandPaletteProject) => {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-    return group && canPinProjectGroup(group)
+    return group && !group.archived && canPinProjectGroup(group)
       ? {
           name: group.displayName,
           pinned: group.pinned,
