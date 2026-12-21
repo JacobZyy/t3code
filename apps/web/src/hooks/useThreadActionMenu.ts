@@ -86,7 +86,12 @@ function failureToast(title: string, error: unknown) {
   );
 }
 
+export type ThreadTopicMenu = {
+  label: string;
+  entries: readonly { id: string; label: string; open: () => void }[];
+};
 export function useThreadActionMenu(input: {
+  topicMenu?: ThreadTopicMenu | undefined;
   readonly threadRef: ScopedThreadRef | null;
   readonly projectCwd: string | null;
   /** Omitted where no inline title editor is rendered; the rename item is then disabled. */
@@ -489,9 +494,22 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const topics = input.topicMenu;
+      const items: readonly import("@t3tools/contracts").ContextMenuItem[] = topics?.entries.length
+        ? [
+            {
+              id: "topics",
+              label: topics.label,
+              children: topics.entries.map(({ id, label }) => ({ id, label })),
+            },
+            ...menu.items,
+          ]
+        : menu.items;
+      const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
-      await menu.run(clicked.value);
+      const topic = topics?.entries.find((entry) => entry.id === clicked.value);
+      if (topic) topic.open();
+      else await menu.run(clicked.value as ThreadActionMenuId);
     })();
   };
 

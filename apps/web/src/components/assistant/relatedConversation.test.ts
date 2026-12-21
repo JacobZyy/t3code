@@ -1,4 +1,6 @@
+import { parseAssistantRouteSearch } from "./routeState";
 import {
+  TopicId,
   EnvironmentId,
   MessageId,
   OrchestrationMessageContext,
@@ -10,6 +12,9 @@ import { makeStreamingTimelineFixture } from "~/test-fixtures";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { buildMessageContext } from "~/lib/composerContextRecords";
 import {
+  mergeConversationPages,
+  runTarget,
+  topicContext,
   associationSearch,
   bugContext,
   createRelatedConversationLoader,
@@ -117,4 +122,76 @@ it("sends each distinct association once when prompts share a draft", () => {
   expect(context?.records).toEqual([work, bug]);
   store.setPrompt(ref, "");
   expect(store.getComposerDraft(ref)?.associations ?? []).toEqual([]);
+});
+
+it("keeps the most specific drawer and cites a user-only chain even when bodies are omitted", () => {
+  const { threadId, runId } = makeStreamingTimelineFixture();
+  const ref = { threadId, environmentId: EnvironmentId.make("local") };
+  const topicId = TopicId.make("topic:one");
+  const search = { run: runId, workItem: "w", bug: "b" };
+  expect(parseAssistantRouteSearch({ ...search, topic: topicId })).toEqual({ topic: topicId });
+  expect(parseAssistantRouteSearch(search)).toEqual({ run: runId });
+  const slice = {
+    turnItems: [],
+    latestReplyTarget: {
+      type: "user_message" as const,
+      runId,
+      id: TurnItemId.make("entry"),
+      messageId: MessageId.make("msg"),
+      text: "question",
+    },
+  };
+  const topic = topicContext(topicId, "Test");
+  const context = relatedReplyContext(ref, topic, slice);
+  expect(validContext(context)).toBe(true);
+  expect(context.records).toEqual([
+    topic,
+    expect.objectContaining({ authorRole: "user", targetRunId: runId }),
+  ]);
+  expect(relatedReplyContext(ref, runTarget(runId, "Chain"), slice).records).toEqual(
+    context.records.slice(1),
+  );
+});
+
+it("prepends older anchors without losing current context counts or the newest reply target", () => {
+  const { runId, historyRunId } = makeStreamingTimelineFixture();
+  const latest = {
+    runs: [],
+    turnItems: [],
+    anchors: [{ entryId: "latest", runId }],
+    contextBoundaryOrdinal: 2,
+    eligibleRunIds: [runId],
+    currentContextActiveCount: 1,
+    currentContextExcludedCount: 0,
+    clearedHistoryRunCount: 1,
+    totalRunCount: 2,
+    truncated: true,
+    hasMoreEarlier: true,
+    bodyTruncated: false,
+    hasMissingReferences: false,
+    latestReplyTarget: {
+      type: "user_message" as const,
+      runId,
+      id: TurnItemId.make("entry"),
+      messageId: MessageId.make("msg"),
+      text: "question",
+    },
+  };
+  const combined = mergeConversationPages([
+    { ...latest, nextBeforeRunOrdinal: 2 },
+    {
+      ...latest,
+      anchors: [{ entryId: "old", runId: historyRunId }],
+      hasMoreEarlier: false,
+      bodyTruncated: true,
+    },
+  ]);
+  expect(combined.anchors.map((a) => a.runId)).toEqual([historyRunId, runId]);
+  expect(combined.nextBeforeRunOrdinal).toBeUndefined();
+  expect(combined).toMatchObject({
+    bodyTruncated: true,
+    hasMoreEarlier: false,
+    eligibleRunIds: [runId],
+    latestReplyTarget: latest.latestReplyTarget,
+  });
 });

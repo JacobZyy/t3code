@@ -1,3 +1,7 @@
+import type { RunId } from "@t3tools/contracts";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+import { Conversation } from "./assistant/RelatedConversationPanel";
+import { runTarget } from "./assistant/relatedConversation";
 import { clearScreen, screenBoundary } from "./chat/timelineScreenClear";
 import {
   canClearThreadContext,
@@ -506,6 +510,9 @@ const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 
 type ChatViewProps = {
+  headerSubBar?: import("react").ReactNode;
+  topicMenu?: import("~/hooks/useThreadActionMenu").ThreadTopicMenu | undefined;
+  onViewReplyChain?: (runId: RunId) => void;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   onDiffPanelOpen?: () => void;
@@ -615,6 +622,8 @@ export default function ChatView(props: ChatViewProps) {
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
+  const [preview, setPreview] = useState<{ key: string; runId: RunId }>();
+  const [localFocus, setLocalFocus] = useState<import("./chat/MessagesTimeline").EntryFocus>();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
@@ -4162,6 +4171,7 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
+              topicMenu={props.topicMenu}
               clearScreenDisabled={timelineMessages.length === 0}
               onClearScreen={() =>
                 clearScreen(
@@ -4194,6 +4204,31 @@ export default function ChatView(props: ChatViewProps) {
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
           </header>
+        )}
+        {props.headerSubBar}
+        {preview?.key === routeThreadKey && preview && isServerThread && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setPreview(undefined);
+            }}
+          >
+            <DialogPopup>
+              <DialogTitle>{gt`Reply chain`}</DialogTitle>
+              <div className="flex h-[65dvh] min-h-0 flex-col">
+                <Conversation
+                  key={preview.runId}
+                  threadRef={routeThreadRef}
+                  association={runTarget(preview.runId, gt`Reply chain`)}
+                  split
+                  locate={(id, runId) => {
+                    setPreview(undefined);
+                    setLocalFocus({ id, ...(runId && { runId }), key: newMessageId() });
+                  }}
+                />
+              </div>
+            </DialogPopup>
+          </Dialog>
         )}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -4245,7 +4280,11 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
-                  entryFocus={props.entryFocus}
+                  entryFocus={props.entryFocus ?? localFocus}
+                  onViewReplyChain={
+                    props.onViewReplyChain ??
+                    ((runId) => setPreview({ key: routeThreadKey, runId }))
+                  }
                   onFocusRow={scrollToMessage}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -4373,7 +4412,7 @@ export default function ChatView(props: ChatViewProps) {
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
                   emptyPlaceholderInset={composerReservedHeight}
-                  topFadeEnabled={!hasTimelineTopBanner}
+                  topFadeEnabled={!hasTimelineTopBanner && !props.headerSubBar}
                   {...(threadHistoryControls === undefined
                     ? {}
                     : { historyControls: threadHistoryControls })}

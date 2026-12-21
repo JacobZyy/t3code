@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { projectEnvironment } from "~/state/projects";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { revealAssistantItem } from "./assistantSidebarActions";
@@ -12,6 +13,7 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
   RunId,
+  TopicId,
   AuthOrchestrationOperateScope,
   type ScopedProjectRef,
   type ScopedThreadRef,
@@ -42,8 +44,15 @@ import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import type { AssistantRouteSearch } from "./routeState";
-import { RelatedConversationPanel } from "./RelatedConversationPanel";
-import { associationSearch, bugContext, workItemContext } from "./relatedConversation";
+import { ActiveTopicStrip, useThreadTopics, visibleTopic } from "./ActiveTopicStrip";
+import { Conversation } from "./RelatedConversationPanel";
+import {
+  associationSearch,
+  runTarget,
+  topicContext,
+  bugContext,
+  workItemContext,
+} from "./relatedConversation";
 import { AssistantThreadDrawer, useDrawerClose } from "./AssistantThreadDrawer";
 import {
   assistantCoordinatorLogicalKey,
@@ -53,6 +62,8 @@ import {
   resolveAssistantCoordinatorThread,
   resolveDefaultAssistantProject,
 } from "./assistantSidebarModel";
+
+const isTopicId = Schema.is(TopicId);
 
 function useCoordinator(project: EnvironmentProject | undefined) {
   const environmentId = project?.environmentId ?? null;
@@ -153,11 +164,23 @@ function CoordinatorChatView({
     });
     if (result._tag === "Success") revealAssistantItem(parent, null);
   }
-  const association = search.workItem
-    ? workItemContext(search.workItem, search.workspace)
-    : search.bug
-      ? bugContext(search.bug)
-      : null;
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
+  const live = !poppedOut && !draftId ? threadRef : null;
+  const topics = useThreadTopics(live);
+  const topic = topics.find((t) => t.id === search.topic);
+  const openTopic = (t: (typeof topics)[number]) =>
+    void navigate({ to: "/assistant", search: { project: selectedKey!, topic: t.id } });
+  const association = !live
+    ? null
+    : isTopicId(search.topic)
+      ? topicContext(search.topic, topic?.title ?? search.topic)
+      : search.run
+        ? runTarget(RunId.make(search.run), gt`Reply chain`)
+        : search.workItem
+          ? workItemContext(search.workItem, search.workspace)
+          : search.bug
+            ? bugContext(search.bug)
+            : null;
   const hasDrawer = !!(drawerRef || association);
   const main = useRef<HTMLDivElement>(null);
   const locationKey = useLocation({ select: (l) => l.state.__TSR_key });
@@ -186,8 +209,6 @@ function CoordinatorChatView({
       replace: true,
     });
   };
-  const poppedOut = useThreadPopout(threadRef) !== undefined;
-
   if (!projectKey && !project) return bootstrapped ? <NoProjectsHero /> : null;
 
   return (
@@ -218,6 +239,22 @@ function CoordinatorChatView({
               {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
               onSelectProject={selectProject}
               entryFocus={focus}
+              onViewReplyChain={(run) =>
+                void navigate({ to: "/assistant", search: { project: selectedKey!, run } })
+              }
+              headerSubBar={
+                topics.some(visibleTopic) ? (
+                  <ActiveTopicStrip topics={topics} onOpen={openTopic} />
+                ) : null
+              }
+              topicMenu={{
+                label: gt({ context: "thread menu" })`Topics`,
+                entries: topics.map((t) => ({
+                  id: t.id,
+                  label: t.title,
+                  open: () => openTopic(t),
+                })),
+              }}
               reserveTitleBarControlInset={!hasDrawer}
               forceExpandedMobileComposer={draftId !== null}
             />
@@ -255,16 +292,25 @@ function CoordinatorChatView({
             </>
           )}
         </div>
-        {association && (
+        {association && live && (
           <ConversationDrawer coordinator={poppedOut ? null : threadRef} title={association.label}>
-            <RelatedConversationPanel
+            <Conversation
+              key={threadKey(live) + association.contextId}
               association={association}
-              project={
-                project && project.archivedAt == null
-                  ? scopeProjectRef(project.environmentId, project.id)
-                  : null
+              threadRef={live}
+              topic={topic}
+              split
+              locate={locate}
+              onLink={(link) =>
+                void navigate({
+                  to: "/assistant",
+                  search: {
+                    project: selectedKey!,
+                    ...link,
+                    ...("thread" in link && { env: live.environmentId }),
+                  },
+                })
               }
-              onLocate={locate}
             />
           </ConversationDrawer>
         )}

@@ -1,3 +1,4 @@
+import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import type { LegendListRef } from "@legendapp/list/react";
 import {
   deriveRunlessWorkStartedAt,
@@ -21,7 +22,7 @@ import type { ChatFileAttachment } from "~/types";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { MessagesTimeline, type MessagesTimelineHistoryControls } from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
-import type { TimelineRow, TurnItemSource } from "./timelineRowContext";
+import type { TimelineRowSharedState, TimelineRow, TurnItemSource } from "./timelineRowContext";
 import { useTimelineFollow } from "./useTimelineFollow";
 
 // The timeline needs an environment id to key its rows. No environment answers to this one, so a
@@ -41,6 +42,10 @@ export function ReadOnlyThreadTimeline(props: {
   /** Keys the list. It holds no ":" so the timeline finds no environment thread behind it. */
   readonly threadKey: string;
   readonly projection: OrchestrationV2ThreadProjection;
+  readonly excludedRunIds?: TimelineRowSharedState["excludedRunIds"];
+  readonly onSetRunsExcluded?: TimelineRowSharedState["onSetRunsExcluded"];
+  readonly contextBoundaryOrdinal?: number;
+  readonly contextBusy?: boolean;
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
   /** Where expanded rows read an item's detail. */
   readonly turnItemSource?: TurnItemSource;
@@ -98,6 +103,23 @@ export function ReadOnlyThreadTimeline(props: {
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
             onLocateEntry={props.onLocateEntry}
+            excludedRunIds={props.excludedRunIds}
+            onSetRunsExcluded={props.contextBusy ? undefined : props.onSetRunsExcluded}
+            onViewReplyChain={undefined}
+            replyChainIndex={
+              props.onSetRunsExcluded
+                ? buildContextReplyChainIndex(projection, props.contextBoundaryOrdinal ?? 0)
+                : undefined
+            }
+            historyOnlyRunIds={
+              props.contextBoundaryOrdinal === undefined
+                ? undefined
+                : new Set(
+                    projection.runs
+                      .filter((r) => r.ordinal < (props.contextBoundaryOrdinal ?? 0))
+                      .map((r) => r.id),
+                  )
+            }
             readOnly
             listRef={listRef}
             timelineEntries={entries}

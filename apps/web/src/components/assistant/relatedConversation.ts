@@ -1,4 +1,7 @@
 import type {
+  RunId,
+  TopicContextRecord,
+  TopicId,
   BugContextRecord,
   WorkItemContextRecord,
   RelatedContextSlice,
@@ -13,6 +16,24 @@ import { responseContextRecord } from "~/lib/composerContextRecords";
 
 export type Association = WorkItemContextRecord | BugContextRecord;
 
+export type RelatedConversationTarget =
+  | Association
+  | TopicContextRecord
+  | { kind: "run"; runId: RunId; label: string; contextId: string };
+export function runTarget(runId: RunId, label: string): RelatedConversationTarget {
+  return { kind: "run", runId, label, contextId: "run-" + runId };
+}
+export function topicContext(topicId: TopicId, title: string): TopicContextRecord {
+  const label = sanitizeComposerContextLabel(title, "topic");
+  return {
+    kind: "topic",
+    version: 1,
+    contextId: toKindScopedComposerContextId("topic", topicId),
+    label,
+    topicId,
+    title: label,
+  };
+}
 export function workItemContext(
   id: string,
   workspacePath?: string,
@@ -38,11 +59,13 @@ export function bugContext(id: string, title = id): BugContextRecord {
 }
 export function relatedReplyContext(
   ref: ScopedThreadRef,
-  association: Association,
-  slice: Pick<RelatedContextSlice, "turnItems" | "latestResponse">,
+  association: RelatedConversationTarget,
+  slice: Pick<RelatedContextSlice, "turnItems" | "latestResponse" | "latestReplyTarget">,
 ) {
   const latest =
-    slice.latestResponse ?? slice.turnItems.findLast((item) => item.type === "assistant_message");
+    slice.latestReplyTarget ??
+    slice.latestResponse ??
+    slice.turnItems.findLast((item) => item.type === "assistant_message");
   const opening =
     latest && captureAssistantMessageOpening(null, latest.text.trim() || latest.messageId);
   const replyTo =
@@ -50,10 +73,18 @@ export function relatedReplyContext(
     opening &&
     responseContextRecord({
       itemId: latest.id,
+      ...(slice.latestReplyTarget && {
+        targetRunId: slice.latestReplyTarget.runId,
+        authorRole:
+          slice.latestReplyTarget.type === "user_message"
+            ? ("user" as const)
+            : ("assistant" as const),
+      }),
       citation: { version: 1, ...ref, messageId: latest.messageId, ...opening },
       subagents: [],
     });
-  return { version: 1 as const, records: replyTo ? [association, replyTo] : [association] };
+  const records = association.kind === "run" ? [] : [association];
+  return { version: 1 as const, records: replyTo ? [...records, replyTo] : records };
 }
 
 export function createRelatedConversationLoader(load: (signal: AbortSignal) => Promise<void>) {
@@ -100,12 +131,32 @@ export function createRelatedConversationLoader(load: (signal: AbortSignal) => P
   };
 }
 
-export function associationSearch(association: Association | null, narrow: boolean) {
+export function associationSearch(association: RelatedConversationTarget | null, narrow: boolean) {
   if (!association || narrow) return {};
+  if (association.kind === "run") return { run: association.runId };
+  if (association.kind === "topic") return { topic: association.topicId };
   return association.kind === "bug"
     ? { bug: association.bugId }
     : {
         workItem: association.workItemId,
         ...(association.workspacePath && { workspace: association.workspacePath }),
       };
+}
+
+export function mergeConversationPages(pages: readonly RelatedContextSlice[]): RelatedContextSlice {
+  const latest = pages[0]!;
+  const oldest = pages.at(-1)!;
+  const { nextBeforeRunOrdinal: _, ...base } = latest;
+  const chronological = pages.toReversed();
+  return {
+    ...base,
+    runs: chronological.flatMap((p) => p.runs),
+    turnItems: chronological.flatMap((p) => p.turnItems),
+    anchors: chronological.flatMap((p) => p.anchors),
+    bodyTruncated: pages.some((p) => p.bodyTruncated),
+    hasMoreEarlier: oldest.hasMoreEarlier,
+    ...(oldest.nextBeforeRunOrdinal !== undefined && {
+      nextBeforeRunOrdinal: oldest.nextBeforeRunOrdinal,
+    }),
+  };
 }

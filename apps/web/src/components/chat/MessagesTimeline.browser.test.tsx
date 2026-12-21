@@ -1200,7 +1200,7 @@ describe("MessagesTimeline messages", () => {
     );
     await expect.element(screen.getByText("Find me")).toBeVisible();
   });
-  it("excludes a reply chain and restores either a single turn or only excluded chain members", async () => {
+  it("opens the full chain without mutating partially excluded turns", async () => {
     const setRuns = vi.fn();
     const id1 = RunId.make("run-1");
     const id2 = RunId.make("run-2");
@@ -1231,15 +1231,15 @@ describe("MessagesTimeline messages", () => {
       ...baseProps(),
       timelineEntries: entries,
       onSetRunsExcluded: setRuns,
+      onViewReplyChain: vi.fn(),
       replyChainIndex: makeChainIndex(new Set()),
     };
     await using screen = await renderTimeline(entries, props);
-    const chain = screen.getByRole("button", { name: "Exclude reply chain (3)" });
-    await userEvent.hover(chain);
-    await expect.element(page.getByText("Exclude reply chain (3)", { exact: true })).toBeVisible();
+    const chain = screen.getByRole("button", { name: "View chain (3)" });
     chain.element().focus();
     await userEvent.keyboard("{Enter}");
-    expect(setRuns).toHaveBeenCalledWith([id1], true, { expandReplyChain: true });
+    expect(props.onViewReplyChain).toHaveBeenLastCalledWith(id1);
+    expect(setRuns).not.toHaveBeenCalled();
 
     const partialExcluded = new Set<RunId>([id1, id2]);
     await screen.rerender(
@@ -1251,7 +1251,7 @@ describe("MessagesTimeline messages", () => {
     );
     await expect.element(screen.getByText("Excluded from context")).toBeVisible();
     screen.container.style.width = "320px";
-    const restoreChain = screen.getByRole("button", { name: "Restore reply chain (2)" });
+    const restoreChain = screen.getByRole("button", { name: "View chain (3)" });
     const bounds = screen.container.getBoundingClientRect();
     for (const button of [
       restoreChain,
@@ -1262,9 +1262,15 @@ describe("MessagesTimeline messages", () => {
       expect(rect.right).toBeLessThanOrEqual(bounds.right);
     }
     await restoreChain.click();
-    expect(setRuns).toHaveBeenLastCalledWith([id1], false, { expandReplyChain: true });
+    expect(props.onViewReplyChain).toHaveBeenLastCalledWith(id1);
+    expect(setRuns).not.toHaveBeenCalled();
     await screen.getByRole("button", { name: "Restore to context" }).click();
     expect(setRuns).toHaveBeenLastCalledWith([id1], false);
+    await screen.rerender(<MessagesTimeline {...props} historyOnlyRunIds={new Set([id1])} />);
+    await expect.element(screen.getByText("History only")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Exclude from context" }))
+      .not.toBeInTheDocument();
   });
   it("updates exact reply-chain count live when a new reply arrives and omits misleading counts on paged history", async () => {
     const setRuns = vi.fn();
@@ -1322,21 +1328,21 @@ describe("MessagesTimeline messages", () => {
       ...baseProps(),
       timelineEntries: entries,
       onSetRunsExcluded: setRuns,
+      onViewReplyChain: vi.fn(),
       replyChainIndex: makeChainIndex(2),
       hasOlderHistory: false,
     };
     await using screen = await renderTimeline(entries, props);
-    await expect
-      .element(screen.getByRole("button", { name: "Exclude reply chain (2)" }))
-      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "View chain (2)" })).toBeVisible();
 
     // Live reply C arrives after snapshot: full-history count updates immediately from 2 to 3.
     await screen.rerender(<MessagesTimeline {...props} replyChainIndex={makeChainIndex(3)} />);
-    await screen.getByRole("button", { name: "Exclude reply chain (3)" }).click();
-    expect(setRuns).toHaveBeenCalledWith([id1], true, { expandReplyChain: true });
+    await screen.getByRole("button", { name: "View chain (3)" }).click();
+    expect(props.onViewReplyChain).toHaveBeenLastCalledWith(id1);
+    expect(setRuns).not.toHaveBeenCalled();
 
     // Paged history (hasOlderHistory: true) never shows a guessed exact count (N), offers the chain
-    // action on eligible runs even when local size === 1, and expands/restores via expandReplyChain.
+    // action on eligible runs even when local size === 1.
     const leafId = RunId.make("run-paged-leaf");
     const makeSingletonIndex = (excluded: boolean) =>
       buildContextReplyChainIndex(
@@ -1374,10 +1380,11 @@ describe("MessagesTimeline messages", () => {
       />,
     );
     await expect
-      .element(screen.getByRole("button", { name: /^Exclude reply chain \(\d+\)$/ }))
+      .element(screen.getByRole("button", { name: /^View chain \(\d+\)$/ }))
       .not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Exclude reply chain", exact: true }).click();
-    expect(setRuns).toHaveBeenLastCalledWith([leafId], true, { expandReplyChain: true });
+    await screen.getByRole("button", { name: "View chain", exact: true }).click();
+    expect(props.onViewReplyChain).toHaveBeenLastCalledWith(leafId);
+    expect(setRuns).not.toHaveBeenCalled();
 
     await screen.rerender(
       <MessagesTimeline
@@ -1389,10 +1396,11 @@ describe("MessagesTimeline messages", () => {
       />,
     );
     await expect
-      .element(screen.getByRole("button", { name: /^Restore reply chain \(\d+\)$/ }))
+      .element(screen.getByRole("button", { name: /^View chain \(\d+\)$/ }))
       .not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Restore reply chain", exact: true }).click();
-    expect(setRuns).toHaveBeenLastCalledWith([leafId], false, { expandReplyChain: true });
+    await screen.getByRole("button", { name: "View chain", exact: true }).click();
+    expect(props.onViewReplyChain).toHaveBeenLastCalledWith(leafId);
+    expect(setRuns).not.toHaveBeenCalled();
   });
   it("keeps mounted message subtrees and row height stable when isWorking toggles", async () => {
     const setRuns = vi.fn();
@@ -1447,7 +1455,7 @@ describe("MessagesTimeline messages", () => {
       .element(screen.getByRole("button", { name: "Exclude from context" }))
       .toBeDisabled();
     await expect
-      .element(screen.getByRole("button", { name: /Exclude reply chain/ }))
+      .element(screen.getByRole("button", { name: /View chain/ }))
       .not.toBeInTheDocument();
 
     await screen.rerender(<MessagesTimeline {...props} isWorking={false} />);

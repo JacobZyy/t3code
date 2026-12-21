@@ -61,6 +61,7 @@ import { ProjectPicker } from "./DraftHeroHeadline";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
+  topicMenu?: import("~/hooks/useThreadActionMenu").ThreadTopicMenu | undefined;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -89,6 +90,7 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
+  topicMenu,
   clearScreenDisabled,
   onClearScreen,
   activeThreadEnvironmentId,
@@ -234,6 +236,7 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const { openMenu, closeMenu } = useThreadActionMenu({
+    topicMenu,
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
     onStartRename: coordinator ? undefined : startRename,

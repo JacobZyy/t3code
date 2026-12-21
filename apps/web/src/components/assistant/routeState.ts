@@ -1,5 +1,7 @@
 import { isBugInvestigationThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 export interface AssistantRouteSearch {
+  readonly run?: string;
+  readonly topic?: string;
   readonly workItem?: string;
   readonly workspace?: string;
   readonly bug?: string;
@@ -21,13 +23,24 @@ export function parseAssistantRouteSearch(raw: Record<string, unknown>): Assista
   const thread = cleanString(raw.thread);
   const env = cleanString(raw.env);
   if (thread && env && isBugInvestigationThreadId(thread)) return { thread, env };
+  const topic = cleanString(raw.topic);
+  const run = cleanString(raw.run);
   const workItem = cleanString(raw.workItem);
   const workspace = cleanString(raw.workspace);
   const bug = cleanString(raw.bug);
   const focus = cleanString(raw.focus);
   const focusRun = cleanString(raw.focusRun);
   return {
-    ...(!thread && (workItem ? { workItem, ...(workspace && { workspace }) } : bug ? { bug } : {})),
+    ...(!thread &&
+      (topic
+        ? { topic }
+        : run
+          ? { run }
+          : workItem
+            ? { workItem, ...(workspace && { workspace }) }
+            : bug
+              ? { bug }
+              : {})),
     ...(focus && { focus, ...(focusRun && { focusRun }) }),
     ...(project && { project }),
     ...(!project && inboxProject && { inboxProject }),

@@ -1,3 +1,4 @@
+import { toastManager } from "../ui/toast";
 import {
   resolveScreenClear,
   retireScreenClear,
@@ -349,6 +350,8 @@ interface MessagesTimelineProps {
   excludedRunIds?: TimelineRowSharedState["excludedRunIds"];
   replyChainIndex?: TimelineRowSharedState["replyChainIndex"];
   hasOlderHistory?: TimelineRowSharedState["hasOlderHistory"];
+  onViewReplyChain?: TimelineRowSharedState["onViewReplyChain"];
+  historyOnlyRunIds?: TimelineRowSharedState["historyOnlyRunIds"];
   onSetRunsExcluded?: TimelineRowSharedState["onSetRunsExcluded"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
   /**
@@ -493,6 +496,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   excludedRunIds,
   replyChainIndex,
   hasOlderHistory,
+  historyOnlyRunIds,
+  onViewReplyChain,
   onSetRunsExcluded,
   turnItemSource,
   parentThreadLink = null,
@@ -1094,15 +1099,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  const missingFocus = useRef<string | undefined>(undefined);
   const requestedFocus = useRef<string | undefined>(undefined);
   const [flash, setFlash] = useState<string>();
   const landedFocus = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Request a detached history page once and position the virtual list after its viewport mounts.
   useEffect(() => {
     if (!entryFocus) {
+      missingFocus.current = undefined;
       requestedFocus.current = undefined;
       landedFocus.current = undefined;
       return;
+    }
+    if (
+      !focusEntry &&
+      !historyControls?.loading &&
+      !historyControls?.hasMoreHistory &&
+      !historyControls?.gaps?.length &&
+      findListReady &&
+      !syncing &&
+      missingFocus.current !== entryFocus.key
+    ) {
+      requestedFocus.current = entryFocus.key;
+      missingFocus.current = entryFocus.key;
+      toastManager.add({ title: gt`Message not found in main chat` });
     }
     if (
       !focusEntry &&
@@ -1129,6 +1149,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     return () => cancelAnimationFrame(frame);
   }, [
     entryFocus,
+    syncing,
+    gt,
     focusEntry,
     focusRow,
     historyControls,
@@ -1707,6 +1729,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     hasOlderHistory:
       hasOlderHistory ??
       (historyControls?.hasMoreHistory === true || (historyControls?.gaps?.length ?? 0) > 0),
+    historyOnlyRunIds,
+    onViewReplyChain,
     onSetRunsExcluded,
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,

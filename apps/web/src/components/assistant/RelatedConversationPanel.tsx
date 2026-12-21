@@ -1,3 +1,13 @@
+import { Textarea } from "../ui/textarea";
+import {
+  deriveThreadStructureRuntime,
+  deriveRunlessWorkStartedAt,
+} from "@t3tools/client-runtime/state/thread-execution";
+import { derivePhase } from "~/session-logic";
+import { useForgetTopic } from "../chat/ForgetTopicConfirmBanner";
+import { TopicCapsuleHeader } from "./ActiveTopicStrip";
+import { useRelatedLoader } from "./useRelatedLoader";
+import type { OrchestrationV2TopicCapsule, OrchestrationV2TopicStatus } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -10,8 +20,8 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useGT, plural, part } from "gt-react";
+import { useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { newMessageId } from "~/lib/utils";
 import { formatInlineContextReference } from "~/lib/composerContextReferences";
@@ -29,8 +39,8 @@ import { Button } from "../ui/button";
 import { resolveAssistantCoordinatorThread } from "./assistantSidebarModel";
 import {
   associationSearch,
-  type Association,
-  createRelatedConversationLoader,
+  type RelatedConversationTarget,
+  mergeConversationPages,
   relatedReplyContext,
 } from "./relatedConversation";
 
@@ -47,7 +57,7 @@ export function RelatedConversationPanel({
   onLocate,
 }: {
   project: ScopedProjectRef | null;
-  association: Association;
+  association: RelatedConversationTarget;
   onLocate?: Locate;
 }) {
   const gt = useGT();
@@ -83,14 +93,18 @@ export function RelatedConversationPanel({
   );
 }
 
-function Conversation({
+export function Conversation({
+  topic,
+  onLink,
   threadRef,
   association,
   locate,
   split,
 }: {
   threadRef: ScopedThreadRef;
-  association: Association;
+  association: RelatedConversationTarget;
+  topic?: OrchestrationV2TopicCapsule | undefined;
+  onLink?: (link: { thread: string } | { workItem: string }) => void;
   locate: Locate;
   split: boolean;
 }) {
@@ -116,41 +130,112 @@ function Conversation({
       : undefined;
   const canSend = canOperate && !card?.assistOnly;
   const query =
-    association.kind === "work-item"
-      ? { workItemId: association.workItemId }
-      : {
-          bugId: association.bugId,
-          workItemIds: (card?.linkedWorkItems ?? []).map((link) => link.workItemId).slice(0, 128),
-          childThreadIds: (card?.linkedThreads ?? [])
-            .filter(
-              (link) =>
-                link.environmentId === environmentId &&
-                !isAssistantCoordinatorThreadId(link.threadId),
-            )
-            .map((link) => link.threadId)
-            .slice(0, 128),
-        };
-  const requestKey = JSON.stringify([query, detail.sequence, refresh]);
+    association.kind === "run"
+      ? { runId: association.runId }
+      : association.kind === "topic"
+        ? { topicId: association.topicId }
+        : association.kind === "work-item"
+          ? { workItemId: association.workItemId }
+          : {
+              bugId: association.bugId,
+              workItemIds: (card?.linkedWorkItems ?? [])
+                .map((link) => link.workItemId)
+                .slice(0, 128),
+              childThreadIds: (card?.linkedThreads ?? [])
+                .filter(
+                  (link) =>
+                    link.environmentId === environmentId &&
+                    !isAssistantCoordinatorThreadId(link.threadId),
+                )
+                .map((link) => link.threadId)
+                .slice(0, 128),
+            };
+  const [pages, setPages] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const cached = useRef<{ key: string; pages: RelatedContextSlice[] }>({ key: "", pages: [] });
+  const revision = JSON.stringify([query, projection?.thread.contextRevision, refresh]);
+  const requestKey = JSON.stringify([query, detail.sequence, refresh, pages]);
   const load = useStableCallback(async (signal: AbortSignal) => {
-    const result = await fetchSlice({ environmentId, input: { threadId, ...query } }, { signal });
-    if (signal.aborted) return;
-    setFailed(result._tag === "Failure");
-    if (result._tag === "Success") setSlice(result.value);
+    setLoading(true);
+    const results: RelatedContextSlice[] = [];
+    const previous = cached.current.key === revision ? cached.current.pages : [];
+    for (let i = 0; i < pages; i++) {
+      const beforeRunOrdinal = results.at(-1)?.nextBeforeRunOrdinal;
+      if (i > 0 && beforeRunOrdinal === undefined) break;
+      const retained = previous[i];
+      if (
+        i > 0 &&
+        retained &&
+        previous[i - 1]?.nextBeforeRunOrdinal === beforeRunOrdinal &&
+        previous[0]?.contextBoundaryOrdinal === results[0]?.contextBoundaryOrdinal &&
+        previous[0]?.currentContextExcludedCount === results[0]?.currentContextExcludedCount
+      ) {
+        results.push(retained);
+        continue;
+      }
+      const result = await fetchSlice(
+        {
+          environmentId,
+          input: {
+            threadId,
+            ...query,
+            ...(beforeRunOrdinal !== undefined && { beforeRunOrdinal }),
+          },
+        },
+        { signal },
+      );
+      if (signal.aborted) return;
+      if (result._tag === "Failure") {
+        setFailed(true);
+        setLoading(false);
+        return;
+      }
+      results.push(result.value);
+    }
+    cached.current = { key: revision, pages: results };
+    setSlice(mergeConversationPages(results));
+    setFailed(false);
+    setLoading(false);
   });
-  const loader = useRef<ReturnType<typeof createRelatedConversationLoader> | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The keyed conversation owns the lifetime of its HTTP reads.
-  useEffect(() => {
-    const current = createRelatedConversationLoader(load);
-    loader.current = current;
-    return () => current.dispose();
-  }, [load]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh history on coordinator updates without interrupting an active read.
-  useEffect(() => {
-    loader.current?.refresh(requestKey);
-  }, [requestKey]);
-  const anchor = slice?.anchors.at(-1);
+  useRelatedLoader(association.contextId, requestKey, load);
+  const anchor =
+    (association.kind === "run" && slice?.anchors.find((a) => a.runId === association.runId)) ||
+    slice?.anchors.at(-1);
+  const review = useForgetTopic(threadRef, threadKey(threadRef));
+  const statusCommand = useOrchestrationCommand(threadEnvironment.setThreadTopicStatus);
+  const [saving, setSaving] = useState(false);
+  const busy =
+    saving ||
+    failed ||
+    !projection ||
+    derivePhase(deriveThreadStructureRuntime(projection)) === "running" ||
+    deriveRunlessWorkStartedAt(projection) !== null;
+  const restore = !!slice?.currentContextExcludedCount && !slice.currentContextActiveCount;
+  async function change(
+    runIds: readonly RunId[],
+    excluded: boolean,
+    expandReplyChain = false,
+    status?: OrchestrationV2TopicStatus,
+  ) {
+    if (!canSend || busy) return;
+    setSaving(true);
+    async function applyChange() {
+      if (runIds.length) {
+        const result = await review.setExcluded(runIds, excluded, { expandReplyChain });
+        if (result._tag !== "Success") return;
+      }
+      if (status && topic)
+        await statusCommand({ environmentId, input: { threadId, topicId: topic.id, status } });
+      reload((n) => n + 1);
+    }
+    await applyChange().finally(() => setSaving(false));
+  }
+  const loadEarlier = () => {
+    if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
+  };
+  const canReply = !failed && canSend && (association.kind !== "run" || !!slice?.latestReplyTarget);
   async function send() {
-    if (!projection || !slice || !canSend || sending || !text.trim()) return;
+    if (!projection || !slice || !canReply || sending || !text.trim()) return;
     setSending(true);
     const context = relatedReplyContext(threadRef, association, slice);
     const reply = context.records.find((record) => record.kind === "response");
@@ -183,15 +268,37 @@ function Conversation({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {anchor && (
-        <div className="flex justify-end border-b p-2">
-          <Button size="xs" variant="outline" onClick={() => locate(anchor.entryId, anchor.runId)}>
-            {split ? gt`Locate in main chat` : gt`Open in Assistant split view`}
-          </Button>
-        </div>
+      {topic && onLink && (
+        <TopicCapsuleHeader
+          topic={topic}
+          onLink={onLink}
+          busy={busy || !slice}
+          onChange={
+            canSend && slice
+              ? (status) => {
+                  const sync = status === "excluded" || topic.status === "excluded";
+                  void change(
+                    sync ? slice.eligibleRunIds : [],
+                    status === "excluded",
+                    true,
+                    status,
+                  );
+                }
+              : undefined
+          }
+        />
       )}
-      {slice?.truncated && (
-        <p className="px-3 py-2 text-xs text-muted-foreground">{gt`Showing part of the related conversation`}</p>
+      {slice && (
+        <ConversationToolbar
+          slice={slice}
+          anchor={anchor}
+          split={split}
+          locate={locate}
+          busy={busy}
+          change={canSend ? change : undefined}
+          loading={loading}
+          loadEarlier={loadEarlier}
+        />
       )}
       {failed || Option.isSome(detail.error) ? (
         <div role="alert" className="m-auto p-3 text-sm">
@@ -221,7 +328,22 @@ function Conversation({
               visibility: "local",
             })),
           }}
-          historyControls={undefined}
+          historyControls={{
+            hasMoreHistory: slice.hasMoreEarlier,
+            loading,
+            error: null,
+            onLoadEarlier: loadEarlier,
+          }}
+          contextBoundaryOrdinal={slice.contextBoundaryOrdinal}
+          excludedRunIds={
+            new Set(
+              slice.runs
+                .filter((r) => r.excludedFromContext && r.ordinal >= slice.contextBoundaryOrdinal)
+                .map((r) => r.id),
+            )
+          }
+          contextBusy={busy}
+          onSetRunsExcluded={canSend ? (ids, excluded) => void change(ids, excluded) : undefined}
           attachmentUrls={() => new Map()}
           onImageExpand={() => {}}
           onFileOpen={() => {}}
@@ -237,7 +359,10 @@ function Conversation({
           className="text-sm text-destructive-foreground"
         >{gt`Could not send reply`}</p>
       )}
-      {canSend && slice && projection && (
+      {restore && canReply && (
+        <p className="px-3 text-xs text-muted-foreground">{gt`This chain is excluded. Replies still reference the latest message.`}</p>
+      )}
+      {canReply && slice && projection && (
         <form
           className="flex items-end gap-2 border-t p-3"
           onSubmit={(event) => {
@@ -245,9 +370,9 @@ function Conversation({
             void send();
           }}
         >
-          <textarea
+          <Textarea
             rows={2}
-            className="min-w-0 flex-1 resize-none rounded-md border bg-background p-2 text-sm"
+            size="sm"
             aria-label={gt`Reply in main chat`}
             placeholder={gt`Reply in main chat`}
             disabled={sending}
@@ -258,5 +383,66 @@ function Conversation({
         </form>
       )}
     </div>
+  );
+}
+
+export function ConversationToolbar({
+  slice,
+  anchor,
+  split,
+  locate,
+  busy,
+  change,
+  loading,
+  loadEarlier,
+}: {
+  slice: RelatedContextSlice;
+  anchor: RelatedContextSlice["anchors"][number] | undefined;
+  split: boolean;
+  locate: Locate;
+  busy: boolean;
+  change: ((ids: readonly RunId[], excluded: boolean, expand: boolean) => void) | undefined;
+  loading: boolean;
+  loadEarlier: () => void;
+}) {
+  const gt = useGT();
+  const restore = !!slice.currentContextExcludedCount && !slice.currentContextActiveCount;
+  const count = slice.totalRunCount;
+  const changeCount = restore ? slice.currentContextExcludedCount : slice.currentContextActiveCount;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
+        <span>{gt`${plural({ count }, { one: part`${{ count }} turn`, other: part`${{ count }} turns` })}`}</span>
+        <span>{gt`In context: ${{ active: slice.currentContextActiveCount }} · Excluded: ${{ excluded: slice.currentContextExcludedCount }} · Cleared: ${{ cleared: slice.clearedHistoryRunCount }}`}</span>
+        {anchor && (
+          <Button size="xs" variant="outline" onClick={() => locate(anchor.entryId, anchor.runId)}>
+            {split ? gt`Locate in main chat` : gt`Open in Assistant split view`}
+          </Button>
+        )}
+        {change && !!changeCount && (
+          <Button
+            disabled={busy}
+            size="xs"
+            variant="outline"
+            onClick={() => void change(slice.eligibleRunIds, !restore, true)}
+          >
+            {restore
+              ? gt`Restore chain (${{ count: changeCount }})`
+              : gt`Exclude chain (${{ count: changeCount }})`}
+          </Button>
+        )}
+      </div>
+
+      {slice.bodyTruncated && (
+        <p className="px-3 py-1 text-xs">{gt`Some message content was truncated.`}</p>
+      )}
+      {slice.hasMissingReferences && (
+        <p className="px-3 py-1 text-xs">{gt`Some referenced messages are unavailable.`}</p>
+      )}
+      {slice.hasMoreEarlier && !slice.turnItems.length && (
+        <Button disabled={loading} onClick={loadEarlier}>{gt`Load earlier messages`}</Button>
+      )}
+    </>
   );
 }

@@ -56,6 +56,8 @@ export const TimelineAvatarPlacementContext = createContext<TimelineAvatarPlacem
 
 export interface TimelineRowSharedState {
   excludedRunIds?: ReadonlySet<RunId> | undefined;
+  onViewReplyChain?: ((runId: RunId) => void) | undefined;
+  historyOnlyRunIds?: ReadonlySet<RunId> | undefined;
   onSetRunsExcluded?:
     | ((
         ids: readonly RunId[],
