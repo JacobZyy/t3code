@@ -1321,7 +1321,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const fileSystem = yield* FileSystem.FileSystem;
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-non-git-rewind-" });
-      const threadId = ThreadId.make("runtime-non-git-rewind");
+      const threadId = ThreadId.make("thread:assistant:non-git-rewind");
       const rollbackThread = vi.fn(
         ({ providerThread }: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) =>
           Effect.succeed({
@@ -1502,7 +1502,31 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           assert.isNull(projection.thread.rollbackFailure);
         });
 
+      const moved = TopicId.make("topic:during-rewind");
+      const capsule = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+      const original = rollbackThread.getMockImplementation()!;
+      rollbackThread.mockImplementationOnce((input) =>
+        original(input).pipe(
+          Effect.tap(() =>
+            orchestrator
+              .dispatch({
+                type: "thread.topic.upsert",
+                commandId: CommandId.make("move-during-rewind"),
+                threadId,
+                syncRunId: second.run.id,
+                distilled: true,
+                revision: before.thread.contextRevision ?? 0,
+                topic: { ...capsule, id: moved },
+              })
+              .pipe(Effect.orDie),
+          ),
+        ),
+      );
       yield* rewind("non-git-rewind-first");
+      assert.equal(
+        (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === moved)?.status,
+        "excluded",
+      );
       assert.equal(rollbackThread.mock.calls[0]![0].target.type, "thread_start");
       assert.deepEqual(
         rollbackThread.mock.calls[0]![0].providerThreadTurns.map((turn) => turn.id),
@@ -4657,6 +4681,18 @@ it.effect(
           initialMessage: {
             messageId: MessageId.make("review project tests"),
             text: "review project tests",
+            context: {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  kind: "work-item",
+                  workItemId: "initial-task",
+                  label: "Initial",
+                  contextId: ComposerContextId.make("initial"),
+                },
+              ],
+            },
             attachments: [],
           },
           title: "Context revision",
@@ -4854,6 +4890,7 @@ it.effect(
             topic: {
               ...topic,
               id: destination,
+              title: "Other",
               decisions: ["must not inherit"],
               summary: "tests",
               anchorItemIds: [],
@@ -4894,7 +4931,11 @@ it.effect(
         assert.equal(callback.runs.at(-1)?.topicId, id);
         assert.equal(callback.thread.activeTopicId, switched.thread.activeTopicId);
         const reply = first.turnItems.find((i) => i.type === "user_message")!;
-        yield* send("[tests](t3-context://v1/response/ref) 继续", undefined, reply.id);
+        yield* send(
+          "[review project tests](t3-context://v1/response/ref) 继续",
+          undefined,
+          reply.id,
+        );
         assert.equal(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicRouting,
           "explicit",
@@ -4914,6 +4955,20 @@ it.effect(
         const prompt = deliveredTurns.at(-1)!.message.text;
         assert.include(prompt, `run#${a.ordinal} item=${reply.id} [user]: review project tests`);
         assert.include(prompt, `<t3_active_topic id="${id}"`);
+        yield* exclude("exclude-original", true);
+        assert.equal(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.title,
+          "继续",
+        );
+        const follow = yield* send("follow up");
+        assert.include(
+          deliveredTurns.at(-1)!.message.text,
+          '<t3_active_topic id="' + id + '" title="继续"',
+        );
+        const brief = follow.contextHandoffs.find((h) => h.targetRunId === follow.runs.at(-1)?.id)
+          ?.history?.compiledBrief;
+        assert.include(brief ?? "", "继续");
+        assert.notInclude(brief ?? "", "review project tests");
         yield* send("fresh session", undefined, undefined, true);
         assert.equal(
           (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.status,
@@ -4937,7 +4992,7 @@ it.effect(
         });
         const cleared = yield* orchestrator.getThreadProjection(threadId);
         assert.isUndefined(cleared.thread.activeTopicId);
-        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 3);
+        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 4);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "excluded");
         yield* orchestrator.dispatch({
           type: "thread.clear",
@@ -4949,7 +5004,7 @@ it.effect(
         assert.notEqual(restarted.runs[0]?.topicId, id);
         yield* syncFirst(restarted.runs[0]!);
         const active = restarted.thread.activeTopicId;
-        const dispatch = (text: string, queued: boolean) =>
+        const dispatch = (text: string, queued: boolean, freshContext = queued) =>
           orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(text),
@@ -4959,7 +5014,7 @@ it.effect(
             attachments: [],
             createdBy: "user",
             creationSource: "web",
-            freshContext: queued,
+            freshContext,
             dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
           });
         yield* dispatch("busy", false);
@@ -4980,7 +5035,32 @@ it.effect(
           (yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId,
           active,
         );
+        const afterSequence = yield* sink.latestSequence({ threadId });
+        yield* dispatch("queued fresh", true);
+        yield* dispatch("Continue", true, false);
+        assert.isUndefined(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicId,
+        );
+        for (const message of ["busy", "queued fresh", "Continue"]) {
+          yield* worker.drain();
+          yield* sink.stream({ threadId, afterSequence }).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.payload.userMessageId === message &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+          );
+        }
         yield* worker.drain();
+        const final = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === active)?.status,
+          "excluded",
+        );
+        assert.isDefined(final.runs.at(-2)?.topicId);
+        assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-2)?.topicId);
       }).pipe(Effect.provide(harnessLayer));
     }),
 );
@@ -5014,6 +5094,10 @@ it("routes replies before chips, callbacks before reset, and free text by contin
       [],
       15000000,
     );
+  assert.equal(
+    route({ freshContext: true, text: "[private](t3-context://v1/response/ref)" }).topic.title,
+    "Topic",
+  );
   const reply = route({
     context: {
       records: [

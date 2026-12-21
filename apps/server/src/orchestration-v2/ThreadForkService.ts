@@ -139,7 +139,13 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         forkedFrom:
           sourceRun === null
             ? null
-            : { type: "run", threadId: input.sourceProjection.thread.id, runId: sourceRun.id },
+            : {
+                type: "run",
+                threadId: input.sourceProjection.thread.id,
+                runId: sourceRun.id,
+                sourceClearedAfterRunOrdinal:
+                  input.sourceProjection.thread.contextClearedAfterRunOrdinal ?? null,
+              },
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
         archivedAt: null,

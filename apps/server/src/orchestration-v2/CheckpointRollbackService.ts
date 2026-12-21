@@ -514,23 +514,26 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
-          const affected = new Set(runsToRollback.flatMap((r) => (r.topicId ? [r.topicId] : [])));
           let clearActive = false;
+          const projection = yield* projections.getThreadRecords(
+            input.threadId,
+            ["runs", "turnItems"],
+            {
+              turnItemTypes: [
+                "user_message",
+                "assistant_message",
+                "notification",
+                "dynamic_tool",
+                "subagent",
+              ],
+            },
+          );
+          const removed = new Set(runsToRollback.map((r) => r.id));
+          const affected = new Set(runsToRollback.flatMap((r) => (r.topicId ? [r.topicId] : [])));
+          for (const run of projection.runs) {
+            if (removed.has(run.id) && run.topicId) affected.add(run.topicId);
+          }
           if (affected.size) {
-            const projection = yield* projections.getThreadRecords(
-              input.threadId,
-              ["runs", "turnItems"],
-              {
-                turnItemTypes: [
-                  "user_message",
-                  "assistant_message",
-                  "notification",
-                  "dynamic_tool",
-                  "subagent",
-                ],
-              },
-            );
-            const removed = new Set(runsToRollback.map((r) => r.id));
             const runs = projection.runs.filter((r) => !removed.has(r.id));
             const boundary = contextBoundaryOrdinal({ ...projection, runs });
             for (const topic of yield* projections.listThreadTopics(input.threadId)) {

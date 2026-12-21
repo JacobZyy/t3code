@@ -8,11 +8,20 @@ import {
   type OrchestrationV2TurnItem as Item,
   type RunId,
 } from "@t3tools/contracts";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { dynamicWorkItemId } from "@t3tools/shared/contextReplyChain";
 import { isContextEligibleRun } from "@t3tools/shared/contextBoundary";
 import { extractKeywords } from "./ContextTopicMatcher.ts";
 
 type Message = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
+function automaticTitle(text: string) {
+  return (
+    replaceComposerContextReferences(text, () => "")
+      .trim()
+      .slice(0, 120) || "Topic"
+  );
+}
+
 function switchesTopic(text: string, active: Topic, now: number) {
   const prompt = text.trim();
   if (
@@ -124,7 +133,7 @@ export function assignTopic(
     ...(target ?? {
       id: newTopicId(run),
       threadId: run.threadId,
-      title: command.text.trim().slice(0, 120) || "Topic",
+      title: automaticTitle(command.text),
       anchorItemIds: [],
       workItemIds: [],
       childThreadIds: [],
@@ -195,7 +204,7 @@ export function governTopic(
   return collectTopicEvidence(
     {
       ...topic,
-      title: first?.type === "user_message" ? first.text.trim().slice(0, 120) : "Topic",
+      title: first?.type === "user_message" ? automaticTitle(first.text) : "Topic",
       status: included.size ? status : "excluded",
       statusBeforeExclude: included.size ? undefined : status,
       summaryDirty: true,

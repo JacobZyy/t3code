@@ -94,6 +94,20 @@ export function RelatedConversationPanel({
   );
 }
 
+export function canReplyToConversation(
+  association: RelatedConversationTarget,
+  slice: RelatedContextSlice | undefined,
+  state: { canSend: boolean; saving: boolean; loading: boolean; failed: boolean },
+) {
+  return (
+    state.canSend &&
+    !state.saving &&
+    !state.loading &&
+    !state.failed &&
+    (association.kind !== "run" || !!(slice && activeReplyTarget(slice)))
+  );
+}
+
 export function Conversation({
   topic,
   onLink,
@@ -229,15 +243,17 @@ export function Conversation({
     if (!canGovern || busy) return;
     setSaving(true);
     const result = await action().finally(() => setSaving(false));
-    if (result._tag === "Success") reload((n) => n + 1);
+    if (result._tag === "Success") {
+      setLoading(true);
+      reload((n) => n + 1);
+    }
   }
   const change = (runIds: readonly RunId[], excluded: boolean, expandReplyChain = false) =>
     save(() => review.setExcluded(runIds, excluded, { expandReplyChain }));
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
   };
-  const canReply =
-    !failed && canSend && (association.kind !== "run" || !!(slice && activeReplyTarget(slice)));
+  const canReply = canReplyToConversation(association, slice, { canSend, saving, loading, failed });
   async function send() {
     if (!projection || !slice || !canReply || sending || !text.trim()) return;
     setSending(true);

@@ -475,7 +475,7 @@ it.effect("portable fork history stops at /clear (freshContext) and drops ancest
   }),
 );
 
-it.effect("portable handoff keeps the fork snapshot after parent rollback and fresh start", () =>
+it.effect("portable fork retains history after parent rollback and /clear", () =>
   Effect.gen(function* () {
     const service = yield* ContextHandoffService.ContextHandoffServiceV2;
     const source = clearThread(clearSourceId, null);
@@ -485,6 +485,7 @@ it.effect("portable handoff keeps the fork snapshot after parent rollback and fr
       type: "run",
       threadId: clearSourceId,
       runId: prior.id,
+      sourceClearedAfterRunOrdinal: null,
     });
     const history = yield* ContextHandoffService.readForkHistoryItems(
       {
@@ -494,7 +495,11 @@ it.effect("portable handoff keeps the fork snapshot after parent rollback and fr
             turnItems: [clearUserItem("prior", clearSourceId, prior.id, "frozen history", 1)],
           } as never),
       },
-      { thread: source, runs: [{ ...prior, status: "rolled_back" }, later], attempts: [] },
+      {
+        thread: { ...source, contextClearedAfterRunOrdinal: 2 },
+        runs: [{ ...prior, status: "rolled_back" }, later],
+        attempts: [],
+      },
       prior,
       fork,
     );

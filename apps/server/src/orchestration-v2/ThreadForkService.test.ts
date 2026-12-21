@@ -151,6 +151,11 @@ it.effect("starts a fork with its own context boundary after a source clear", ()
       },
     });
     assert.notProperty(targetThread, "contextRevision");
+    assert.equal(
+      targetThread.forkedFrom?.type === "run" &&
+        targetThread.forkedFrom.sourceClearedAfterRunOrdinal,
+      3,
+    );
     assert.notProperty(targetThread, "activeTopicId");
     assert.notProperty(targetThread, "contextClearedAfterRunOrdinal");
     assert.equal(transfer.status, "pending");
@@ -223,6 +228,7 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
       type: "run",
       threadId: sourceThreadId,
       runId: sourceRunId,
+      sourceClearedAfterRunOrdinal: null,
     });
   }),
 );

@@ -1,6 +1,8 @@
 import "~/index.css";
 import {
   EnvironmentId,
+  MessageId,
+  TurnItemId,
   RunId,
   TopicId,
   ThreadId,
@@ -12,7 +14,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ActiveTopicStrip, TopicCapsuleHeader } from "./ActiveTopicStrip";
-import { ConversationToolbar } from "./RelatedConversationPanel";
+import { runTarget } from "./relatedConversation";
+import { canReplyToConversation, ConversationToolbar } from "./RelatedConversationPanel";
 
 const threadId = ThreadId.make("thread-test");
 const runId = RunId.make("current");
@@ -71,6 +74,41 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
   expect(onChange).toHaveBeenCalledWith("active");
 });
 
+function conversationSlice(excluded: boolean) {
+  return {
+    hasMissingReferences: false,
+    truncated: true,
+    turnItems: [],
+    runs: [],
+    latestReplyTarget: {
+      id: TurnItemId.make("old"),
+      messageId: MessageId.make("old"),
+      runId,
+      type: "assistant_message" as const,
+      text: "old quote",
+    },
+    anchors: [{ entryId: "e", runId }],
+    totalRunCount: 2,
+    eligibleRunIds: [runId],
+    currentContextExcludedCount: Number(excluded),
+    currentContextActiveCount: Number(!excluded),
+    clearedHistoryRunCount: 1,
+    contextBoundaryOrdinal: 2,
+    bodyTruncated: true,
+    hasMoreEarlier: true,
+    nextBeforeRunOrdinal: 2,
+  };
+}
+it("blocks automatic quotes through exclusion and the subsequent reload", () => {
+  const target = runTarget(runId, "task");
+  const stale = conversationSlice(false);
+  const ready = { canSend: true, failed: false, saving: false, loading: false };
+  expect(canReplyToConversation(target, stale, { ...ready, saving: true })).toBe(false);
+  expect(canReplyToConversation(target, stale, { ...ready, loading: true })).toBe(false);
+  expect(canReplyToConversation(target, stale, ready)).toBe(true);
+  expect(canReplyToConversation(target, conversationSlice(true), ready)).toBe(false);
+});
+
 it("pages an omitted body and changes only eligible turns with exact undo", async () => {
   const dispatch = vi
     .fn<ForgetTopicCommands["setRuns"]>()
@@ -84,22 +122,7 @@ it("pages an omitted body and changes only eligible turns with exact undo", asyn
       "test",
       { setRuns: dispatch, match: vi.fn(), addToast: toast },
     );
-    const latest = {
-      hasMissingReferences: false,
-      truncated: true,
-      turnItems: [],
-      runs: [],
-      anchors: [{ entryId: "e", runId }],
-      totalRunCount: 2,
-      eligibleRunIds: [runId],
-      currentContextExcludedCount: Number(excluded),
-      currentContextActiveCount: Number(!excluded),
-      clearedHistoryRunCount: 1,
-      contextBoundaryOrdinal: 2,
-      bodyTruncated: true,
-      hasMoreEarlier: true,
-      nextBeforeRunOrdinal: 2,
-    };
+    const latest = conversationSlice(excluded);
     return (
       <ConversationToolbar
         slice={latest}

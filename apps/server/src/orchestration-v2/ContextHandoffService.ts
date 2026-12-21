@@ -195,8 +195,15 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
         ...(source.thread.historyOrigin === "v1_import" ? [null] : []),
       ],
     });
+    const frozenClear =
+      fork.forkedFrom?.type === "run" && inheritedRunIds !== null
+        ? fork.forkedFrom.sourceClearedAfterRunOrdinal
+        : undefined;
     const bounded = turnItemsSinceContextBoundary({
-      thread: source.thread,
+      thread:
+        frozenClear === undefined
+          ? source.thread
+          : { contextClearedAfterRunOrdinal: frozenClear ?? undefined },
       runs: throughRuns,
       turnItems,
     });
