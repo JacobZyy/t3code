@@ -4,6 +4,8 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
+  TopicId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -556,4 +558,78 @@ describe("threadLinkContextReferences", () => {
       threadContextRecord(thread("env-1", "t2"), "first second"),
     ]);
   });
+});
+
+it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe summaries", () => {
+  const threadId = ThreadId.make("main"),
+    itemId = TurnItemId.make("item");
+  const records = ["a", "b"].map(
+    (id) =>
+      ({
+        version: 1,
+        kind: "response",
+        contextId: ctx(id),
+        label: id,
+        itemId,
+        citation: {
+          version: 1,
+          threadId,
+          environmentId: EnvironmentId.make("env"),
+          messageId: MessageId.make("m"),
+          text: "hello",
+          start: 0,
+          end: 5,
+          prefix: "",
+          suffix: "",
+        },
+      }) as const,
+  );
+  const render = (summaryDirty: boolean, status: "active" | "excluded", summary = "secret") =>
+    projectComposerContextForProvider({
+      text: records
+        .map((r) => "[" + r.label + "](t3-context://v1/response/" + r.contextId + ")")
+        .join(" "),
+      records,
+      replyTopics: new Map([
+        [
+          itemId,
+          {
+            capsule: {
+              threadId,
+              id: TopicId.make("topic:a"),
+              title: "test",
+              latestRunOrdinal: 1,
+              updatedAtMs: 1,
+              status,
+              summaryDirty,
+              summary,
+              decisions: ["one", "two", "three", "four", "five"],
+              workItemIds: ["work"],
+              childThreadIds: [threadId],
+              anchorItemIds: [],
+              bugIds: [],
+              evidenceRefs: [],
+            },
+            chainItems: Array.from({ length: 8 }, (_, ordinal) => ({
+              ordinal,
+              itemId,
+              role: "user" as const,
+              preview: "x".repeat(90),
+            })),
+          },
+        ],
+      ]),
+    });
+  const text = render(false, "active");
+  expect(text.split("<t3_context")[0]).not.toContain("topic:");
+  expect(text).toContain("topic_ref: topic:a (see above)");
+  expect(text).toContain("decisions: one | two | three | four\n");
+  expect(text).toContain("run#7 item=item [user]: " + "x".repeat(60) + "\n");
+  expect(text.match(/run#/g)).toHaveLength(6);
+  expect(
+    render(false, "active", "a".repeat(5000)).match(/<context kind="response".*?<\/context>/s)?.[0]
+      .length,
+  ).toBeLessThanOrEqual(1200);
+  for (const hidden of [render(true, "active"), render(false, "excluded")])
+    expect(hidden).not.toMatch(/secret|decisions:/);
 });

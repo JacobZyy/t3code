@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -25,6 +26,7 @@ import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 const layerTest = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
   Layer.provide(NodeCrypto.layerSecureRandom),
+  Layer.provide(NodeServices.layer),
 );
 
 function importedItem(
@@ -195,6 +197,8 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         ],
       );
       assert.equal(handoff.history?.omittedItems, 0);
+      assert.include(handoff.history?.compiledBrief ?? "", "t3_thread_search");
+      assert.notInclude(handoff.history?.coverage ?? "", "t3_thread_search");
     }),
   );
 });

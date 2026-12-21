@@ -141,7 +141,7 @@ const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
   Layer.provide(Layer.merge(IdAllocator.layer, layerWorkspaceFoldersProvided)),
 );
 const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
-  Layer.provide(IdAllocator.layer),
+  Layer.provide(Layer.mergeAll(IdAllocator.layer, ProjectionStore.layer, ProjectStore.layer)),
 );
 
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(

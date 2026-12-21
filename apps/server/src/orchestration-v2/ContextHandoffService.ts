@@ -1,5 +1,6 @@
 import {
   type OrchestrationV2AppThread,
+  type OrchestrationV2TopicCapsule,
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
@@ -22,6 +23,7 @@ import {
   handoffTokenCapConfig,
   handoffByteCap,
   handoffCoverage,
+  fitHandoffBrief,
   historicalMessage,
   limitCommandOutput,
   renderHistory,
@@ -30,8 +32,20 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
-import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
-import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Option from "effect/Option";
+import { ProjectStoreV2 } from "./ProjectStore.ts";
+import {
+  contextBoundaryOrdinal,
+  isActiveContextRun,
+  turnItemsSinceContextBoundary,
+} from "./contextBoundary.ts";
+import {
+  ProjectionStoreV2,
+  type ProjectionStoreV2Shape,
+  type ProviderSwitchHistoryItem,
+} from "./ProjectionStore.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
   "ContextHandoffPrepareError",
@@ -403,8 +417,44 @@ function withReplySources(item: OrchestrationV2TurnItem): OrchestrationV2TurnIte
   return text === item.text ? item : { ...item, text };
 }
 
+export function compileHandoffBrief(input: {
+  topics: readonly OrchestrationV2TopicCapsule[];
+  activeTopicId: string | undefined;
+  pointers: readonly string[];
+  anchors: ReadonlySet<string>;
+  budget: number;
+}) {
+  const rank = (t: OrchestrationV2TopicCapsule) =>
+    t.id === input.activeTopicId ? 0 : t.status === "active" ? 1 : 2;
+  const topics = input.topics
+    .filter((t) => t.status === "active" || t.status === "deferred")
+    .toSorted(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        b.latestRunOrdinal - a.latestRunOrdinal ||
+        b.updatedAtMs - a.updatedAtMs,
+    );
+  const lines = [
+    ...input.pointers.map((path) => "M3 rule " + JSON.stringify(path)),
+    ...topics.map((t) => `M1 ${t.status} ${t.id} ${compactText(t.title, 60)}`),
+  ];
+  for (const t of topics) {
+    const anchors = t.anchorItemIds.filter((id) => input.anchors.has(id)).slice(-3);
+    const refs = [...anchors, ...t.workItemIds.slice(-2), ...t.childThreadIds.slice(-2)];
+    if (refs.length) lines.push(`M1 ${t.id} refs: ${refs.join(", ")}`);
+    if (!t.summaryDirty && t.summary)
+      lines.push(`M1 ${t.id} summary: ${compactText(t.summary, 350)}`);
+  }
+  lines.push("M2 Find missing context with t3_thread_search, then t3_thread_read by itemId.");
+  return fitHandoffBrief(lines.join("\n"), input.budget);
+}
+
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
   function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const pathsApi = yield* Path.Path;
+    const projections = Option.getOrUndefined(yield* Effect.serviceOption(ProjectionStoreV2));
+    const projects = Option.getOrUndefined(yield* Effect.serviceOption(ProjectStoreV2));
     const observe = yield* HistoryReads.HistoryReads;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const historyBudget = handoffByteCap(
@@ -582,17 +632,110 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
               }),
           ),
         );
-      const excluded = new Set(
-        input.runs?.filter((run) => run.excludedFromContext).map((run) => run.id),
+      const full = input.strategy === "full_thread_summary";
+      const source = input.sourceThreadId ?? input.threadId;
+      const metadata =
+        full && projections
+          ? yield* Effect.gen(function* () {
+              const thread = yield* projections.getThread(source);
+              const topics = yield* projections.listThreadTopics(source);
+              const project = projects
+                ? Option.getOrUndefined(yield* projects.getShell(thread.projectId))
+                : undefined;
+              const roots = project
+                ? [
+                    project.workspaceRoot,
+                    ...(project.trackedFolders ?? []).map((f) =>
+                      pathsApi.resolve(project.workspaceRoot, f.path),
+                    ),
+                  ]
+                : [];
+              const paths = [
+                ...new Set(
+                  roots.flatMap((root) =>
+                    ["AGENTS.md", "CLAUDE.md"].map((file) => pathsApi.resolve(root, file)),
+                  ),
+                ),
+              ];
+              const pointers = yield* Effect.filter(
+                paths,
+                (path) =>
+                  fs.stat(path).pipe(
+                    Effect.map((s) => s.type === "File"),
+                    Effect.orElseSucceed(() => false),
+                  ),
+                { concurrency: 4 },
+              );
+              return { thread, topics, pointers };
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ContextHandoffPrepareError({
+                    threadId: input.threadId,
+                    targetRunId: input.targetRunId,
+                    toProviderThreadId: input.toProviderThreadId,
+                    fromProviderThreadIds: [...input.fromProviderThreadIds],
+                    cause,
+                  }),
+              ),
+            )
+          : undefined;
+      const runs = input.runs ?? [];
+      const available = input.items.filter(
+        (item): item is OrchestrationV2TurnItem => !("skipped" in item),
       );
+      const boundary = full
+        ? contextBoundaryOrdinal({
+            thread: metadata?.thread ?? {},
+            runs,
+            turnItems: available,
+          })
+        : 0;
+      const excluded = new Set(
+        runs
+          .filter((r) => r.excludedFromContext || (full && !isActiveContextRun(r, boundary)))
+          .map((r) => r.id),
+      );
+      const items = available.filter((i) =>
+        i.runId === null ? !boundary : !excluded.has(i.runId),
+      );
+      const activeTopicId = metadata?.topics.find(
+        (t) => t.id === metadata.thread.activeTopicId && t.status === "active",
+      )?.id;
+      const included = new Set(
+        items.flatMap((i) =>
+          i.runId && (i.type === "user_message" || i.type === "assistant_message") ? [i.runId] : [],
+        ),
+      );
+      const priorityRunId =
+        activeTopicId &&
+        runs
+          .filter((r) => r.topicId === activeTopicId && included.has(r.id))
+          .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.id;
+      const compiledBrief = full
+        ? compileHandoffBrief({
+            topics:
+              metadata?.topics.filter(
+                (t) =>
+                  t.latestRunOrdinal >= boundary &&
+                  (source === input.threadId || t.latestRunOrdinal <= input.coveredRunOrdinals.to),
+              ) ?? [],
+            activeTopicId,
+            pointers: metadata?.pointers ?? [],
+            anchors: new Set(items.map((i) => i.id)),
+            budget: historyBudget,
+          })
+        : undefined;
       const runStatuses = new Map(input.runs?.map((run) => [run.id, run.status]));
       const coverage = handoffCoverage({
         ...input,
-        threadId: input.sourceThreadId ?? input.threadId,
+        threadId: source,
+        items,
       });
       const selected = selectHistory({
-        messages: input.items.flatMap((item) => {
-          if ("skipped" in item || (item.runId !== null && excluded.has(item.runId))) return [];
+        compiledBrief,
+        priorityRunId,
+        messages: items.flatMap((item) => {
           const message = historicalMessage(limitCommandOutput(withReplySources(item)));
           return message === null
             ? []
@@ -620,6 +763,8 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryMessageId: null,
         summaryText: renderHistory(selected.messages, selected.context),
         history: {
+          ...(compiledBrief ? { compiledBrief } : {}),
+          ...(priorityRunId ? { priorityRunId } : {}),
           messages: selected.messages,
           coverage,
           omittedItems: selected.omittedItems,
@@ -682,5 +827,8 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
   },
 );
 
-export const layer: Layer.Layer<ContextHandoffServiceV2, never, IdAllocator.IdAllocatorV2> =
-  Layer.effect(ContextHandoffServiceV2, makeContextHandoffService());
+export const layer: Layer.Layer<
+  ContextHandoffServiceV2,
+  never,
+  IdAllocator.IdAllocatorV2 | FileSystem.FileSystem | Path.Path
+> = Layer.effect(ContextHandoffServiceV2, makeContextHandoffService());

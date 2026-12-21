@@ -81,13 +81,22 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         .map((handoff) => handoff.summaryText)
         .join("\n\n"),
     );
+    const compiledBrief = quoteSlashCommands(
+      pending
+        .toReversed()
+        .flatMap((h) => (h.history?.compiledBrief ? [h.history.compiledBrief] : []))
+        .join("\n"),
+    );
     const fullCoverage =
-      oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
+      oldContext &&
+      historyCost([], `${coverage}\n${oldContext}\n${compiledBrief}`) + 512 + budget / 8 <= budget
         ? `${coverage}\n${oldContext}`
         : coverage;
     const selected = selectHistory({
       messages,
       coverage: fullCoverage,
+      compiledBrief,
+      priorityRunId: pending.findLast((h) => h.history?.priorityRunId)?.history?.priorityRunId,
       omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
       omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
       budget,

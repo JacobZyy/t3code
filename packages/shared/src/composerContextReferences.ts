@@ -8,6 +8,8 @@ import {
   type KnownComposerContextRecord,
   type ScopedThreadRef,
   type ThreadContextRecord,
+  type TurnItemId,
+  type OrchestrationV2TopicCapsule,
 } from "@t3tools/contracts";
 
 import type { Nodes } from "mdast";
@@ -469,10 +471,45 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
   }
 }
 
+export interface ReplyTopicProjection {
+  readonly capsule: OrchestrationV2TopicCapsule;
+  readonly chainItems: readonly {
+    ordinal: number;
+    itemId: TurnItemId;
+    role: "user" | "assistant";
+    preview: string;
+  }[];
+}
+
+function compactReply(text: string, limit: number) {
+  return text.slice(0, Math.max(0, limit)).replace(/[\uD800-\uDBFF]$/u, "");
+}
+
+function replyTopicText({ capsule: t, chainItems }: ReplyTopicProjection) {
+  const short = (s: string, n: number) => compactReply(s.replace(/\s+/gu, " ").trim(), n);
+  const lines = [`topic: ${t.id} ${short(t.title, 80)}`];
+  if (t.status === "excluded") return lines.join("\n");
+  if (!t.summaryDirty) {
+    if (t.summary) lines.push("summary: " + short(t.summary, 350));
+    if (t.decisions?.length)
+      lines.push("decisions: " + short(t.decisions.slice(0, 4).join(" | "), 250));
+  }
+  if (t.workItemIds.length) lines.push("work_items: " + short(t.workItemIds.join(", "), 100));
+  if (t.childThreadIds.length) lines.push("children: " + short(t.childThreadIds.join(", "), 100));
+  lines.push("chain_items:");
+  for (const item of chainItems.slice(-6).reverse()) {
+    lines.push(
+      `run#${item.ordinal} item=${item.itemId} [${item.role}]: ${short(item.preview, 60)}`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function formatEnvelopeEntry(
   kind: ComposerContextKind,
   contextId: ComposerContextId,
   record: ComposerContextRecord | undefined,
+  reply?: string,
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
@@ -480,10 +517,18 @@ function formatEnvelopeEntry(
     "payload" in record
       ? JSON.stringify(record.payload)
       : formatComposerContextProviderPayload(record);
-  return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
+  const suffix = `\n</${CONTEXT_ENTRY_TAG}>`;
+  const prefix = open + ">\n";
+  const content = escapeComposerContextPayloadText(body);
+  if (kind !== "response") return prefix + content + suffix;
+  const limit = 1200 - prefix.length - suffix.length;
+  const extra = reply ? "\n" + escapeComposerContextPayloadText(reply) : "";
+  const source = compactReply(content, Math.max(240, limit - extra.length));
+  return prefix + source + compactReply(extra, limit - source.length) + suffix;
 }
 
 export function projectComposerContextForProvider(input: {
+  replyTopics?: ReadonlyMap<TurnItemId, ReplyTopicProjection> | undefined;
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
@@ -509,15 +554,27 @@ export function projectComposerContextForProvider(input: {
     ),
   );
   const seen = new Set<ComposerContextId>();
+  const seenTopics = new Set<string>();
   const entries: string[] = [];
   for (const occurrence of occurrences) {
     if (seen.has(occurrence.contextId) || isExample(occurrence)) continue;
     seen.add(occurrence.contextId);
     const record = recordsById.get(occurrence.contextId);
+    const topic =
+      record?.kind === "response" && "itemId" in record
+        ? input.replyTopics?.get(record.itemId)
+        : undefined;
+    const reply =
+      topic &&
+      (seenTopics.has(topic.capsule.id)
+        ? `topic_ref: ${topic.capsule.id} (see above)`
+        : replyTopicText(topic));
+    if (topic) seenTopics.add(topic.capsule.id);
     const entry = formatEnvelopeEntry(
       record?.kind ?? occurrence.kind,
       occurrence.contextId,
       record,
+      reply,
     );
     entries.push(entry);
   }

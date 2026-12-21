@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { NodeId, ThreadId, type OrchestrationV2Subagent } from "@t3tools/contracts";
+import { TopicId, NodeId, ThreadId, type OrchestrationV2Subagent } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -342,4 +342,17 @@ it("bounds archived recaps and keeps embedded tags and newlines inside one data 
   assert.notInclude(prompt, "x".repeat(161));
   assert.include(prompt, "- five\n</t3_recent_recaps>");
   assert.notInclude(prompt, "- six");
+});
+
+it("keeps the active topic at the volatile tail only while active", () => {
+  const topic = { id: TopicId.make("topic:a"), title: 'A "test" <b>' };
+  const tasks = { subagents: [], project: undefined, snapshot: null };
+  assert.equal(
+    appendAssistantVolatileBlocks(turn, { ...tasks, topic: { ...topic, status: "active" } }),
+    turn.promptText + '\n\n<t3_active_topic id="topic:a" title="A &quot;test&quot; &lt;b&gt;"/>',
+  );
+  assert.equal(
+    appendAssistantVolatileBlocks(turn, { ...tasks, topic: { ...topic, status: "deferred" } }),
+    turn.promptText,
+  );
 });

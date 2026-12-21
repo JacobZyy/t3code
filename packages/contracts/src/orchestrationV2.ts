@@ -605,6 +605,7 @@ export const OrchestrationV2TopicCapsule = Schema.Struct({
   latestRunOrdinal: Schema.Number,
   updatedAtMs: Schema.Number,
   summary: Schema.optional(Schema.String),
+  decisions: Schema.optional(Schema.Array(Schema.String)),
   summaryDirty: Schema.optional(Schema.Boolean),
   workItemIds: Schema.Array(Schema.String),
   bugIds: Schema.Array(Schema.String),
@@ -1503,6 +1504,8 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
     Schema.Struct({
       messages: Schema.Array(OrchestrationV2HistoricalMessage),
       coverage: Schema.String,
+      compiledBrief: Schema.optional(Schema.String),
+      priorityRunId: Schema.optional(RunId),
       omittedItems: NonNegativeInt,
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
     }),

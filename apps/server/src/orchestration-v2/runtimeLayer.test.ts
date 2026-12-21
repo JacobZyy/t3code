@@ -4632,7 +4632,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("context-revision");
-      const { harnessLayer } = contextReplayHarness(cwd, true);
+      const { harnessLayer, deliveredTurns } = contextReplayHarness(cwd, true);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const sink = yield* EventSink.EventSinkV2;
@@ -4652,12 +4652,42 @@ it.effect(
           branch: null,
           worktreePath: cwd,
         });
-        const send = Effect.fn(function* (text: string, originTopicId?: TopicId) {
+        const send = Effect.fn(function* (
+          text: string,
+          originTopicId?: TopicId,
+          reply?: TurnItemId,
+        ) {
           const afterSequence = yield* sink.latestSequence({ threadId });
           yield* orchestrator.dispatch({
             type: "message.dispatch",
             createdBy: originTopicId ? "agent" : "user",
             creationSource: originTopicId ? "server" : "web",
+            ...(reply && {
+              context: {
+                version: 1 as const,
+                records: [
+                  {
+                    version: 1 as const,
+                    kind: "response" as const,
+                    authorRole: "user" as const,
+                    contextId: ComposerContextId.make("ref"),
+                    label: "tests",
+                    itemId: reply,
+                    citation: {
+                      version: 1 as const,
+                      environmentId: EnvironmentId.make("runtime-layer-test"),
+                      threadId,
+                      messageId: MessageId.make("review project tests"),
+                      text: "review project tests",
+                      start: 0,
+                      end: 20,
+                      prefix: "",
+                      suffix: "",
+                    },
+                  },
+                ],
+              },
+            }),
             ...(originTopicId && {
               notification: {
                 source: { kind: "background_task" as const, originTopicId, workItemId: "task" },
@@ -4773,6 +4803,11 @@ it.effect(
         const callback = yield* send("task done", id);
         assert.equal(callback.runs.at(-1)?.topicId, id);
         assert.equal(callback.thread.activeTopicId, switched.thread.activeTopicId);
+        const reply = first.turnItems.find((i) => i.type === "user_message")!;
+        yield* send("[tests](t3-context://v1/response/ref) 继续", undefined, reply.id);
+        const prompt = deliveredTurns.at(-1)!.message.text;
+        assert.include(prompt, `run#${a.ordinal} item=${reply.id} [user]: review project tests`);
+        assert.include(prompt, `<t3_active_topic id="${id}"`);
         yield* orchestrator.dispatch({
           type: "thread.context.clear",
           threadId,
@@ -4780,7 +4815,7 @@ it.effect(
         });
         const cleared = yield* orchestrator.getThreadProjection(threadId);
         assert.isUndefined(cleared.thread.activeTopicId);
-        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 2);
+        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 3);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "excluded");
       }).pipe(Effect.provide(harnessLayer));
     }),

@@ -173,6 +173,7 @@ export function governTopic(
       statusBeforeExclude: included.size ? undefined : status,
       summaryDirty: true,
       summary: undefined,
+      decisions: undefined,
       anchorItemIds: [],
       evidenceRefs: [],
       workItemIds: [],

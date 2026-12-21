@@ -1,6 +1,7 @@
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  TopicId,
   ContextHandoffId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -28,6 +29,7 @@ import {
   historicalMessage,
 } from "@t3tools/provider-core/server/handoffBudget";
 import { projectContextHandoffForWire } from "./WireProjection.ts";
+import { compileHandoffBrief } from "./ContextHandoffService.ts";
 import { deliverContextHandoffs } from "./ContextHandoffDelivery.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -741,3 +743,78 @@ describe("handoff delivery", () => {
     }),
   );
 });
+
+it.effect("re-budgets full topic context independently of collapsed coverage", () =>
+  Effect.gen(function* () {
+    const topics = Array.from({ length: 24 }, (_, i) => ({
+      id: TopicId.make("topic:" + i),
+      title: "task " + i,
+      threadId,
+      status: i < 2 ? ("active" as const) : ("deferred" as const),
+      latestRunOrdinal: i + 1,
+      updatedAtMs: i,
+      summaryDirty: i === 1,
+      summary: i === 1 ? "stale" : "细节".repeat(150),
+      workItemIds: [],
+      childThreadIds: [],
+      bugIds: [],
+      anchorItemIds: [messages[0]!.itemId, TurnItemId.make("removed")],
+      evidenceRefs: [],
+    }));
+    const compiledBrief = compileHandoffBrief({
+      topics,
+      activeTopicId: topics[0]!.id,
+      pointers: ["/repo/AGENTS.md"],
+      anchors: new Set([messages[0]!.itemId]),
+      budget: 64000,
+    });
+    assert.isAbove(Buffer.byteLength(compiledBrief), 4000);
+    assert.notInclude(compiledBrief, "stale");
+    assert.notInclude(compiledBrief, "removed");
+    assert.include(compiledBrief, "item:one");
+    const priorityRunId = RunId.make("run:focus");
+    const history = [
+      messages[0]!,
+      { ...message("focus", "user", "focus here"), runId: priorityRunId },
+      ...Array.from({ length: 50 }, (_, i) => message("cb" + i, "user", "callback".repeat(300))),
+    ];
+    for (const budget of [64000, 8192]) {
+      const selected = selectHistory({
+        messages: history,
+        coverage: "history",
+        compiledBrief,
+        priorityRunId,
+        budget,
+      });
+      assert.isAtMost(historyCost(selected.messages, selected.context), budget);
+      const result = yield* deliverContextHandoffs({
+        providerThread,
+        budget,
+        alreadyDeliveredItemIds: new Set(),
+        persist: () => Effect.void,
+        handoffs: [
+          {
+            ...handoff,
+            history: {
+              coverage: "x".repeat(5000),
+              messages: history,
+              compiledBrief,
+              priorityRunId,
+              omittedItems: 0,
+            },
+          },
+        ],
+      });
+      for (const text of [
+        "AGENTS.md",
+        "topic:0",
+        "topic:2 ",
+        "focus here",
+        "t3_thread_search",
+        "t3_thread_read",
+      ])
+        assert.include(result.context, text);
+      assert.isBelow(result.context.indexOf("topic:0"), result.context.indexOf("topic:1 "));
+    }
+  }),
+);

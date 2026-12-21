@@ -963,7 +963,13 @@ export const layer: Layer.Layer<
             .listRecentTakeoverRecaps(thread.id)
             .pipe(Effect.orElseSucceed(() => []))
         : [];
-      return { subagents, project, snapshot, recentChildren, recentRecaps };
+      const topic =
+        thread.activeTopicId && userTurn
+          ? yield* projectionStore
+              .getTopicById(thread.id, thread.activeTopicId)
+              .pipe(Effect.orElseSucceed(() => undefined))
+          : undefined;
+      return { subagents, project, snapshot, recentChildren, recentRecaps, topic };
     });
 
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (
@@ -2370,6 +2376,7 @@ export const layer: Layer.Layer<
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
             targetRunId: run.id,
+            sourceThreadId: sourceProjection.thread.id,
             transferId: nativeForkTransfer.id,
             fromProviderThreadIds: [sourceProviderThread.id],
             toProviderThreadId: providerThread.id,
