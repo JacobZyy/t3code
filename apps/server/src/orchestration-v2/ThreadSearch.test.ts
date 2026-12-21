@@ -1028,6 +1028,7 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
             ...visibleMessage(parent, "second", 55, "定位 second"),
             message(parent, "orphan", "assistant", "定位 lost"),
             thread(child, project, {
+              title: "Tulip",
               delegatedFrom: {
                 threadId: parent,
                 environmentId: EnvironmentId.make("env"),
@@ -1042,7 +1043,7 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
               12,
               "https://relay.test/v1/hooks/0123456789abcdef/scheduled-task:7f3a9c1e/whk_secretvalue",
             ),
-            thread(archive, project, { archivedAt: at(2) }),
+            thread(archive, project, { archivedAt: at(2), title: "Sunflower" }),
             ...visibleMessage(archive, "archived-result", 8, "archival recall"),
             ...Array.from({ length: 200 }, (_, i) =>
               message(i % 2 ? child : archive, "noise" + i, "assistant", "recall noise"),
@@ -1052,6 +1053,16 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
           { discard: true },
         );
         assert.deepEqual((yield* search.search({ query: "recall" })).matches, []);
+        assert.equal(
+          (yield* search.searchThreads({ query: "Tulip", includeSubagents: true })).matches[0]
+            ?.threadKind,
+          "subagent",
+        );
+        assert.equal(
+          (yield* search.searchThreads({ query: "Sunflower", includeArchived: true })).matches[0]
+            ?.threadKind,
+          "archived",
+        );
         const query = "recall";
         assert.deepEqual(
           (yield* search.searchThreads({ threadId: child, query: "whk_secretvalue" })).matches,

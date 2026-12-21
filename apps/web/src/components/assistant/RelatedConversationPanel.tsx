@@ -7,7 +7,7 @@ import { derivePhase } from "~/session-logic";
 import { useForgetTopic } from "../chat/ForgetTopicConfirmBanner";
 import { TopicCapsuleHeader } from "./ActiveTopicStrip";
 import { useRelatedLoader } from "./useRelatedLoader";
-import type { OrchestrationV2TopicCapsule, OrchestrationV2TopicStatus } from "@t3tools/contracts";
+import type { OrchestrationV2TopicCapsule } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -153,8 +153,18 @@ export function Conversation({
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const cached = useRef<{ key: string; pages: RelatedContextSlice[] }>({ key: "", pages: [] });
-  const revision = JSON.stringify([query, projection?.thread.contextRevision, refresh]);
-  const requestKey = JSON.stringify([query, detail.sequence, refresh, pages]);
+  const revision = JSON.stringify([
+    query,
+    detail.topicVersion,
+    projection?.thread.contextRevision,
+    projection?.thread.contextClearedAfterRunOrdinal,
+    refresh,
+  ]);
+  const requestKey = JSON.stringify([
+    revision,
+    projection?.runs.map((r) => [r.id, r.status]),
+    pages,
+  ]);
   const load = useStableCallback(async (signal: AbortSignal) => {
     setLoading(true);
     const results: RelatedContextSlice[] = [];
@@ -211,25 +221,14 @@ export function Conversation({
     derivePhase(deriveThreadStructureRuntime(projection)) === "running" ||
     deriveRunlessWorkStartedAt(projection) !== null;
   const restore = !!slice?.currentContextExcludedCount && !slice.currentContextActiveCount;
-  async function change(
-    runIds: readonly RunId[],
-    excluded: boolean,
-    expandReplyChain = false,
-    status?: OrchestrationV2TopicStatus,
-  ) {
+  async function save(action: () => Promise<{ readonly _tag: string }>) {
     if (!canSend || busy) return;
     setSaving(true);
-    async function applyChange() {
-      if (runIds.length) {
-        const result = await review.setExcluded(runIds, excluded, { expandReplyChain });
-        if (result._tag !== "Success") return;
-      }
-      if (status && topic)
-        await statusCommand({ environmentId, input: { threadId, topicId: topic.id, status } });
-      reload((n) => n + 1);
-    }
-    await applyChange().finally(() => setSaving(false));
+    const result = await action().finally(() => setSaving(false));
+    if (result._tag === "Success") reload((n) => n + 1);
   }
+  const change = (runIds: readonly RunId[], excluded: boolean, expandReplyChain = false) =>
+    save(() => review.setExcluded(runIds, excluded, { expandReplyChain }));
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
   };
@@ -276,12 +275,11 @@ export function Conversation({
           onChange={
             canSend && slice
               ? (status) => {
-                  const sync = status === "excluded" || topic.status === "excluded";
-                  void change(
-                    sync ? slice.eligibleRunIds : [],
-                    status === "excluded",
-                    true,
-                    status,
+                  void save(() =>
+                    statusCommand({
+                      environmentId,
+                      input: { threadId, topicId: topic.id, status },
+                    }),
                   );
                 }
               : undefined

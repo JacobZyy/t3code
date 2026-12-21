@@ -100,7 +100,11 @@ it.effect(
         originTopicId: TopicId.make("topic:push"),
         commit: { integrated: true, pushed: false },
       });
-      const local = item("local", "done", { canPush: true, deliveryMode: "local_only" });
+      const local = item("local", "done", {
+        originTopicId: "topic-7",
+        canPush: true,
+        deliveryMode: "local_only",
+      });
       const commands = yield* replay([
         baseline,
         frame(),
@@ -128,6 +132,7 @@ it.effect(
         },
       });
       expect(commands[1]?.text).toContain("[done]");
+      expect(commands[1]?.notification?.source).not.toHaveProperty("originTopicId");
     }),
 );
 

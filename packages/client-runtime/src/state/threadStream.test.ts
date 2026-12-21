@@ -5,6 +5,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
   TurnItemId,
+  TopicId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2SubscribeThreadInput,
   type OrchestrationV2ThreadProjection,
@@ -368,6 +369,50 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
       };
     });
 
+  it.effect("invalidates topic reads on capsule updates but not streamed chunks", () =>
+    Effect.gen(function* () {
+      const queue = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+      const harness = yield* makeDeltaHarness(() => Stream.fromQueue(queue));
+      yield* Queue.offerAll(queue, [
+        { kind: "synchronized" },
+        {
+          kind: "event",
+          sequence: 11,
+          event: {
+            id: EventId.make("topic-update"),
+            threadId: v2ThreadId,
+            type: "topic.upserted",
+            occurredAt: LATER,
+            payload: {
+              id: TopicId.make("topic:test"),
+              threadId: v2ThreadId,
+              title: "Test",
+              status: "completed",
+              latestRunOrdinal: 1,
+              updatedAtMs: 1,
+              anchorItemIds: [],
+              workItemIds: [],
+              childThreadIds: [],
+              bugIds: [],
+              evidenceRefs: [],
+            },
+          },
+        },
+      ]);
+      expect((yield* harness.waitForState((s) => s.sequence === 11)).topicVersion).toBe(1);
+      yield* Queue.offer(queue, {
+        kind: "text-delta",
+        sequence: 12,
+        target: "message",
+        id: MESSAGE_ID,
+        mirrorItemId: ITEM_ID,
+        offset: 3,
+        chunk: "lo",
+        occurredAt: LATER,
+      });
+      expect((yield* harness.waitForState((s) => s.sequence === 12)).topicVersion).toBe(1);
+    }),
+  );
   it.effect("opts into acceptTextDeltas and forces a snapshot resync on offset mismatch", () =>
     Effect.gen(function* () {
       const firstStream = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();

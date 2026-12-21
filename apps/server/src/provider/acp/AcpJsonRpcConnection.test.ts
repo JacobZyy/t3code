@@ -933,7 +933,7 @@ describe("AcpSessionRuntime", () => {
       const forked = yield* runtime.forkSession(
         started.sessionId,
         undefined,
-        undefined,
+        { forkHint: "keep" },
         "ordinary",
       );
       expect(forked.sessionId).toBe("mock-session-1-fork");
@@ -969,6 +969,7 @@ describe("AcpSessionRuntime", () => {
           additionalDirectories: ["/tmp/t3-attachments", "/tmp/t3-tracked"],
           _meta: {
             negotiated: "0.0.0",
+            ...(method === "session/fork" && { forkHint: "keep" }),
             antigravity: {
               systemPrompt: {
                 append:

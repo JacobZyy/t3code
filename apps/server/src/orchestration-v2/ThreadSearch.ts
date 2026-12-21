@@ -728,16 +728,20 @@ export const make = Effect.gen(function* () {
   });
 
   const titleCandidates = SqlSchema.findAll({
-    Request: Schema.Struct({ projectId: Schema.NullOr(ProjectId) }),
+    Request: Schema.Struct({
+      projectId: Schema.NullOr(ProjectId),
+      includeArchived: Schema.Boolean,
+      includeSubagents: Schema.Boolean,
+    }),
     Result: TitleCandidateRow,
-    execute: ({ projectId }) => sql`
+    execute: ({ projectId, includeArchived, includeSubagents }) => sql`
       SELECT
         threads.payload_json AS thread,
         projects.title AS "projectTitle"
       FROM orchestration_v2_projection_threads AS threads
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
-      WHERE ${searchableThreadCondition(sql, "threads")}
+      WHERE (${searchableThreadCondition(sql, "threads")} ${includeArchived || includeSubagents ? sql`OR (${extendedThreadCondition(sql)} ${includeArchived ? sql`` : sql`AND threads.archived_at IS NULL`} ${includeSubagents ? sql`` : sql`AND NOT ${sql.literal(subagentSql("threads"))}`})` : sql``})
         AND projects.deleted_at IS NULL
         ${projectId === null ? sql`` : sql`AND threads.project_id = ${projectId}`}
     `,
@@ -1037,7 +1041,13 @@ export const make = Effect.gen(function* () {
     // millions, so ranking every active thread in memory stays cheap.
     const candidates = input.threadId
       ? []
-      : yield* read(titleCandidates({ projectId: input.projectId ?? null }));
+      : yield* read(
+          titleCandidates({
+            projectId: input.projectId ?? null,
+            includeArchived: input.includeArchived === true,
+            includeSubagents: input.includeSubagents === true,
+          }),
+        );
     const titleRanked = yield* rankTitles({
       candidates,
       idOf: (row) => row.thread.id,
@@ -1075,7 +1085,11 @@ export const make = Effect.gen(function* () {
       projectId: item.thread.projectId,
       title: item.thread.title,
       source: "title",
-      threadKind: "thread",
+      threadKind: item.thread.archivedAt
+        ? "archived"
+        : item.thread.delegatedFrom || item.thread.lineage?.relationshipToParent === "subagent"
+          ? "subagent"
+          : "thread",
     }));
     // The message slots are for threads the titles miss: a weaker title match
     // found again by its messages would push out a better one.

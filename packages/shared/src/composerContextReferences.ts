@@ -523,8 +523,15 @@ function formatEnvelopeEntry(
   if (kind !== "response") return prefix + content + suffix;
   const limit = 1200 - prefix.length - suffix.length;
   const extra = reply ? "\n" + escapeComposerContextPayloadText(reply) : "";
-  const source = compactReply(content, Math.max(240, limit - extra.length));
-  return prefix + source + compactReply(extra, limit - source.length) + suffix;
+  const opening = content.lastIndexOf("\nstarts: ");
+  const read = content.lastIndexOf("\nRead it in full: ");
+  const source =
+    opening >= 0 && read > opening
+      ? content.slice(0, opening) +
+        compactReply(content.slice(opening, read), limit - opening - (content.length - read)) +
+        content.slice(read)
+      : compactReply(content, limit);
+  return prefix + source + compactReply(extra, Math.max(0, limit - source.length)) + suffix;
 }
 
 export function projectComposerContextForProvider(input: {

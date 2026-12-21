@@ -129,7 +129,13 @@ it.layer(platform)("JtaoOverviewService", (it) => {
 
   it.effect("publishes complete overview frames and replays the latest to late subscribers", () =>
     Effect.gen(function* () {
-      const item = { id: "work-1", title: "任务", workspacePath: "/repo", state: "running" };
+      const item = {
+        id: "work-1",
+        originTopicId: "topic-7",
+        title: "任务",
+        workspacePath: "/repo",
+        state: "running",
+      };
       const first: JtaoOverviewService.OverviewSnapshot = {
         generatedAt: at,
         items: [item],

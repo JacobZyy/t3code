@@ -444,11 +444,11 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
 /** Replaces the search triggers with their current definition, where the index exists. */
 export const recreateMessageSearchTriggers = Effect.fn("MessageSearchIndex.recreateTriggers")(
   function* (sql: SqlClient.SqlClient) {
-    const index = yield* sql`
-      SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
-    `;
-    if (index.length === 0) return;
-    yield* createMessageSearchTriggers(sql);
+    for (const extended of [false, true]) {
+      const index =
+        yield* sql`SELECT 1 FROM sqlite_master WHERE name = ${partition(extended).name}`;
+      if (index.length) yield* createMessageSearchTriggers(sql, extended);
+    }
   },
 );
 

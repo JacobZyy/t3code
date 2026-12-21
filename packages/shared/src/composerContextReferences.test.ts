@@ -584,12 +584,21 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
         },
       }) as const,
   );
-  const render = (summaryDirty: boolean, status: "active" | "excluded", summary = "secret") =>
+  const render = (
+    summaryDirty: boolean,
+    status: "active" | "excluded",
+    summary = "secret",
+    opening = "hello",
+  ) =>
     projectComposerContextForProvider({
       text: records
         .map((r) => "[" + r.label + "](t3-context://v1/response/" + r.contextId + ")")
         .join(" "),
-      records,
+      records: records.map((r) => ({
+        ...r,
+        subagents: [{ threadId: ThreadId.make("reviewer"), title: "Review" }],
+        citation: { ...r.citation, text: opening, end: opening.length },
+      })),
       replyTopics: new Map([
         [
           itemId,
@@ -620,6 +629,11 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
         ],
       ]),
     });
+  const longReply = render(false, "active", "a".repeat(5000), "x".repeat(2000));
+  expect(longReply).toContain("subagent threadId: reviewer");
+  expect(longReply).toContain(
+    'Read it in full: t3_thread_read({"threadId":"main","itemId":"item"})',
+  );
   const text = render(false, "active");
   expect(text.split("<t3_context")[0]).not.toContain("topic:");
   expect(text).toContain("topic_ref: topic:a (see above)");

@@ -2818,12 +2818,13 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       start.pipe(
         Effect.tap(() => cancelLateSessionLoad),
         Effect.flatMap((started) => {
+          const setup = sessionSetupFields(started.initializeResult, targetThreadId ?? "");
           const requestPayload = {
             sessionId,
             cwd: options.cwd,
-            ...sessionSetupFields(started.initializeResult, targetThreadId ?? ""),
+            ...setup,
             mcpServers: sessionMcpServers(started.initializeResult, activationOptions),
-            ...(meta === undefined ? {} : { _meta: meta }),
+            ...(meta === undefined ? {} : { _meta: { ...setup._meta, ...meta } }),
           } satisfies EffectAcpSchema.ForkSessionRequest;
           return runLoggedRequest(
             "session/fork",

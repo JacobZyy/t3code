@@ -98,6 +98,30 @@ function expectProjectCard(row: Element, projectName: string, title: string) {
   expect(lines[1]!.querySelectorAll("svg")).toHaveLength(2);
 }
 
+it("ignores reply links and skips topic requests on a legacy server", async () => {
+  const coordinator = threadWithHistory("thread:assistant:legacy", 1);
+  using _environment = installFakeEnvironment([coordinator]);
+  const fetch = globalThis.fetch;
+  const requests: string[] = [];
+  using _requests = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new Request(input, init).url;
+    if (new URL(url).pathname.endsWith("/related-context")) requests.push(url);
+    return fetch(input, init);
+  });
+  const router = await assistantRouter(
+    "/assistant?project=" + encodeURIComponent(project) + "&run=" + coordinator.runs[0]!.id,
+  );
+  await using screen = await render(<AppRoot router={router} />, { router: false, locale: false });
+  const prompt = screen.getByRole("paragraph").filter({ hasText: `${coordinator.id}: question 0` });
+  await expect.element(prompt).toBeVisible();
+  expect(prompt.element().closest("[data-message-id]")).toHaveAttribute(
+    "data-message-id",
+    `${coordinator.id}-user-0`,
+  );
+  await expect.element(screen.getByText("Reply chain")).not.toBeInTheDocument();
+  expect(requests).toEqual([]);
+});
+
 it("replaces cold entry with Assistant and returns there in one Back from a Home draft", async () => {
   const coordinator = threadWithHistory("thread:assistant:landing", 1);
   using _environment = installFakeEnvironment([coordinator]);

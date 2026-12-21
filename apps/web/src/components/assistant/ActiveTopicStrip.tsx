@@ -6,7 +6,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { observeResize } from "~/lib/observeResize";
-import { useEnvironmentThread } from "~/state/threads";
+import { useThreadTopicVersion } from "~/state/threads";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -16,7 +16,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { useRelatedLoader } from "./useRelatedLoader";
 
 export function useThreadTopics(ref: ScopedThreadRef | null) {
-  const detail = useEnvironmentThread(ref?.environmentId ?? null, ref?.threadId ?? null);
+  const topicVersion = useThreadTopicVersion(ref?.environmentId ?? null, ref?.threadId ?? null);
   const fetchSlice = useAtomCommand(orchestrationEnvironment.relatedContextSlice, {
     reportFailure: false,
   });
@@ -31,11 +31,11 @@ export function useThreadTopics(ref: ScopedThreadRef | null) {
     if (!signal.aborted && result._tag === "Success")
       setData({ key, topics: result.value.topics ?? [] });
   });
-  useRelatedLoader(ref ? key : null, String(detail.sequence), load);
+  useRelatedLoader(ref ? key : null, String(topicVersion), load);
   return data?.key === key ? data.topics : [];
 }
 
-export function visibleTopic(topic: Topic) {
+function visibleTopic(topic: Topic) {
   return topic.status === "active" || topic.status === "deferred";
 }
 function useStatusLabels() {
@@ -55,6 +55,8 @@ export function ActiveTopicStrip({
   onOpen: (topic: Topic) => void;
 }) {
   const labels = useStatusLabels();
+  const history = topics.filter((t) => !visibleTopic(t));
+  const hasHistory = history.length > 0;
   const sorted = topics
     .filter(visibleTopic)
     .sort((a, b) =>
@@ -65,14 +67,14 @@ export function ActiveTopicStrip({
           : 1,
     );
   const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const [capacity, setCapacity] = useState(0);
+  const [capacity, setCapacity] = useState(Number.MAX_SAFE_INTEGER);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The split pane can resize independently of the window.
   useEffect(() => {
-    if (!node || !sorted.length) return;
+    if (!node || !topics.length) return;
     const pills = Array.from(node.querySelectorAll<HTMLElement>("[data-topic-pill]"));
     const measure = () => {
       const style = getComputedStyle(node);
-      const gap = parseFloat(style.columnGap);
+      const gap = parseFloat(style.columnGap) || 0;
       const available =
         node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       let used = 0;
@@ -81,13 +83,13 @@ export function ActiveTopicStrip({
         used += pill.offsetWidth + gap;
         if (used <= available - 48) withMenu++;
       }
-      setCapacity(used - gap <= available ? pills.length : withMenu);
+      setCapacity(!hasHistory && used - gap <= available ? pills.length : withMenu);
     };
     measure();
     return observeResize([node, ...pills], measure);
-  }, [node, sorted]);
-  if (!sorted.length) return null;
-  const overflow = sorted.slice(capacity);
+  }, [node, topics, hasHistory]);
+  if (!topics.length) return null;
+  const overflow = [...sorted.slice(capacity), ...history];
   return (
     <div
       ref={setNode}
@@ -115,7 +117,7 @@ export function ActiveTopicStrip({
             +{overflow.length}
           </MenuTrigger>
           <MenuPopup>
-            {[...overflow, ...topics.filter((t) => !visibleTopic(t))].map((t) => (
+            {overflow.map((t) => (
               <MenuItem key={t.id} onClick={() => onOpen(t)}>
                 <span className="max-w-56 truncate">{t.title}</span>
                 <Badge size="sm" variant="secondary">
@@ -145,7 +147,12 @@ export function TopicCapsuleHeader({
   const labels = useStatusLabels();
   const conclusions = topic.summaryDirty
     ? []
-    : (topic.summary?.split("\n").filter((line) => line.trim()) ?? []);
+    : [
+        ...(topic.summary
+          ?.split("\n")
+          .filter((line) => line.trim() && line.trim() !== topic.title.trim()) ?? []),
+        ...(topic.decisions ?? []),
+      ];
   return (
     <div className="flex max-h-[30dvh] items-start gap-2 overflow-auto border-b p-2 text-xs">
       <details open className="min-w-0 flex-1">

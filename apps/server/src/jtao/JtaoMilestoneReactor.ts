@@ -6,6 +6,7 @@ import {
   MessageId,
   type OrchestrationV2ServerCommand,
   ThreadId,
+  TopicId,
 } from "@t3tools/contracts";
 import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -14,6 +15,8 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -95,6 +98,8 @@ export class JtaoMilestoneReactor extends Context.Service<
   }
 >()("t3/jtao/JtaoMilestoneReactor") {}
 
+const decodeTopicId = Schema.decodeUnknownOption(TopicId);
+
 const make = Effect.gen(function* () {
   const overview = yield* JtaoOverviewService.JtaoOverviewService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -111,6 +116,7 @@ const make = Effect.gen(function* () {
         if (thread === null || thread.archivedAt !== null || thread.deletedAt !== null) return;
 
         const { label, outcome } = milestones[milestone];
+        const originTopicId = Option.getOrUndefined(decodeTopicId(item.originTopicId));
         const summary = `Jtao task "${reportLabel(item.title) ?? item.id}" ${label}`;
         const status = reportLabel(item.statusLine);
         yield* dispatch({
@@ -123,7 +129,7 @@ const make = Effect.gen(function* () {
             source: {
               kind: "background_task",
               workItemId: item.id,
-              ...(item.originTopicId && { originTopicId: item.originTopicId }),
+              ...(originTopicId && { originTopicId }),
               workspacePath: item.workspacePath,
             },
             outcome,

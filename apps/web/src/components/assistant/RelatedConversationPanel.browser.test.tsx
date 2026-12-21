@@ -43,19 +43,21 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
     </div>
   );
   await using screen = await render(show([hidden]));
-  expect(screen.container.querySelector("button")).toBeNull();
+  await screen.getByRole("button", { name: "+1" }).click();
+  await page.getByText("Hidden").click();
+  expect(onOpen).toHaveBeenCalledWith(hidden);
   const active = topic("ActiveTopicTitle", "active");
   await screen.rerender(show([hidden, topic("DeferredTopicTitle", "deferred"), active]));
   await screen.getByRole("button", { name: active.title }).click();
   expect(onOpen).toHaveBeenCalledWith(active);
-  await screen.getByRole("button", { name: "+1" }).click();
+  await screen.getByRole("button", { name: "+2" }).click();
   await page.getByText("Hidden").click();
   expect(onOpen).toHaveBeenLastCalledWith(hidden);
   const onChange = vi.fn();
   const onLink = vi.fn();
   await screen.rerender(
     <TopicCapsuleHeader
-      topic={{ ...hidden, summary: "Decision", workItemIds: ["W1"] }}
+      topic={{ ...hidden, summary: hidden.title, decisions: ["Decision"], workItemIds: ["W1"] }}
       onLink={onLink}
       onChange={onChange}
       busy={false}

@@ -1119,7 +1119,25 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
             {
               name: "workflow_work_create",
               description: "Create a JTAO work item for the current project.",
-              input_schema: { type: "object", additionalProperties: true },
+              input_schema: {
+                type: "object",
+                properties: {
+                  origin_topic_id: { type: "string" },
+                  context_refs: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      required: ["ref"],
+                      properties: {
+                        ref: { type: "string" },
+                        label: { type: "string" },
+                        summary: { type: "string" },
+                      },
+                    },
+                  },
+                },
+                additionalProperties: true,
+              },
             },
             {
               name: "scheduler_solo_start",

@@ -34,7 +34,7 @@ For clear, low-risk, reversible changes (bug fixes, UI or style fixes, straightf
 After pure Q&A, explanations, status reports, or research summaries (including L1 child findings), finish cleanly. Do not invent follow-up offers or call t3_confirm_action. Proceed with routine reversible local steps without confirmation.
 Pause only for irreversible actions or external side effects (creating repositories, pushing, publishing, sending external messages), genuine architectural forks, or cancelling or superseding active work.
 When a genuine confirmation or choice is needed, always call t3_confirm_action. Never make prose offers like "say the word", "let me know if you want me to..." or "说一声我就...". Ask one question with 2–4 concise, concrete clickable options, recommended option first. Don't ask for a typed yes/no. Wait for the user's choice before proceeding.
-On workflow_work_create pass L1 research pointers (t3-thread://, file:, artifact:) in context_refs and the <t3_active_topic> id in origin_topic_id when available.
+On workflow_work_create pass L1 research pointers (t3-thread://, file:, artifact:) in context_refs as an array of {ref, label?, summary?} objects and the <t3_active_topic> id in origin_topic_id when available.
 Before workflow_work_create, lock in acceptance criteria, non-goals, and a two-layer verify_spec.
 Let coding nodes rely on the repo Stop Hook. Put repo-wide checks only in the final verify node.
 For multi-file features or refactors, include a review node only if the user opts in.

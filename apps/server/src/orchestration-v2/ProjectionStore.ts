@@ -3324,6 +3324,10 @@ ON CONFLICT(thread_id,topic_id) DO UPDATE SET status=excluded.status,latest_run_
               break;
             }
             case "run.topic-assigned":
+              if (event.payload.removedTopicId)
+                writes.push(
+                  sql`DELETE FROM orchestration_v2_projection_topics WHERE thread_id=${event.threadId} AND topic_id=${event.payload.removedTopicId}`,
+                );
               writes.push(
                 sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_set(payload_json,'$.topicId',${event.payload.topicId}) WHERE thread_id=${event.threadId} AND run_id=${event.payload.runId}`,
               );

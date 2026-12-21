@@ -44,7 +44,8 @@ import { useOpenThreadFamily } from "../ThreadRouteView";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import type { AssistantRouteSearch } from "./routeState";
-import { ActiveTopicStrip, useThreadTopics, visibleTopic } from "./ActiveTopicStrip";
+import { useServerConfigs } from "~/state/entities";
+import { ActiveTopicStrip, useThreadTopics } from "./ActiveTopicStrip";
 import { Conversation } from "./RelatedConversationPanel";
 import {
   associationSearch,
@@ -166,15 +167,18 @@ function CoordinatorChatView({
   }
   const poppedOut = useThreadPopout(threadRef) !== undefined;
   const live = !poppedOut && !draftId ? threadRef : null;
-  const topics = useThreadTopics(live);
+  const configs = useServerConfigs();
+  const supportsTopics =
+    !!live && configs.get(live.environmentId)?.environment.capabilities.topicCapsules === true;
+  const topics = useThreadTopics(supportsTopics ? live : null);
   const topic = topics.find((t) => t.id === search.topic);
   const openTopic = (t: (typeof topics)[number]) =>
     void navigate({ to: "/assistant", search: { project: selectedKey!, topic: t.id } });
   const association = !live
     ? null
-    : isTopicId(search.topic)
+    : supportsTopics && isTopicId(search.topic)
       ? topicContext(search.topic, topic?.title ?? search.topic)
-      : search.run
+      : supportsTopics && search.run
         ? runTarget(RunId.make(search.run), gt`Reply chain`)
         : search.workItem
           ? workItemContext(search.workItem, search.workspace)
@@ -239,22 +243,27 @@ function CoordinatorChatView({
               {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
               onSelectProject={selectProject}
               entryFocus={focus}
-              onViewReplyChain={(run) =>
-                void navigate({ to: "/assistant", search: { project: selectedKey!, run } })
+              onViewReplyChain={
+                supportsTopics
+                  ? (run) =>
+                      void navigate({ to: "/assistant", search: { project: selectedKey!, run } })
+                  : undefined
               }
               headerSubBar={
-                topics.some(visibleTopic) ? (
-                  <ActiveTopicStrip topics={topics} onOpen={openTopic} />
-                ) : null
+                topics.length > 0 ? <ActiveTopicStrip topics={topics} onOpen={openTopic} /> : null
               }
-              topicMenu={{
-                label: gt({ context: "thread menu" })`Topics`,
-                entries: topics.map((t) => ({
-                  id: t.id,
-                  label: t.title,
-                  open: () => openTopic(t),
-                })),
-              }}
+              topicMenu={
+                supportsTopics
+                  ? {
+                      label: gt({ context: "thread menu" })`Topics`,
+                      entries: topics.map((t) => ({
+                        id: t.id,
+                        label: t.title,
+                        open: () => openTopic(t),
+                      })),
+                    }
+                  : undefined
+              }
               reserveTitleBarControlInset={!hasDrawer}
               forceExpandedMobileComposer={draftId !== null}
             />

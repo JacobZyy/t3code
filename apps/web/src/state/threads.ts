@@ -63,6 +63,18 @@ const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_
   Atom.withLabel("web-environment-thread:empty"),
 );
 
+export function useThreadTopicVersion(
+  environmentId: EnvironmentId | null,
+  threadId: ThreadId | null,
+) {
+  return useAtomValue(
+    environmentId !== null && threadId !== null
+      ? environmentThreads.stateAtom(environmentId, threadId)
+      : EMPTY_THREAD_STATE_ATOM,
+    (result) =>
+      AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE).topicVersion ?? 0,
+  );
+}
 export function useEnvironmentThread(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,

@@ -2564,7 +2564,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.topic-assigned"),
-    payload: Schema.Struct({ runId: RunId, topicId: TopicId }),
+    payload: Schema.Struct({
+      runId: RunId,
+      topicId: TopicId,
+      removedTopicId: Schema.optional(TopicId),
+    }),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3470,7 +3474,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.topic-assigned"),
-    payload: Schema.Struct({ runId: RunId, topicId: TopicId }),
+    payload: Schema.Struct({
+      runId: RunId,
+      topicId: TopicId,
+      removedTopicId: Schema.optional(TopicId),
+    }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

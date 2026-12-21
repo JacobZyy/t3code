@@ -433,6 +433,7 @@ export function applyOrchestrationV2ProjectionEvent(
         ),
       };
     case "topic.upserted":
+      // Capsules live outside the projection. The thread store invalidates them via topicVersion.
       return base;
     case "run.topic-assigned":
       return {

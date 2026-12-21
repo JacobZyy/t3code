@@ -4656,10 +4656,12 @@ it.effect(
           text: string,
           originTopicId?: TopicId,
           reply?: TurnItemId,
+          freshContext = false,
         ) {
           const afterSequence = yield* sink.latestSequence({ threadId });
           yield* orchestrator.dispatch({
             type: "message.dispatch",
+            freshContext,
             createdBy: originTopicId ? "agent" : "user",
             creationSource: originTopicId ? "server" : "web",
             ...(reply && {
@@ -4775,6 +4777,28 @@ it.effect(
         assert.equal(full.statusBeforeExclude, "active");
         yield* exclude("restore", false, true);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
+        assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId, id);
+        const setStatus = (status: "active" | "excluded") =>
+          orchestrator.dispatch({
+            type: "thread.topic.set-status",
+            threadId,
+            commandId: CommandId.make("set-" + status),
+            topicId: id,
+            status,
+          });
+        yield* setStatus("excluded");
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.every(
+            (r) => r.excludedFromContext,
+          ),
+        );
+        assert.deepEqual((yield* orchestrator.listThreadTopics(threadId))[0]?.anchorItemIds, []);
+        yield* setStatus("active");
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.every(
+            (r) => !r.excludedFromContext,
+          ),
+        );
         const split = TopicId.make("topic:split");
         const refine = (key: string, destination: TopicId) =>
           orchestrator.dispatch({
@@ -4794,10 +4818,23 @@ it.effect(
           topicId: id,
           status: "active",
         });
+        yield* refine("confirm-source", id);
         yield* refine("split", split);
+        assert.equal(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.summary,
+          "tests",
+        );
         const separated = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(separated.runs[1]?.topicId, split);
         assert.equal(separated.thread.activeTopicId, split);
+        yield* refine("move-again", late);
+        assert.isFalse(
+          (yield* orchestrator.listThreadTopics(threadId)).some((t) => t.id === split),
+        );
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId,
+          late,
+        );
         const switched = yield* send("换个话题，聊聊发布");
         assert.notEqual(switched.thread.activeTopicId, id);
         const callback = yield* send("task done", id);
@@ -4808,6 +4845,22 @@ it.effect(
         const prompt = deliveredTurns.at(-1)!.message.text;
         assert.include(prompt, `run#${a.ordinal} item=${reply.id} [user]: review project tests`);
         assert.include(prompt, `<t3_active_topic id="${id}"`);
+        yield* send("fresh session", undefined, undefined, true);
+        assert.equal(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.status,
+          "excluded",
+        );
+        assert.isTrue(
+          yield* Effect.isFailure(
+            orchestrator.dispatch({
+              type: "thread.topic.set-status",
+              threadId,
+              commandId: CommandId.make("revive-old"),
+              topicId: id,
+              status: "active",
+            }),
+          ),
+        );
         yield* orchestrator.dispatch({
           type: "thread.context.clear",
           threadId,

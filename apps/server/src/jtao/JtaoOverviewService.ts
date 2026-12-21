@@ -1,4 +1,3 @@
-import { TopicId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -25,7 +24,7 @@ const WorkItemProgress = Schema.StructWithRest(
     workspacePath: Schema.String,
     title: Schema.String,
     state: Schema.String,
-    originTopicId: Schema.optional(TopicId),
+    originTopicId: Schema.optional(Schema.String),
     originClient: Schema.optional(Schema.String),
     originSessionId: Schema.optional(Schema.String),
     archived: Schema.optional(Schema.Boolean),

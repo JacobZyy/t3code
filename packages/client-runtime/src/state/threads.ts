@@ -359,6 +359,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     ? cachedThreadState(retained.state)
     : {
         data: cachedThread,
+        topicVersion: 0,
         status: statusWithoutLiveData(cachedThread),
         error: Option.none(),
         history: Option.match(cached, {
@@ -613,6 +614,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return {
         data: Option.none(),
         status: "deleted" as const,
+        topicVersion: 0,
         error: Option.none(),
         history: EMPTY_THREAD_HISTORY_META,
         sequence,
@@ -720,7 +722,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       // Expanded can remain true after the last page. Only unloaded history needs partial updates.
       const partial = partialFor(current);
       const next = applyOrchestrationV2ProjectionEvent(current.data.value, item.event, partial);
-      if (next === null || next === current.data.value) {
+      const topicsChanged =
+        item.event.type === "topic.upserted" ||
+        item.event.type === "run.topic-assigned" ||
+        item.event.type === "thread.context-cleared" ||
+        item.event.type === "thread.context-revision-updated" ||
+        item.event.type === "thread.cleared";
+      if (next === null || (!topicsChanged && next === current.data.value)) {
         return [{ _tag: "noop" }, current];
       }
 
@@ -736,6 +744,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
       const updated: EnvironmentThreadState = {
         ...current,
+        ...(topicsChanged && { topicVersion: (current.topicVersion ?? 0) + 1 }),
         data: Option.some(next),
         error: Option.none(),
         history,

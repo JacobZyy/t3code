@@ -1216,6 +1216,14 @@ export function hasServerAcknowledgedLocalDispatch(input: {
   );
 }
 
+export function resolveEntryFocus(
+  threadKey: string,
+  requested: import("./chat/MessagesTimeline").EntryFocus | undefined,
+  local: { threadKey: string; focus: import("./chat/MessagesTimeline").EntryFocus } | undefined,
+) {
+  return requested ?? (local?.threadKey === threadKey ? local.focus : undefined);
+}
+
 // Window return puts the caret in the composer unless focus or a selection is deliberate: another
 // text field, a terminal, an open dialog, menu, or popup, a region, timeline, or sidebar row reached
 // from the keyboard, a region with its own keys (aria-keyshortcuts), or selected text the composer

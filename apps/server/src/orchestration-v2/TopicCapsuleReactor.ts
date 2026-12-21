@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { forkParked } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import { ProjectStoreV2 } from "./ProjectStore.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
 
@@ -26,7 +27,6 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       threadId,
       ["runs", "turnItems"],
       {
-        runIds: [eventRun.id],
         turnItemRunId: eventRun.id,
         turnItemTypes: ["user_message", "assistant_message"],
       },
@@ -64,8 +64,16 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       const project = yield* projects.get(projectId);
       if (!modelSelection || Option.isNone(project)) return;
       const base = { projectId, modelSelection, cwd: project.value.workspaceRoot };
+      const freshIds = runs.filter((r) => r.freshContext).map((r) => r.id);
+      const prompts = freshIds.length
+        ? (yield* engine.getThreadRecords(threadId, ["turnItems"], {
+            turnItemRunIds: freshIds,
+            turnItemTypes: ["user_message"],
+          })).turnItems
+        : [];
+      const boundary = contextBoundaryOrdinal({ thread, runs, turnItems: prompts });
       const candidates = topics
-        .filter((t) => t.status !== "excluded" && !t.summaryDirty)
+        .filter((t) => t.latestRunOrdinal >= boundary && t.status !== "excluded" && !t.summaryDirty)
         .slice(0, 12);
       const prompt = user.text.slice(0, 800);
       const match = yield* generator.matchContextTopic({
@@ -100,7 +108,11 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
               anchorItemIds: [],
               evidenceRefs: [],
             });
-      return { ...topic, summary: title, updatedAtMs: source.updatedAtMs };
+      return {
+        ...topic,
+        summary: title.trim() === topic.title.trim() ? undefined : title,
+        updatedAtMs: source.updatedAtMs,
+      };
     }).pipe(
       Effect.timeout("8 seconds"),
       Effect.orElseSucceed(() => undefined),

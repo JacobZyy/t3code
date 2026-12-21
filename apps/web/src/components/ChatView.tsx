@@ -1,5 +1,5 @@
 import type { RunId } from "@t3tools/contracts";
-import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Conversation } from "./assistant/RelatedConversationPanel";
 import { runTarget } from "./assistant/relatedConversation";
 import { clearScreen, screenBoundary } from "./chat/timelineScreenClear";
@@ -447,6 +447,7 @@ import {
   resolveSendEnvMode,
   startNewThreadForProject,
   codexArtifactTemplatePromptToAppend,
+  resolveEntryFocus,
   shouldRefocusComposerOnWindowFocus,
   hasCompactableConversation,
 } from "./ChatView.logic";
@@ -512,7 +513,7 @@ const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 type ChatViewProps = {
   headerSubBar?: import("react").ReactNode;
   topicMenu?: import("~/hooks/useThreadActionMenu").ThreadTopicMenu | undefined;
-  onViewReplyChain?: (runId: RunId) => void;
+  onViewReplyChain?: ((runId: RunId) => void) | undefined;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   onDiffPanelOpen?: () => void;
@@ -623,7 +624,10 @@ export default function ChatView(props: ChatViewProps) {
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const [preview, setPreview] = useState<{ key: string; runId: RunId }>();
-  const [localFocus, setLocalFocus] = useState<import("./chat/MessagesTimeline").EntryFocus>();
+  const [localFocus, setLocalFocus] = useState<{
+    threadKey: string;
+    focus: import("./chat/MessagesTimeline").EntryFocus;
+  }>();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
@@ -1582,6 +1586,7 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  const supportsTopics = serverConfig?.environment.capabilities.topicCapsules === true;
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -4171,7 +4176,7 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
-              topicMenu={props.topicMenu}
+              topicMenu={supportsTopics ? props.topicMenu : undefined}
               clearScreenDisabled={timelineMessages.length === 0}
               onClearScreen={() =>
                 clearScreen(
@@ -4206,7 +4211,7 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
         {props.headerSubBar}
-        {preview?.key === routeThreadKey && preview && isServerThread && (
+        {supportsTopics && preview?.key === routeThreadKey && preview && isServerThread && (
           <Dialog
             open
             onOpenChange={(open) => {
@@ -4214,7 +4219,9 @@ export default function ChatView(props: ChatViewProps) {
             }}
           >
             <DialogPopup>
-              <DialogTitle>{gt`Reply chain`}</DialogTitle>
+              <DialogHeader>
+                <DialogTitle>{gt`Reply chain`}</DialogTitle>
+              </DialogHeader>
               <div className="flex h-[65dvh] min-h-0 flex-col">
                 <Conversation
                   key={preview.runId}
@@ -4223,7 +4230,10 @@ export default function ChatView(props: ChatViewProps) {
                   split
                   locate={(id, runId) => {
                     setPreview(undefined);
-                    setLocalFocus({ id, ...(runId && { runId }), key: newMessageId() });
+                    setLocalFocus({
+                      threadKey: routeThreadKey,
+                      focus: { id, ...(runId && { runId }), key: newMessageId() },
+                    });
                   }}
                 />
               </div>
@@ -4280,10 +4290,12 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
-                  entryFocus={props.entryFocus ?? localFocus}
+                  entryFocus={resolveEntryFocus(routeThreadKey, props.entryFocus, localFocus)}
                   onViewReplyChain={
-                    props.onViewReplyChain ??
-                    ((runId) => setPreview({ key: routeThreadKey, runId }))
+                    supportsTopics
+                      ? (props.onViewReplyChain ??
+                        ((runId) => setPreview({ key: routeThreadKey, runId })))
+                      : undefined
                   }
                   onFocusRow={scrollToMessage}
                   pendingApprovals={pendingApprovals}

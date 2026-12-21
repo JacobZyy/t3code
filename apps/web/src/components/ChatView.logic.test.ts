@@ -25,7 +25,7 @@ import {
 } from "./chat/threadSubagentsPanel.logic";
 import { NodeId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { resolveThreadErrorBanner } from "./ChatView.logic";
+import { resolveEntryFocus, resolveThreadErrorBanner } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
@@ -249,6 +249,14 @@ describe("hasServerAcknowledgedLocalDispatch", () => {
       }),
     ).toBe(true);
   });
+});
+
+it("keeps reply-chain focus on the originating thread and honors explicit navigation", () => {
+  const local = { threadKey: "env/a", focus: { id: "reply", key: "first" } };
+  const requested = { id: "target", key: "second" };
+  expect(resolveEntryFocus("env/a", undefined, local)).toBe(local.focus);
+  expect(resolveEntryFocus("env/b", undefined, local)).toBeUndefined();
+  expect(resolveEntryFocus("env/a", requested, local)).toBe(requested);
 });
 
 describe("resolveThreadSwitchTimeline", () => {
