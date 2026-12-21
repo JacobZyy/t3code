@@ -52,6 +52,7 @@ import {
   AuthFilesystemReadScope,
   type DesktopWslState,
   type EnvironmentId,
+  type ProjectTrackedFolder,
   type FilesystemBrowseResult,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -249,6 +250,7 @@ import {
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
+import { MultiRepoProjectForm } from "./MultiRepoProjectForm";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
 import {
   selectCommandPaletteClientSettings,
@@ -662,6 +664,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
+  const [multiRepo, setMultiRepo] = useState(false);
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
     null,
   );
@@ -1334,6 +1337,18 @@ function OpenCommandPaletteDialog(props: {
         keepOpen: true,
         run: async () => {
           await startAddProjectBrowse(environmentId);
+        },
+      },
+      {
+        kind: "action",
+        value: `action:add-project:${environmentId}:multi`,
+        searchTerms: ["multiple", "repositories", "folders"],
+        title: gt`Multi-repo project`,
+        icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          setAddProjectEnvironmentId(environmentId);
+          setMultiRepo(true);
         },
       },
     ];
@@ -2297,6 +2312,8 @@ function OpenCommandPaletteDialog(props: {
   type AddProjectInput = {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;
+    readonly title?: string;
+    readonly trackedFolders?: readonly ProjectTrackedFolder[];
     readonly platform: string;
     readonly currentProjectCwd: string | null;
     /** A native or WSL picker returned this physical folder instead of typed text. */
@@ -2415,6 +2432,12 @@ function OpenCommandPaletteDialog(props: {
       projects.filter((project) => project.environmentId === input.environmentId),
       cwd,
     );
+    if (existing && input.trackedFolders) {
+      toastManager.add(
+        stackedThreadToast({ type: "error", title: gt`This folder is already a project` }),
+      );
+      return;
+    }
     if (existing) {
       // Adding an archived project's folder again brings the project back.
       if (existing.archivedAt != null) {
@@ -2476,7 +2499,8 @@ function OpenCommandPaletteDialog(props: {
       environmentId: input.environmentId,
       input: {
         projectId,
-        title: inferProjectTitleFromPath(cwd),
+        title: input.title || inferProjectTitleFromPath(cwd),
+        ...(input.trackedFolders ? { trackedFolders: input.trackedFolders } : {}),
         workspaceRoot: cwd,
         createWorkspaceRootIfMissing: true,
         defaultModelSelection: null,
@@ -3633,6 +3657,25 @@ function OpenCommandPaletteDialog(props: {
     </span>
   ) : null;
 
+  if (multiRepo && addProjectEnvironmentId) {
+    return (
+      <MultiRepoProjectForm
+        environmentId={addProjectEnvironmentId}
+        platform={browseEnvironmentPlatform}
+        onCancel={() => setMultiRepo(false)}
+        onCreate={(rawCwd, title, trackedFolders) =>
+          handleAddProjectForEnvironment({
+            environmentId: addProjectEnvironmentId,
+            rawCwd,
+            title,
+            trackedFolders,
+            platform: browseEnvironmentPlatform,
+            currentProjectCwd: null,
+          })
+        }
+      />
+    );
+  }
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}

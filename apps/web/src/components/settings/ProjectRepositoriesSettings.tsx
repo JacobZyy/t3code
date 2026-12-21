@@ -31,6 +31,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { textDirection } from "../../textDirection";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
+import { ProjectFolderPicker } from "../ProjectFolderPicker";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -110,10 +111,10 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   const gt = useGT();
   const m = useMessages();
 
-  // One folder in or out: the server applies it to its own list, which another client may have
+  // Only send the changes: the server applies it to its own list, which another client may have
   // changed since this one was read.
   const save = async (
-    change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
+    change: { readonly track: readonly ProjectTrackedFolder[] } | { readonly untrack: string },
     failureTitle: string,
   ) => {
     if (checkProjectAccess([member], failureTitle)) return false;
@@ -123,7 +124,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
       input: {
         projectId: member.id,
         ...("track" in change
-          ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
+          ? { trackFolders: change.track.map(({ path, name }) => ({ path, name })) }
           : { untrackFolders: [change.untrack] }),
       },
     });
@@ -136,7 +137,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     return true;
   };
 
-  const addFolder = async (folder: ProjectTrackedFolder) => {
+  const addFolder = async (folder: readonly ProjectTrackedFolder[]) => {
     if (!(await save({ track: folder }, gt`Failed to add folder`))) return;
     // Wait for save's refresh so Add folder is enabled when the dialog returns focus.
     if (access.canReadFiles) await waitList({ environmentId, input: { projectId: member.id } });
@@ -234,7 +235,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
               variant="ghost"
               disabled={disabled}
               aria-label={gt`Add ${{ name: folder.name }} to the project`}
-              onClick={() => void save({ track: folder }, gt`Failed to add folder`)}
+              onClick={() => void save({ track: [folder] }, gt`Failed to add folder`)}
             >
               <T>Add</T>
             </Button>
@@ -254,6 +255,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
             environment?.serverConfig?.environment.platform.os,
           )}
           canBrowse={access.canReadFiles}
+          existing={folders}
           busy={isSaving || listQuery.isPending}
           onAdd={(folder) => void addFolder(folder)}
           onClose={() => setIsAddingFolder(false)}
@@ -263,13 +265,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   );
 }
 
-function AddTrackedFolderDialog(props: {
+export function AddTrackedFolderDialog(props: {
+  readonly existing: readonly ProjectTrackedFolder[];
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly platform: string;
   readonly canBrowse: boolean;
   readonly busy: boolean;
-  readonly onAdd: (folder: ProjectTrackedFolder) => void;
+  readonly onAdd: (folder: readonly ProjectTrackedFolder[]) => void;
   readonly onClose: () => void;
 }) {
   const inputId = useId();
@@ -314,7 +317,7 @@ function AddTrackedFolderDialog(props: {
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            if (folder && !props.busy) props.onAdd(folder);
+            if (folder && !props.busy) props.onAdd([folder]);
           }}
         >
           <DialogHeader>
@@ -384,6 +387,20 @@ function AddTrackedFolderDialog(props: {
             </div>
           </DialogPanel>
           <DialogFooter>
+            <ProjectFolderPicker
+              environmentId={props.environmentId}
+              platform={props.platform}
+              initialPath={getBrowseParentPath(props.workspaceRoot) ?? props.workspaceRoot}
+              disabled={props.busy}
+              onPick={(picked) => {
+                const existing = new Set([
+                  props.workspaceRoot,
+                  ...props.existing.map((item) => item.path),
+                ]);
+                const added = picked.filter((item) => !existing.has(item.path));
+                if (added.length) props.onAdd(added);
+              }}
+            />
             <Button type="button" variant="outline" onClick={props.onClose}>
               <T>Cancel</T>
             </Button>

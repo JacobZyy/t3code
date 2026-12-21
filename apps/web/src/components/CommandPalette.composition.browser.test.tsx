@@ -1,3 +1,4 @@
+import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -7,6 +8,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { act, render, stubGlobal } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
+import { AddTrackedFolderDialog } from "./settings/ProjectRepositoriesSettings";
 import { toastManager } from "./ui/toast";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
@@ -284,4 +286,80 @@ it.each([
   expect(scopes.openDraft).toHaveBeenLastCalledWith(
     expect.objectContaining({ environmentId, projectId: opened?.input.projectId }),
   );
+});
+
+it("creates a multi-repo project from a native selection without repeating its primary or siblings", async () => {
+  setup();
+  using _bridge = stubGlobal("desktopBridge", {
+    getWslState: async () => null,
+    pickFolders: async () => ["/work/app", "/work/api", "/work/app", "/work/api"],
+  });
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Multi-repo project", { exact: true }).click();
+  await page.getByRole("button", { name: "Browse…" }).click();
+  await page.getByRole("button", { name: "Create project" }).click();
+  expect(scopes.addProject).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      projectId: expect.any(String),
+      title: "app",
+      workspaceRoot: "/work/app",
+      trackedFolders: [{ path: "/work/api", name: "api" }],
+      createWorkspaceRootIfMissing: true,
+      defaultModelSelection: null,
+    },
+  });
+});
+
+it("adds multiple new sibling folders in one settings picker action", async () => {
+  setup();
+  using _bridge = stubGlobal("desktopBridge", {
+    pickFolders: async () => ["/work/app", "/work/api", "/work/api", "/work/lib", "/work/docs"],
+  });
+  const onAdd = vi.fn();
+  await using _screen = await render(
+    <AddTrackedFolderDialog
+      environmentId={environmentId}
+      workspaceRoot="/work/app"
+      existing={[{ path: "/work/docs", name: "docs" }]}
+      platform="Linux"
+      canBrowse
+      busy={false}
+      onAdd={onAdd}
+      onClose={vi.fn()}
+    />,
+  );
+  await page.getByRole("button", { name: "Browse…" }).click();
+  expect(onAdd).toHaveBeenCalledWith([
+    { path: "/work/api", name: "api" },
+    { path: "/work/lib", name: "lib" },
+  ]);
+});
+
+it("creates from typed paths after removing a folder and changing the primary", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Multi-repo project", { exact: true }).click();
+  await expect.element(page.getByRole("button", { name: "Browse…" })).not.toBeInTheDocument();
+  await page.getByLabelText("Project name").fill("Suite");
+  await page.getByLabelText("Primary folder").fill("/work/app");
+  const path = page.getByLabelText("Additional folders");
+  await path.fill("/work/tmp");
+  await page.getByRole("button", { name: "Add folder" }).click();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await path.fill("/work/api");
+  await page.getByRole("button", { name: "Add folder" }).click();
+  await page.getByLabelText("Primary folder").fill("/work/api");
+  await path.fill("/work/lib");
+  await page.getByRole("button", { name: "Create project" }).click();
+  expect(scopes.addProject).toHaveBeenCalledWith({
+    environmentId,
+    input: expect.objectContaining({
+      title: "Suite",
+      workspaceRoot: "/work/api",
+      trackedFolders: [{ path: "/work/lib", name: "lib" }],
+    }),
+  });
 });

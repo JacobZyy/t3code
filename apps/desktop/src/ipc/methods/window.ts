@@ -306,6 +306,26 @@ const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(
   return config.value.runningDistro;
 });
 
+export const pickFolders = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PICK_FOLDERS_CHANNEL,
+  payload: Schema.UndefinedOr(PickFolderOptionsSchema),
+  result: Schema.Array(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.pickFolders")(function* (options) {
+    const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
+    if (
+      !settings.localEnvironmentEnabled ||
+      options?.targetEnvironmentId?.startsWith(DesktopWslBackend.WSL_INSTANCE_ID_PREFIX)
+    )
+      return [];
+    return yield* (yield* ElectronDialog.ElectronDialog).pickFolders({
+      owner: yield* (yield* ElectronWindow.ElectronWindow).focusedMainOrFirst,
+      defaultPath: (yield* DesktopEnvironment.DesktopEnvironment).resolvePickFolderDefaultPath(
+        options,
+      ),
+    });
+  }),
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
