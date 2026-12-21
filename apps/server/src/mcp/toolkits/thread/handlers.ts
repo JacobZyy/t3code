@@ -1,3 +1,4 @@
+import { assertSameLink } from "../../linkOrigin.ts";
 import {
   type CommandId,
   type ProviderUserInputAnswers,
@@ -231,11 +232,16 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_search: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
-      const { caller } = yield* readCaller();
-      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const target = input.threadId === undefined ? undefined : yield* readThread(input.threadId);
+      if (target) yield* assertSameLink(target, target.projection.thread);
+      const { caller, scope } = target ?? (yield* readCaller());
       const threadSearch = yield* ThreadSearch.ThreadSearch;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({
+          ...input,
+          ...(target ? { threadId: target.projection.thread.id } : {}),
+          projectId: input.projectId ?? target?.projection.thread.projectId ?? caller?.projectId,
+        })
         .pipe(Effect.mapError(unavailable));
       return {
         currentThreadId: scope.thread?.threadId ?? null,

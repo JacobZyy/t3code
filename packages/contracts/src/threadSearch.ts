@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   MessageId,
+  TurnItemId,
+  RunId,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -26,6 +28,14 @@ export const OrchestrationSearchThreadsInput = Schema.Struct({
 });
 export type OrchestrationSearchThreadsInput = typeof OrchestrationSearchThreadsInput.Type;
 
+export const AgentThreadSearchInput = Schema.Struct({
+  ...OrchestrationSearchThreadsInput.fields,
+  threadId: Schema.optionalKey(ThreadId),
+  includeSubagents: Schema.optionalKey(Schema.Boolean),
+  includeArchived: Schema.optionalKey(Schema.Boolean),
+});
+export type AgentThreadSearchInput = typeof AgentThreadSearchInput.Type;
+
 export const OrchestrationThreadSearchMatch = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -43,6 +53,10 @@ export const OrchestrationThreadSearchMatch = Schema.Struct({
   hits: Schema.optionalKey(Schema.Int),
   /** The message the snippet is from. Older servers omit it. */
   messageId: Schema.optionalKey(MessageId),
+  itemId: Schema.optionalKey(TurnItemId),
+  runId: Schema.optionalKey(Schema.NullOr(RunId)),
+  position: Schema.optionalKey(Schema.Int),
+  threadKind: Schema.optionalKey(Schema.Literals(["thread", "subagent", "archived"])),
 });
 export type OrchestrationThreadSearchMatch = typeof OrchestrationThreadSearchMatch.Type;
 

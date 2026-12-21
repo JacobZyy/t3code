@@ -733,6 +733,13 @@ export interface ProjectionStoreV2Shape {
     conversationOnly?: boolean,
     workMode?: "deferred" | "deferred-turns" | "work" | "detached" | "detached-turns",
   ) => Effect.Effect<OrchestrationV2ThreadHistoryPage, ProjectionStoreV2Error>;
+  readonly resolveVisiblePositions: (
+    threadId: ThreadId,
+    items: ReadonlyArray<MessageId>,
+  ) => Effect.Effect<
+    ReadonlyMap<MessageId, { itemId: TurnItemId; position: number; runId: RunId | null }>,
+    ProjectionStoreV2Error
+  >;
   readonly getTimelinePage: (
     threadId: ThreadId,
     options: ProjectionTimelinePageOptions,
@@ -10889,6 +10896,48 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       };
     });
 
+    const resolveVisiblePositions: ProjectionStoreV2Shape["resolveVisiblePositions"] = (
+      threadId,
+      items,
+    ) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const result = new Map<
+              MessageId,
+              { itemId: TurnItemId; position: number; runId: RunId | null }
+            >();
+            const local = yield* openLocalTimeline(threadId);
+            if (local === null) {
+              const index = yield* readSnapshotTimelineIndex(threadId, false);
+              const wanted = new Set(items);
+              index.visible.forEach(({ sourceThreadId, sourceItemId, item }, position) => {
+                if (
+                  sourceThreadId === threadId &&
+                  item.messageId &&
+                  wanted.delete(item.messageId)
+                ) {
+                  result.set(item.messageId, { itemId: sourceItemId, position, runId: item.runId });
+                }
+              });
+              return result;
+            }
+            const rows = yield* local.read(sql`AND item.type IN ('user_message','assistant_message')
+          AND json_valid(item.payload_json)
+          AND json_extract(item.payload_json,'$.messageId') IN (SELECT value FROM json_each(${encodeIdList(items)}))`);
+            for (const item of rows) {
+              if (!item.messageId || result.has(item.messageId) || !local.isVisible(item)) continue;
+              result.set(item.messageId, {
+                itemId: item.id,
+                runId: item.runId,
+                position: yield* local.visibleBefore(item.ordinal, item.id),
+              });
+            }
+            return result;
+          }),
+        )
+        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+
     const getTimelinePage: ProjectionStoreV2Shape["getTimelinePage"] = (threadId, options) =>
       sql
         .withTransaction(
@@ -13214,6 +13263,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
+      resolveVisiblePositions: readOnReader(resolveVisiblePositions),
       getTimelinePage: readOnReader(getTimelinePage),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
       searchThread: readOnReader(searchThread),

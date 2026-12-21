@@ -1,8 +1,18 @@
+import * as Stream from "effect/Stream";
+import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
+import * as ThreadHandlers from "../mcp/toolkits/thread/handlers.ts";
+import * as OrchestratorHandlers from "../mcp/toolkits/orchestrator/handlers.ts";
+import { HandlersLayer } from "../mcp/McpToolAccess.ts";
+import { threadHistoryLayer } from "../../testkit/ThreadHistoryMcp.ts";
+import { rebuildMessageSearch } from "./messageSearchIndex.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
+  TurnItemId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -30,7 +40,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
 
 const layerTest = Layer.mergeAll(
-  ThreadSearch.layer,
+  ThreadSearch.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   ProjectStore.layer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
@@ -185,6 +195,57 @@ const message = (
     updatedAt: at(options.minute ?? 1),
   },
 });
+
+function visibleMessage(
+  threadId: ThreadId,
+  id: string,
+  ordinal: number,
+  text: string,
+  role: "user" | "assistant" = "assistant",
+  runId: RunId | null = null,
+  brief = false,
+): OrchestrationV2DomainEvent[] {
+  const event = message(threadId, id, role, text, runId ? { runId } : {});
+  if (event.type !== "message.updated") throw new Error("expected message");
+  const author = brief
+    ? ({ createdBy: "agent", creationSource: "mcp" } as const)
+    : ({ createdBy: "user", creationSource: "web" } as const);
+  return [
+    brief ? { ...event, payload: { ...event.payload, ...author } } : event,
+    {
+      id: EventId.make("event:" + id),
+      threadId,
+      type: "turn-item.updated",
+      occurredAt: at(1),
+      payload: {
+        id: TurnItemId.make("item:" + id),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "completed",
+        title: null,
+        startedAt: at(1),
+        completedAt: at(1),
+        updatedAt: at(1),
+        messageId: MessageId.make(id),
+        text,
+        ...(role === "assistant"
+          ? ({ type: "assistant_message", streaming: false } as const)
+          : ({
+              type: "user_message",
+              ...author,
+              inputIntent: "turn_start",
+              attachments: [],
+            } as const)),
+      },
+    },
+  ];
+}
 
 it.layer(layerTest)("ThreadSearch", (it) => {
   it.effect("reads the newest hits without sorting all of them", () =>
@@ -949,6 +1010,187 @@ it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
 });
 
 it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
+  it.effect(
+    "keeps extended messages out of the palette and jumps to each matching visible item",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const project = ProjectId.make("project:deep");
+        yield* createProject(project);
+        const parent = ThreadId.make("parent"),
+          child = ThreadId.make("child"),
+          archive = ThreadId.make("archive");
+        yield* Effect.forEach(
+          [
+            thread(parent, project, { title: "定位" }),
+            ...visibleMessage(parent, "first", 9, "定位 first"),
+            ...visibleMessage(parent, "second", 55, "定位 second"),
+            message(parent, "orphan", "assistant", "定位 lost"),
+            thread(child, project, {
+              delegatedFrom: {
+                threadId: parent,
+                environmentId: EnvironmentId.make("env"),
+                title: "origin",
+              },
+            }),
+            ...visibleMessage(child, "brief", 8, "briefing recall", "user", null, true),
+            ...visibleMessage(child, "finding", 10, "findings recall"),
+            ...visibleMessage(
+              child,
+              "token",
+              12,
+              "https://relay.test/v1/hooks/0123456789abcdef/scheduled-task:7f3a9c1e/whk_secretvalue",
+            ),
+            thread(archive, project, { archivedAt: at(2) }),
+            ...visibleMessage(archive, "archived-result", 8, "archival recall"),
+            ...Array.from({ length: 200 }, (_, i) =>
+              message(i % 2 ? child : archive, "noise" + i, "assistant", "recall noise"),
+            ),
+          ],
+          store.apply,
+          { discard: true },
+        );
+        assert.deepEqual((yield* search.search({ query: "recall" })).matches, []);
+        const query = "recall";
+        assert.deepEqual(
+          (yield* search.searchThreads({ threadId: child, query: "whk_secretvalue" })).matches,
+          [],
+        );
+        assert.include(
+          (yield* search.searchThreads({ query: "7f3a9c1e" })).matches[0]?.snippet ?? "",
+          "[withheld]",
+        );
+        assert.deepEqual(
+          (yield* search.searchThreads({ query })).matches.map((m) => m.threadKind),
+          ["subagent"],
+        );
+        assert.deepEqual(
+          (yield* search.searchThreads({
+            query,
+            includeSubagents: false,
+            includeArchived: true,
+          })).matches.map((m) => m.threadKind),
+          ["archived"],
+        );
+        assert.deepEqual(
+          (yield* search.searchThreads({ query, threadId: child })).matches
+            .map((m) => String(m.messageId))
+            .sort(),
+          ["brief", "finding"],
+        );
+        yield* Effect.gen(function* () {
+          const finder = yield* ThreadToolkit.pipe(
+            Effect.provide(HandlersLayer.layer(ThreadHandlers.layer)),
+          );
+          const reader = yield* OrchestratorToolkit.pipe(
+            Effect.provide(HandlersLayer.layer(OrchestratorHandlers.layer)),
+          );
+          const result = (yield* finder
+            .handle("t3_thread_search", { query: "定位", threadId: parent })
+            .pipe(Stream.unwrap, Stream.runCollect)).at(-1)!.result;
+          if (!("matches" in result)) throw new Error(JSON.stringify(result));
+          assert.deepEqual(result.matches.map((h) => h.position).sort(), [0, 1]);
+          for (const hit of result.matches) {
+            for (const cursor of [{ itemId: hit.itemId! }, { afterPosition: hit.position! - 1 }]) {
+              const page = (yield* reader
+                .handle("t3_thread_read", { threadId: parent, ...cursor, limit: 1 })
+                .pipe(Stream.unwrap, Stream.runCollect)).at(-1)!.result;
+              if (!("items" in page)) throw new Error(JSON.stringify(page));
+              assert.strictEqual(page.items[0]?.itemId, hit.itemId);
+              assert.strictEqual(page.items[0]?.position, hit.position);
+              assert.strictEqual(page.items[0]?.messageId, hit.messageId);
+            }
+          }
+        }).pipe(Effect.provide(threadHistoryLayer(store)));
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json=json_set(payload_json,'$.notification',json('{}')) WHERE message_id='brief'`;
+        assert.deepEqual((yield* search.searchThreads({ query: "briefing" })).matches, []);
+        yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json=json_remove(payload_json,'$.notification') WHERE message_id='brief'`;
+        assert.strictEqual(
+          (yield* search.searchThreads({ query: "briefing" })).matches[0]?.threadId,
+          child,
+        );
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at='2026-01-01' WHERE thread_id=${parent}`;
+        assert.strictEqual(
+          (yield* search.searchThreads({ query: "first", includeArchived: true })).matches[0]
+            ?.threadKind,
+          "archived",
+        );
+        yield* rebuildMessageSearch(sql);
+        assert.deepEqual((yield* search.search({ query: "first" })).matches, []);
+        assert.strictEqual(
+          (yield* search.searchThreads({ query: "first", includeArchived: true })).matches[0]
+            ?.threadKind,
+          "archived",
+        );
+        yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at=NULL WHERE thread_id=${parent}`;
+        assert.strictEqual((yield* search.search({ query: "first" })).matches[0]?.threadId, parent);
+      }),
+  );
+
+  it.effect(
+    "filters exclusions, rollbacks, clears and non-scheduled fresh runs before recall",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const sql = yield* SqlClient.SqlClient;
+        const project = ProjectId.make("project:boundary");
+        const threadId = ThreadId.make("boundary");
+        yield* createProject(project);
+        yield* store.apply(thread(threadId, project));
+        yield* Effect.forEach(visibleMessage(threadId, "legacy", 1, "watermark"), store.apply);
+        for (const ordinal of [1, 2, 3]) {
+          const runId = RunId.make("boundary-" + ordinal);
+          yield* store.apply({
+            type: "run.created",
+            id: EventId.make("run:" + ordinal),
+            threadId,
+            runId,
+            occurredAt: at(1),
+            payload: {
+              id: runId,
+              threadId,
+              ordinal,
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              providerThreadId: null,
+              userMessageId: MessageId.make("prompt" + ordinal),
+              rootNodeId: NodeId.make("node" + ordinal),
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: at(1),
+              startedAt: at(1),
+              completedAt: at(1),
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          });
+          yield* Effect.forEach(
+            visibleMessage(threadId, "prompt" + ordinal, ordinal * 10, "watermark", "user", runId),
+            store.apply,
+          );
+        }
+        const ids = () =>
+          search
+            .searchThreads({ query: "watermark", threadId })
+            .pipe(Effect.map((r) => r.matches.map((m) => String(m.messageId)).sort()));
+        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_set(payload_json,'$.excludedFromContext',json('true')) WHERE run_id='boundary-2'`;
+        assert.deepEqual(yield* ids(), ["legacy", "prompt1", "prompt3"]);
+        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_remove(payload_json,'$.excludedFromContext') WHERE run_id='boundary-2'`;
+        assert.deepEqual(yield* ids(), ["legacy", "prompt1", "prompt2", "prompt3"]);
+        yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.contextClearedAfterRunOrdinal',1) WHERE thread_id=${threadId}`;
+        assert.deepEqual(yield* ids(), ["prompt2", "prompt3"]);
+        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_set(payload_json,'$.freshContext',json('true')) WHERE run_id='boundary-3'`;
+        assert.deepEqual(yield* ids(), ["prompt3"]);
+        yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.scheduledTaskId','schedule') WHERE run_id='boundary-3'`;
+        assert.deepEqual(yield* ids(), ["prompt2", "prompt3"]);
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status='rolled_back',payload_json=json_set(payload_json,'$.status','rolled_back') WHERE run_id='boundary-2'`;
+        assert.deepEqual(yield* ids(), ["prompt3"]);
+      }),
+  );
+
   it.effect("ranks title matches like the palette, then message matches, within one project", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -966,7 +1208,7 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
           thread(midWord, project, { title: "Fix oauth redirect" }),
           thread(wordStart, project, { title: "Clean up auth tokens" }),
           thread(messageOnly, project, { title: "Unrelated" }),
-          message(messageOnly, "message-only", "user", "the auth flow broke again"),
+          ...visibleMessage(messageOnly, "message-only", 7, "the auth flow broke again", "user"),
           thread(elsewhere, otherProject, { title: "Auth everywhere" }),
         ],
         projections.apply,
@@ -1085,7 +1327,7 @@ it.effect("searches on the reader worker while the writer is busy", () =>
     const path = yield* Path.Path;
     const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-search-" });
     const layerFile = Layer.mergeAll(
-      ThreadSearch.layer,
+      ThreadSearch.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
       ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
       ProjectStore.layer,
     ).pipe(
