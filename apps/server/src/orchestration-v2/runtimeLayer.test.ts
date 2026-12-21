@@ -4503,108 +4503,212 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
   );
 });
 
+function contextReplayHarness(cwd: string, finishTurns: boolean) {
+  let nativeCounter = 0;
+  const resumedNativeIds: string[] = [];
+  const deliveredTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    instanceId: modelSelection.instanceId,
+    driver,
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+    openSession: (session) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        return {
+          instanceId: modelSelection.instanceId,
+          driver,
+          providerSessionId: session.providerSessionId,
+          providerSession: {
+            id: session.providerSessionId,
+            driver,
+            providerInstanceId: modelSelection.instanceId,
+            status: "ready",
+            cwd,
+            model: modelSelection.model,
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.fromQueue(events),
+          ensureThread: ({ threadId, existingProviderThread }) => {
+            const seq = ++nativeCounter;
+            return Effect.succeed({
+              id:
+                existingProviderThread?.id ??
+                ProviderThreadId.make(`provider-thread:${threadId}:${seq}`),
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              providerSessionId: session.providerSessionId,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef: {
+                driver,
+                nativeId: `native-session-${seq}`,
+                strength: "strong",
+              },
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: existingProviderThread?.firstRunOrdinal ?? null,
+              lastRunOrdinal: existingProviderThread?.lastRunOrdinal ?? null,
+              handoffIds: existingProviderThread?.handoffIds ?? [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            });
+          },
+          resumeThread: ({ providerThread }) => {
+            if (providerThread.nativeThreadRef?.nativeId) {
+              resumedNativeIds.push(providerThread.nativeThreadRef.nativeId);
+            }
+            return Effect.succeed(providerThread);
+          },
+          startTurn: (turn) =>
+            Effect.gen(function* () {
+              deliveredTurns.push(turn);
+              if (finishTurns) {
+                const { contextRevision: _revision, ...providerThread } = turn.providerThread;
+                yield* Queue.offer(events, {
+                  type: "provider_thread.updated",
+                  driver,
+                  providerThread,
+                });
+              }
+              const turnNow = yield* DateTime.now;
+              yield* Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver,
+                providerTurn: {
+                  id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                  providerThreadId: turn.providerThread.id,
+                  nodeId: turn.rootNodeId,
+                  runAttemptId: turn.attemptId,
+                  nativeTurnRef: null,
+                  ordinal: turn.providerTurnOrdinal,
+                  status: "completed",
+                  startedAt: turnNow,
+                  completedAt: turnNow,
+                },
+              });
+              if (finishTurns) {
+                yield* Queue.offer(events, {
+                  type: "turn.terminal",
+                  driver,
+                  providerThreadId: turn.providerThread.id,
+                  providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                  runOrdinal: turn.runOrdinal,
+                  status: "completed",
+                  failure: null,
+                  threadDisposition: "reusable",
+                });
+              }
+            }),
+          steerTurn: () => Effect.die("unused"),
+          interruptTurn: () => Effect.void,
+          respondToRuntimeRequest: () => Effect.die("unused"),
+          readThreadSnapshot: () => Effect.die("unused"),
+          rollbackThread: () => Effect.die("unused"),
+          forkThread: () => Effect.die("unused"),
+        };
+      }),
+  };
+
+  const harnessLayer = ProviderReplayHarness.layerWithRegistry(
+    { name: "clear-wake-race" },
+    ProviderAdapterRegistry.layerSingle(adapter),
+    { runEffectWorker: false },
+  );
+
+  return { harnessLayer, deliveredTurns, resumedNativeIds };
+}
+
+it.effect("reuses rebuilt provider context after an adapter update omits the revision", () =>
+  Effect.gen(function* () {
+    const cwd = yield* checkpointWorkspace("context-revision");
+    const { harnessLayer, deliveredTurns } = contextReplayHarness(cwd, true);
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("revision-thread");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("revision-create"),
+        threadId,
+        projectId: ProjectId.make("revision-project"),
+        title: "Context revision",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+      });
+      const send = Effect.fn(function* (text: string) {
+        const afterSequence = yield* sink.latestSequence({ threadId });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(text),
+          threadId,
+          messageId: MessageId.make(text),
+          text,
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* worker.drain();
+        yield* sink.stream({ threadId, afterSequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === text &&
+              event.payload.status === "completed",
+          ),
+          Stream.runHead,
+        );
+        yield* worker.drain();
+        return yield* orchestrator.getThreadProjection(threadId);
+      });
+      const initial = yield* send("omit-me");
+      yield* send("keep-me");
+      yield* orchestrator.dispatch({
+        type: "thread.context.set-runs-excluded",
+        threadId,
+        commandId: CommandId.make("revision-exclude"),
+        runIds: [initial.runs[0]!.id],
+        excluded: true,
+      });
+      const rebuilt = yield* send("rebuild");
+      const revision = rebuilt.thread.contextRevision;
+      assert.isAbove(revision ?? 0, 0);
+      const provider = deliveredTurns.at(-1)!.providerThread;
+      assert.equal(provider.contextRevision, revision);
+      assert.equal(
+        rebuilt.providerThreads.find((row) => row.id === provider.id)?.contextRevision,
+        revision,
+      );
+      assert.notEqual(provider.id, deliveredTurns.at(-2)!.providerThread.id);
+      const reused = yield* send("reuse");
+      const resumed = deliveredTurns.at(-1)!.providerThread;
+      assert.equal(resumed.id, provider.id);
+      assert.equal(resumed.nativeThreadRef?.nativeId, provider.nativeThreadRef?.nativeId);
+      assert.equal(resumed.contextRevision, revision);
+      assert.equal(reused.contextHandoffs.length, rebuilt.contextHandoffs.length);
+    }).pipe(Effect.provide(harnessLayer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect(
   "delivers fresh model context without pre-clear sentinels or stale native resume for milestone and delegated wakes immediately after clear",
   () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("clear-wake-race");
-      let nativeCounter = 0;
-      const resumedNativeIds: string[] = [];
-      const deliveredTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
-      const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
-        instanceId: modelSelection.instanceId,
-        driver,
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-        openSession: (session) =>
-          Effect.gen(function* () {
-            const now = yield* DateTime.now;
-            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-            return {
-              instanceId: modelSelection.instanceId,
-              driver,
-              providerSessionId: session.providerSessionId,
-              providerSession: {
-                id: session.providerSessionId,
-                driver,
-                providerInstanceId: modelSelection.instanceId,
-                status: "ready",
-                cwd,
-                model: modelSelection.model,
-                capabilities: CodexProviderCapabilitiesV2,
-                createdAt: now,
-                updatedAt: now,
-                lastError: null,
-              },
-              events: Stream.fromQueue(events),
-              ensureThread: ({ threadId, existingProviderThread }) => {
-                const seq = ++nativeCounter;
-                return Effect.succeed({
-                  id:
-                    existingProviderThread?.id ??
-                    ProviderThreadId.make(`provider-thread:${threadId}:${seq}`),
-                  driver,
-                  providerInstanceId: modelSelection.instanceId,
-                  providerSessionId: session.providerSessionId,
-                  appThreadId: threadId,
-                  ownerNodeId: null,
-                  nativeThreadRef: {
-                    driver,
-                    nativeId: `native-session-${seq}`,
-                    strength: "strong",
-                  },
-                  nativeConversationHeadRef: null,
-                  status: "idle",
-                  firstRunOrdinal: existingProviderThread?.firstRunOrdinal ?? null,
-                  lastRunOrdinal: existingProviderThread?.lastRunOrdinal ?? null,
-                  handoffIds: existingProviderThread?.handoffIds ?? [],
-                  forkedFrom: null,
-                  createdAt: now,
-                  updatedAt: now,
-                });
-              },
-              resumeThread: ({ providerThread }) => {
-                if (providerThread.nativeThreadRef?.nativeId) {
-                  resumedNativeIds.push(providerThread.nativeThreadRef.nativeId);
-                }
-                return Effect.succeed(providerThread);
-              },
-              startTurn: (turn) =>
-                Effect.gen(function* () {
-                  deliveredTurns.push(turn);
-                  const turnNow = yield* DateTime.now;
-                  yield* Queue.offer(events, {
-                    type: "provider_turn.updated",
-                    driver,
-                    providerTurn: {
-                      id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-                      providerThreadId: turn.providerThread.id,
-                      nodeId: turn.rootNodeId,
-                      runAttemptId: turn.attemptId,
-                      nativeTurnRef: null,
-                      ordinal: turn.providerTurnOrdinal,
-                      status: "completed",
-                      startedAt: turnNow,
-                      completedAt: turnNow,
-                    },
-                  });
-                }),
-              steerTurn: () => Effect.die("unused"),
-              interruptTurn: () => Effect.void,
-              respondToRuntimeRequest: () => Effect.die("unused"),
-              readThreadSnapshot: () => Effect.die("unused"),
-              rollbackThread: () => Effect.die("unused"),
-              forkThread: () => Effect.die("unused"),
-            };
-          }),
-      };
-
-      const harnessLayer = ProviderReplayHarness.layerWithRegistry(
-        { name: "clear-wake-race" },
-        ProviderAdapterRegistry.layerSingle(adapter),
-        { runEffectWorker: false },
-      );
-
+      const { harnessLayer, deliveredTurns, resumedNativeIds } = contextReplayHarness(cwd, false);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;

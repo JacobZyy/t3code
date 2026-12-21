@@ -1,3 +1,4 @@
+import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import {
   CommandId,
   type OrchestrationV2Run,
@@ -489,18 +490,20 @@ const layerBase: Layer.Layer<
       Schema.fromJsonString(ThreadTokenUsageSnapshot),
     );
     // The enclosing write span already traces this projection bookkeeping.
-    const keepNewerContextUsage = Effect.fnUntraced(function* (
+    const preserveProviderThreadContext = Effect.fnUntraced(function* (
       event: OrchestrationV2DomainEvent,
       keepStored: boolean,
     ): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
-      if (event.type !== "provider-thread.updated" || (!keepStored && event.runId == null)) {
+      if (event.type !== "provider-thread.updated") {
         return event;
       }
       const rows = yield* sql<{
+        readonly context_revision: number | null;
         readonly context_usage: string | null;
         readonly updated_at: string | null;
       }>`
         SELECT
+          json_extract(payload_json, '$.contextRevision') AS context_revision,
           json_extract(payload_json, '$.contextUsage') AS context_usage,
           json_extract(payload_json, '$.updatedAt') AS updated_at
         FROM orchestration_v2_projection_provider_threads
@@ -509,12 +512,16 @@ const layerBase: Layer.Layer<
       `;
       const stored = rows[0];
       if (stored === undefined) return event;
+      const payload = preserveProviderThreadContextRevision(
+        { contextRevision: stored.context_revision ?? undefined },
+        event.payload,
+      );
       const storedUpdatedAt =
         stored.updated_at === null ? null : DateTime.makeUnsafe(stored.updated_at);
       const olderSnapshot =
         storedUpdatedAt !== null &&
         DateTime.isGreaterThan(storedUpdatedAt, event.payload.updatedAt);
-      if (!keepStored && !olderSnapshot) return event;
+      if (!keepStored && (event.runId == null || !olderSnapshot)) return { ...event, payload };
       const contextUsage =
         stored.context_usage === null
           ? null
@@ -522,7 +529,7 @@ const layerBase: Layer.Layer<
       return {
         ...event,
         payload: {
-          ...event.payload,
+          ...payload,
           contextUsage,
           // Keep the stored report's time, or the next older snapshot would look newer.
           ...(olderSnapshot && storedUpdatedAt !== null ? { updatedAt: storedUpdatedAt } : {}),
@@ -546,7 +553,7 @@ const layerBase: Layer.Layer<
         events,
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
-            const event = yield* keepNewerContextUsage(
+            const event = yield* preserveProviderThreadContext(
               yield* keepRecordedAnswer(input),
               keepStoredContextUsage,
             );

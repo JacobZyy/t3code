@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import {
+  contextBoundaryOrdinal,
+  isActiveContextRun,
+  hasUnclearedInheritedContext,
+} from "@t3tools/shared/contextBoundary";
+import {
   ContextTransferId,
   EnvironmentId,
   MessageId,
@@ -131,6 +136,24 @@ const planFork = (
       createdAt: forkCreatedAt,
     });
   }).pipe(Effect.provide(ThreadForkService.layer));
+
+it.effect("starts a fork with its own context boundary after a source clear", () =>
+  Effect.gen(function* () {
+    const sourceRun = { ...makeSourceRun("completed"), ordinal: 4 };
+    const { targetThread, transfer } = yield* planFork(sourceRun, {
+      ...makeSourceProjection(sourceRun),
+      thread: { ...makeSourceThread(), contextRevision: 2, contextClearedAfterRunOrdinal: 3 },
+    });
+    assert.notProperty(targetThread, "contextRevision");
+    assert.notProperty(targetThread, "contextClearedAfterRunOrdinal");
+    assert.equal(transfer.status, "pending");
+    assert.equal(transfer.targetThreadId, targetThreadId);
+    assert.isTrue(hasUnclearedInheritedContext(targetThread, { contextTransfers: [transfer] }));
+    const first = { ...makeSourceRun("completed"), threadId: targetThreadId, ordinal: 1 };
+    const boundary = contextBoundaryOrdinal({ thread: targetThread, runs: [first], turnItems: [] });
+    assert.isTrue(isActiveContextRun(first, boundary));
+  }),
+);
 
 it.effect("resets a fork's pin, snooze, settle and delegation state but keeps its origin", () =>
   Effect.gen(function* () {

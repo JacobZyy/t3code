@@ -93,6 +93,16 @@ export function maxOptionalInt(a: number | undefined, b: number | undefined): nu
   return Math.max(a, b);
 }
 
+type ProviderThread = OrchestrationV2ThreadProjection["providerThreads"][number];
+
+export function preserveProviderThreadContextRevision(
+  existing: Pick<ProviderThread, "contextRevision"> | undefined,
+  incoming: ProviderThread,
+): ProviderThread {
+  const contextRevision = maxOptionalInt(existing?.contextRevision, incoming.contextRevision);
+  return contextRevision === incoming.contextRevision ? incoming : { ...incoming, contextRevision };
+}
+
 /** Keeps thread context watermarks monotonic when a stale thread payload arrives. */
 export function preserveThreadContextFields<
   T extends Pick<

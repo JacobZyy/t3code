@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import {
   emptyThreadProjection,
+  preserveProviderThreadContextRevision,
   preserveThreadContextFields,
 } from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
@@ -1498,7 +1499,8 @@ export function applyToProjection(
           (session) => session.id !== event.payload.providerSessionId,
         ),
       };
-    case "provider-thread.updated":
+    case "provider-thread.updated": {
+      const previous = base.providerThreads.find((thread) => thread.id === event.payload.id);
       return {
         ...base,
         thread:
@@ -1512,12 +1514,13 @@ export function applyToProjection(
         providerThreads: upsertById(
           base.providerThreads,
           attributePendingBackgroundTasks(
-            event.payload,
-            base.providerThreads.find((thread) => thread.id === event.payload.id),
+            preserveProviderThreadContextRevision(previous, event.payload),
+            previous,
             event,
           ),
         ),
       };
+    }
     case "provider-turn.updated":
       return {
         ...base,
@@ -2859,15 +2862,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     `;
     const keepMonotonicThreadIntField = (payload: Statement.Fragment, path: string) => sql`
       CASE
-        WHEN json_type(orchestration_v2_projection_threads.payload_json, ${path}) IN ('integer', 'real')
+        WHEN json_type(payload_json, ${path}) IN ('integer', 'real')
           AND (
             json_extract(excluded.payload_json, ${path}) IS NULL
-            OR json_extract(orchestration_v2_projection_threads.payload_json, ${path}) > json_extract(excluded.payload_json, ${path})
+            OR json_extract(payload_json, ${path}) > json_extract(excluded.payload_json, ${path})
           )
         THEN json_set(
           ${payload},
           ${path},
-          json_extract(orchestration_v2_projection_threads.payload_json, ${path})
+          json_extract(payload_json, ${path})
         )
         ELSE ${payload}
       END
@@ -3581,7 +3584,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 first_run_ordinal = excluded.first_run_ordinal,
                 last_run_ordinal = excluded.last_run_ordinal,
                 updated_at = excluded.updated_at,
-                payload_json = excluded.payload_json
+                payload_json = ${keepMonotonicThreadIntField(sql`excluded.payload_json`, "$.contextRevision")}
             `);
               if (
                 event.payload.appThreadId !== null &&

@@ -1,5 +1,6 @@
 import {
   emptyThreadProjection,
+  preserveProviderThreadContextRevision,
   preserveThreadContextFields,
 } from "@t3tools/shared/contextBoundary";
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
@@ -484,7 +485,13 @@ export function applyOrchestrationV2ProjectionEvent(
           !isQueuedProviderThreadPlaceholder(event.payload)
             ? { ...base.thread, activeProviderThreadId: event.payload.id }
             : base.thread,
-        providerThreads: upsertEntity(base.providerThreads, event.payload),
+        providerThreads: upsertEntity(
+          base.providerThreads,
+          preserveProviderThreadContextRevision(
+            base.providerThreads.find((thread) => thread.id === event.payload.id),
+            event.payload,
+          ),
+        ),
       };
     case "provider-turn.updated":
       return {

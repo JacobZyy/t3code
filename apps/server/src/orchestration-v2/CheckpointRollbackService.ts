@@ -1,3 +1,4 @@
+import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -541,7 +542,7 @@ export const layer: Layer.Layer<
               providerInstanceId: providerThread.providerInstanceId,
               occurredAt: now,
               payload: {
-                ...snapshot.providerThread,
+                ...preserveProviderThreadContextRevision(providerThread, snapshot.providerThread),
                 // Usage measured before the rewind counts discarded turns; the kept turns' reports remain.
                 contextUsage: null,
                 ...(intermediateBaseline

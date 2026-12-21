@@ -1,3 +1,4 @@
+import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -851,7 +852,7 @@ export const layer: Layer.Layer<
         const now = yield* DateTime.now;
         // Usage measured before the switch counts what the compaction removed.
         const switched: OrchestrationV2ProviderThread = {
-          ...applied,
+          ...preserveProviderThreadContextRevision(providerThread, applied),
           contextUsage: null,
           updatedAt: now,
         };
@@ -2829,7 +2830,7 @@ export const layer: Layer.Layer<
         return;
       }
       const runningProviderThread: OrchestrationV2ProviderThread = {
-        ...loadedProviderThread,
+        ...preserveProviderThreadContextRevision(providerThread, loadedProviderThread),
         contextUsage: handoffUsage,
         id: providerThread.id,
         driver: session.driver,

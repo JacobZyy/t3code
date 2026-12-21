@@ -1,3 +1,4 @@
+import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -1313,6 +1314,10 @@ export const layer: Layer.Layer<
         const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
         const latestTurnItemOrdinal = yield* Ref.make(input.providerTurnOrdinal * 100);
         const latestProviderThread = yield* Ref.make(input.providerThread);
+        const updateProviderThread = (next: OrchestrationV2ProviderThread) =>
+          Ref.update(latestProviderThread, (current) =>
+            preserveProviderThreadContextRevision(current, next),
+          );
         const latestRootProviderTurn = yield* Ref.make<OrchestrationV2ProviderTurn | null>(null);
         // Later root turns in one attempt are provider continuations, such as Codex goal turns.
         let firstRootProviderTurnId: ProviderTurnId | undefined;
@@ -2158,7 +2163,7 @@ export const layer: Layer.Layer<
           }
           if (event.type === "provider_thread.updated") {
             if (event.providerThread.id === input.providerThread.id && storedEventCount > 0) {
-              yield* Ref.set(latestProviderThread, event.providerThread);
+              yield* updateProviderThread(event.providerThread);
               rootSnapshotPendingWork =
                 event.pendingBackgroundWork === true ||
                 (event.providerThread.pendingBackgroundTasks?.length ?? 0) > 0;
@@ -2587,7 +2592,7 @@ export const layer: Layer.Layer<
                               Effect.flatMap((recovered) =>
                                 recovered === undefined
                                   ? Effect.fail(error)
-                                  : Ref.set(latestProviderThread, recovered),
+                                  : updateProviderThread(recovered),
                               ),
                             ),
                     ),

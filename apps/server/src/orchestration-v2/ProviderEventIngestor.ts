@@ -1,3 +1,4 @@
+import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import {
   NodeId,
   CommandId,
@@ -664,10 +665,19 @@ export const layer: Layer.Layer<
               ];
             case "provider_thread.updated": {
               const threadId = input.event.providerThread.appThreadId ?? input.threadId;
+              const incoming = input.event.providerThread;
+              const existing = yield* projections
+                .getThreadRecords(threadId, ["providerThreads"], {
+                  providerThreadIds: [incoming.id],
+                })
+                .pipe(
+                  Effect.map(({ providerThreads }) => providerThreads[0]),
+                  Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+                );
               const updated = yield* makeDomainEvent(input, {
                 type: "provider-thread.updated",
                 threadId,
-                payload: input.event.providerThread,
+                payload: preserveProviderThreadContextRevision(existing, incoming),
               });
               return input.event.retainedNativeTurnIds === undefined
                 ? [updated]

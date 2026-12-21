@@ -963,6 +963,27 @@ describe("provider-thread.updated", () => {
       payload,
     } as OrchestrationV2DomainEvent);
 
+  it("keeps the highest provider context revision while applying new snapshot fields", () => {
+    const initial = apply(providerThread("current", { contextRevision: 3 }));
+    for (const [incoming, expected] of [
+      [undefined, 3],
+      [1, 3],
+      [4, 4],
+    ] as const) {
+      const next = applyOrchestrationV2ProjectionEvent(initial, {
+        id: "event-snapshot",
+        type: "provider-thread.updated",
+        threadId,
+        occurredAt: now,
+        payload: providerThread("current", { contextRevision: incoming, lastRunOrdinal: 2 }),
+      } as OrchestrationV2DomainEvent);
+      expect(next?.providerThreads[0]).toMatchObject({
+        contextRevision: expected,
+        lastRunOrdinal: 2,
+      });
+    }
+  });
+
   it("moves the thread's active provider thread to the new one", () => {
     // The shell already knows the old thread, as it would after a provider switch.
     const projection = applyOrchestrationV2ProjectionEvent(emptyProjection, {
