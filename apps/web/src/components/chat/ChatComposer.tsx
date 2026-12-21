@@ -292,7 +292,7 @@ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidErro
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
 import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
@@ -1111,6 +1111,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
   const navigate = useNavigate();
+  const onAssistant = useLocation({ select: (location) => location.pathname === "/assistant" });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts or releases server attachment uploads as upload capability, limits and draft attachments change
   useEffect(() => {
@@ -3285,9 +3286,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           id: "reply-to",
           variant: "default",
           icon: <ReplyIcon />,
-          title: replyTo.subagents
-            ? gt`Replying to ${{ titles: replyTo.subagents.map((subagent) => subagent.title).join(", ") }}`
-            : gt({ context: "banner title; the message being replied to follows" })`Replying to`,
+          title:
+            replyTo.authorRole === "user"
+              ? gt`Replying to a user message`
+              : replyTo.subagents
+                ? gt`Replying to ${{ titles: replyTo.subagents.map((subagent) => subagent.title).join(", ") }}`
+                : gt({
+                    context: "banner title; the message being replied to follows",
+                  })`Replying to`,
           description: (
             <button
               type="button"
@@ -3297,7 +3303,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 const source = readThreadShell(
                   scopeThreadRef(citation.environmentId, citation.threadId),
                 );
-                openAssistantCitation(navigate, citation, source);
+                openAssistantCitation(navigate, citation, source, onAssistant);
               }}
             >
               {assistantCitationLabel(replyTo.citation)}

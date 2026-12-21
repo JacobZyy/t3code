@@ -1,3 +1,4 @@
+import { captureAssistantTextSelection } from "~/lib/assistantTextSelection";
 import { clearScreen } from "./timelineScreenClear";
 import { buildContextReplyChainIndex } from "@t3tools/shared/contextReplyChain";
 import { AudioPreview } from "../files/AudioPreview";
@@ -13,6 +14,7 @@ import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
+  PlanId,
   RunId,
   RuntimeRequestId,
   TurnItemId,
@@ -1509,7 +1511,10 @@ describe("MessagesTimeline messages", () => {
     const runId = RunId.make("run-1");
     const setRuns = vi.fn();
     const entries = [
-      message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID, runId }),
+      {
+        ...message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID, runId }),
+        projectedItem: v2Item("user_message", { runId }),
+      } as Entry,
       {
         ...message("Async answer", { role: "assistant", runId }, "async"),
         projectedItem: v2Item("assistant_message", { runId, delivery: "async" }),
@@ -1524,8 +1529,11 @@ describe("MessagesTimeline messages", () => {
     await expect.element(restores.nth(1)).toBeEnabled();
     expect(restores.elements()).toHaveLength(2);
     await expect
+      .element(screen.getByRole("button", { name: "Reply to this message" }))
+      .toBeEnabled();
+    await expect
       .element(screen.getByRole("button", { name: "Reply to this response" }))
-      .not.toBeInTheDocument();
+      .toBeEnabled();
     await restores.first().click();
     await restores.nth(1).click();
     expect(setRuns.mock.calls).toEqual([
@@ -1843,6 +1851,109 @@ const CITATION_REQUEST = {
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
 describe("MessagesTimeline citations", () => {
+  it("replies to sent messages and proposed plans by turn item id", async () => {
+    const runId = RunId.make("run-1");
+    const onReplyToResponse = vi.fn();
+    await using screen = await renderTimeline(
+      [
+        { kind: "sent-message", id: "sent", text: "Update", createdAt: CREATED_AT, runId },
+        {
+          kind: "proposed-plan",
+          id: "plan-item",
+          createdAt: CREATED_AT,
+          proposedPlan: {
+            id: PlanId.make("plan"),
+            runId,
+            planMarkdown: "Next steps",
+            status: "active",
+            createdAt: CREATED_AT,
+            updatedAt: CREATED_AT,
+          },
+        },
+      ],
+      { onReplyToResponse },
+    );
+    const buttons = screen.getByRole("button", { name: "Reply to this response" });
+    await buttons.first().click();
+    await buttons.nth(1).click();
+    for (const itemId of ["sent", "plan-item"]) {
+      expect(onReplyToResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          authorRole: "assistant",
+          targetRunId: runId,
+          itemId,
+          citation: expect.objectContaining({ messageId: itemId }),
+        }),
+      );
+    }
+  });
+
+  const attachmentOnly = {
+    ...message("", {
+      attachments: [
+        { type: "file", id: "file", name: "test.txt", mimeType: "text/plain", sizeBytes: 12 },
+      ],
+    }),
+    projectedItem: v2Item("user_message", {}),
+  } as Entry;
+  it("uses a nonempty citation for an attachment-only reply", async () => {
+    const onReplyToResponse = vi.fn();
+    await using screen = await renderTimeline([attachmentOnly], { onReplyToResponse });
+    await screen.getByRole("button", { name: "Reply to this message" }).click();
+    expect(onReplyToResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        citation: expect.objectContaining({ text: "Attachment", start: 0, end: 10 }),
+      }),
+    );
+  });
+  it("hides replies in a read-only timeline", async () => {
+    await using screen = await renderTimeline([attachmentOnly], {
+      readOnly: true,
+      onReplyToResponse: vi.fn(),
+    });
+    await expect
+      .element(screen.getByRole("button", { name: "Reply to this message" }))
+      .not.toBeInTheDocument();
+  });
+  it("reveals a persisted user message across a clear without making its text quotable", async () => {
+    const runId = RunId.make("user-run");
+    const onReplyToResponse = vi.fn();
+    await using screen = await renderTimeline(
+      [
+        {
+          ...message("the cited answer", { runId }, "cited"),
+          projectedItem: v2Item("user_message", { runId, id: "user-item" }),
+        } as Entry,
+        {
+          id: "clear",
+          kind: "event",
+          createdAt: CREATED_AT,
+          projectedItem: v2Item("context_cleared", { runId: null, afterRunOrdinal: 1 }),
+        } as Entry,
+        message("Optimistic", {}, "recent"),
+      ],
+      { onReplyToResponse, citationRequest: CITATION_REQUEST, citationHistory: { _tag: "found" } },
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-citation-highlighted]")?.textContent).toContain(
+        "the cited answer",
+      ),
+    );
+    const selection = document.getSelection()!;
+    selection.selectAllChildren(screen.getByText("the cited answer").element());
+    expect(captureAssistantTextSelection(document.body, selection)).toBeNull();
+    selection.removeAllRanges();
+    await screen.getByRole("button", { name: "Reply to this message" }).click();
+    expect(onReplyToResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authorRole: "user",
+        targetRunId: runId,
+        itemId: "user-item",
+        citation: expect.objectContaining({ messageId: "cited", text: "the cited answer" }),
+      }),
+    );
+  });
+
   it("moves focus to the cited response so screen readers follow it", async () => {
     await using _screen = await renderTimeline(
       [

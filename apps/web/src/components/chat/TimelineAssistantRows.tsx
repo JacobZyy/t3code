@@ -7,21 +7,20 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
-import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
-import { responseContextRecord } from "~/lib/composerContextRecords";
+import { GitForkIcon } from "lucide-react";
+import { MessageReplyButton } from "./MessageReplyButton";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
-import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
+import { useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
 import { ChatBubbleSkinFrame } from "./ChatBubbleSkinFrame";
@@ -102,6 +101,14 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const { excluded, actions } = useContextTurn(row);
   const text = liveText ?? row.message.text;
+  const inlineReply =
+    !row.showAssistantMeta &&
+    !row.assistantMetaBelow &&
+    !row.message.streaming &&
+    row.projectedItem?.item.status === "completed"
+      ? row.projectedItem.sourceItemId
+      : undefined;
+  const inlineActions = row.contextActionsOnly && actions;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -170,8 +177,19 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {row.contextActionsOnly && actions ? (
-          <div className={cn("mt-1.5 flex", !excluded && ASSISTANT_ACTIONS_REVEAL)}>{actions}</div>
+        {inlineReply || inlineActions ? (
+          <div className={cn("flex items-center", !excluded && ASSISTANT_ACTIONS_REVEAL)}>
+            {inlineReply ? (
+              <MessageReplyButton
+                authorRole="assistant"
+                itemId={inlineReply}
+                messageId={row.message.id}
+                text={text}
+                runId={row.message.runId}
+              />
+            ) : null}
+            {inlineActions}
+          </div>
         ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
@@ -226,6 +244,15 @@ export function SentMessageTimelineRow({
             />
           </AssistantCitationSource>,
         )}
+        <div className={cn("flex", ASSISTANT_ACTIONS_REVEAL)}>
+          <MessageReplyButton
+            authorRole="assistant"
+            messageId={MessageId.make(row.id)}
+            itemId={TurnItemId.make(row.id)}
+            text={row.text}
+            runId={row.runId}
+          />
+        </div>
       </AssistantAvatarRow>
     </div>
   );
@@ -349,7 +376,13 @@ function AssistantMessageMeta({
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
-        <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+        <MessageReplyButton
+          authorRole="assistant"
+          messageId={message.id}
+          itemId={projectedItem.sourceItemId}
+          runId={message.runId}
+          text={message.text}
+        />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
@@ -364,55 +397,6 @@ function AssistantMessageMeta({
         </SharedTooltipTrigger>
       )}
     </div>
-  );
-}
-
-function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {
-  const ctx = use(TimelineRowCtx);
-  const gt = useGT();
-  const { threadRef, onReplyToResponse } = ctx;
-  if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
-
-  const reply = () => {
-    // The meta row can sit below trailing tool rows, so the message may be virtualized away.
-    const source = [
-      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-    ].find(
-      (element) =>
-        element.dataset.assistantCitationSource === message.id &&
-        element.dataset.assistantCitationThread === threadRef.threadId &&
-        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
-    );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
-    if (!opening) return;
-    onReplyToResponse(
-      responseContextRecord({
-        citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
-        itemId,
-        subagents: readResponseSubagents(threadRef, itemId),
-      }),
-    );
-  };
-
-  return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          onClick={reply}
-          aria-label={gt`Reply to this response`}
-        />
-      }
-      label={
-        <>
-          <T>Reply to this response</T>
-        </>
-      }
-    >
-      <ReplyIcon className="size-3" />
-    </SharedTooltipTrigger>
   );
 }
 
@@ -470,6 +454,15 @@ export function ProposedPlanTimelineRow({
           listRef: ctx.listRef,
         }}
       />
+      <div className={cn("flex", ASSISTANT_ACTIONS_REVEAL)}>
+        <MessageReplyButton
+          authorRole="assistant"
+          messageId={MessageId.make(row.id)}
+          itemId={TurnItemId.make(row.id)}
+          text={row.proposedPlan.planMarkdown}
+          runId={row.proposedPlan.runId}
+        />
+      </div>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   GuestShareId,
   NonNegativeInt,
   PositiveInt,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -278,6 +279,8 @@ export const ResponseContextRecord = Schema.Struct({
   /** Where the response is and how it starts, as the reader saw it. */
   citation: AssistantCitation,
   itemId: TurnItemId,
+  authorRole: Schema.optionalKey(Schema.Literals(["user", "assistant"])),
+  targetRunId: Schema.optionalKey(RunId),
   /** The subagents whose results that response reported on. */
   subagents: Schema.optional(
     Schema.Array(

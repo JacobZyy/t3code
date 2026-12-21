@@ -1,3 +1,5 @@
+import { MessageReplyButton } from "./MessageReplyButton";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 import { useContextTurn } from "./ContextTurn";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -355,31 +357,47 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <FreshSessionRow rowId={row.id} />
       ) : null}
       <div className="group/context relative">
-        {specialRow ? (
-          <>
-            <div className={turn.excluded ? "opacity-50" : undefined}>{specialRow}</div>
-            {note || turn.actions ? (
-              <div className="flex flex-wrap items-center justify-end gap-2 pe-1 pt-1">
-                {note}
-                {turn.actions && (
-                  <div
-                    className={
-                      turn.excluded
-                        ? undefined
-                        : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/context:opacity-100"
-                    }
-                  >
-                    {turn.actions}
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </>
-        ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-          <AutomationMessageRow row={row} note={note} turn={turn} />
-        ) : (
-          <UserTimelineRow row={row} note={note} turn={turn} />
-        )}
+        <AssistantCitationSource
+          selectable={false}
+          messageId={row.message.id}
+          {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+          itemKey={row.id}
+          request={ctx.citationRequest}
+          listRef={ctx.listRef}
+        >
+          {specialRow ? (
+            <>
+              <div className={turn.excluded ? "opacity-50" : undefined}>{specialRow}</div>
+              {note || turn.actions || row.projectedItem ? (
+                <div className="flex flex-wrap items-center justify-end gap-2 pe-1 pt-1">
+                  {note}
+                  {(turn.actions || row.projectedItem) && (
+                    <div
+                      className={
+                        turn.excluded
+                          ? undefined
+                          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/context:opacity-100"
+                      }
+                    >
+                      <MessageReplyButton
+                        authorRole="user"
+                        messageId={row.message.id}
+                        itemId={row.projectedItem?.sourceItemId}
+                        runId={row.message.runId}
+                        text={row.message.text}
+                      />
+                      {turn.actions}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </>
+          ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
+            <AutomationMessageRow row={row} note={note} turn={turn} />
+          ) : (
+            <UserTimelineRow row={row} note={note} turn={turn} />
+          )}
+        </AssistantCitationSource>
       </div>
     </>
   );
@@ -451,6 +469,15 @@ function AutomationMessageRow({
   const promptLink = promptLinkFor(text);
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
+  const replyButton = (
+    <MessageReplyButton
+      authorRole="user"
+      messageId={row.message.id}
+      itemId={row.projectedItem?.sourceItemId}
+      runId={row.message.runId}
+      text={text}
+    />
+  );
 
   return (
     <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
@@ -518,6 +545,7 @@ function AutomationMessageRow({
             {typeof revertTurnCount === "number" && (
               <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
             )}
+            {replyButton}
             <MessageCopyButton text={text} variant="ghost" />
             {promptLink !== null && (
               <MessageCopyButton
@@ -530,9 +558,12 @@ function AutomationMessageRow({
             {turn.actions}
           </div>
         </div>
-      ) : turn.actions ? (
-        <div className={actionsRevealClassName(turn.excluded)}>{turn.actions}</div>
-      ) : null}
+      ) : (
+        <div className={actionsRevealClassName(turn.excluded)}>
+          {replyButton}
+          {turn.actions}
+        </div>
+      )}
     </div>
   );
 }
@@ -1029,6 +1060,19 @@ function UserTimelineRow({
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble. The persistent excluded badge needs the full footer width.
   const floatActions = row.groupedWithNext === true && !coarsePointer && !turn.excluded;
+  const replyButton = (
+    <MessageReplyButton
+      authorRole="user"
+      messageId={row.message.id}
+      itemId={row.projectedItem?.sourceItemId}
+      runId={row.message.runId}
+      text={
+        userMessage.questionReply?.items
+          .map((item) => [item.question, item.answer].join(" "))
+          .join(" ") || plainText
+      }
+    />
+  );
   const messageActions = (
     <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
       {folded && senderRef && canOpenSender ? (
@@ -1055,6 +1099,7 @@ function UserTimelineRow({
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}
+        {replyButton}
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}
@@ -1081,7 +1126,7 @@ function UserTimelineRow({
     </div>
   );
   const footerActions =
-    !folded || expanded || turn.actions ? (
+    !folded || expanded || turn.actions || row.projectedItem ? (
       <div
         className={cn(
           "flex justify-end",
@@ -1090,7 +1135,14 @@ function UserTimelineRow({
           actionsRevealClassName(turn.excluded),
         )}
       >
-        {folded && !expanded ? turn.actions : messageActions}
+        {folded && !expanded ? (
+          <>
+            {replyButton}
+            {turn.actions}
+          </>
+        ) : (
+          messageActions
+        )}
       </div>
     ) : null;
   const intent = row.message.inputIntent;

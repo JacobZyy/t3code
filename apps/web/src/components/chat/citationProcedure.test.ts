@@ -210,6 +210,15 @@ describe("resolveCitationPhase", () => {
       rows: input.rows ?? [],
     });
 
+  it("resolves user messages by message id even when the row key differs", () => {
+    const message = { ...entry.message, role: "user" as const };
+    expect(
+      phase({
+        entries: [{ ...entry, message }],
+        rows: [{ ...row, message } as MessagesTimelineRow],
+      }),
+    ).toEqual({ _tag: "ready", rowId: "cited-row" });
+  });
   it("expands the turn that folds the cited response", () => {
     expect(phase({ entries: [entry] })).toEqual({ _tag: "expanding" });
   });

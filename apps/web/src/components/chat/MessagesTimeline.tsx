@@ -760,7 +760,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? timelineEntries.find(
           (entry) =>
             (entry.kind === "message" &&
-              entry.message.role === "assistant" &&
+              entry.message.role !== "system" &&
               entry.message.id === citationRequest.citation.messageId) ||
             ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
               entry.id === citationRequest.citation.messageId),
@@ -881,6 +881,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
   ) {
     setExpandedBoundary(boundaryKey);
     setOpenedFocus(entryFocus.key);
+  }
+  const [openedCitation, setOpenedCitation] = useState<string>();
+  if (!citationRequest && openedCitation) setOpenedCitation(undefined);
+  if (
+    citationRequest &&
+    citationHistory._tag !== "failed" &&
+    openedCitation !== citationRequest.key &&
+    boundaryIndex > 0
+  ) {
+    const target = citationRequest.citation.messageId;
+    const index = fullRows.findIndex((row) =>
+      row.kind === "message"
+        ? row.message.id === target && row.message.role !== "system"
+        : (row.kind === "sent-message" || row.kind === "proposed-plan") && row.id === target,
+    );
+    if (index >= 0) {
+      if (index < boundaryIndex) setExpandedBoundary(boundaryKey);
+      setOpenedCitation(citationRequest.key);
+    }
   }
   const collapsed = !findActive && expandedBoundary !== boundaryKey;
   const visibleRows = collapsed && boundaryIndex > 0 ? fullRows.slice(boundaryIndex) : fullRows;
@@ -2451,7 +2470,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                       ? "pb-2"
                       : "pb-4",
               (row.kind === "message" && row.message.role === "assistant") ||
-                row.kind === "assistant-meta"
+                row.kind === "assistant-meta" ||
+                row.kind === "sent-message" ||
+                row.kind === "proposed-plan"
                 ? "group/assistant"
                 : null,
             )

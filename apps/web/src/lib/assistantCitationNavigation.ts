@@ -1,3 +1,4 @@
+import { isAssistantCoordinatorThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { pipe } from "effect/Function";
 import type {
@@ -97,7 +98,18 @@ function sideChatParentId(sourceThread: SourceThread) {
  * Side chat quotes open on their parent thread, where the side chat is a tab. A parent in a
  * thread pop-out shows no such tab, so there the side chat's own page shows the quote.
  */
-export function assistantCitationRoute(citation: AssistantCitation, sourceThread: SourceThread) {
+export function assistantCitationRoute(
+  citation: AssistantCitation,
+  sourceThread: SourceThread,
+  onAssistant = false,
+) {
+  if (onAssistant && isAssistantCoordinatorThreadId(citation.threadId))
+    return {
+      to: "/assistant" as const,
+      search: true as const,
+      hash: assistantCitationHash(citation),
+      resetScroll: false,
+    };
   const parentThreadId = sideChatParentId(sourceThread);
   const tabOnParent =
     parentThreadId !== null &&
@@ -117,9 +129,10 @@ export function assistantCitationRoute(citation: AssistantCitation, sourceThread
 export function assistantCitationNavigation(
   citation: AssistantCitation,
   sourceThread: SourceThread,
+  onAssistant = false,
 ) {
   return {
-    ...assistantCitationRoute(citation, sourceThread),
+    ...assistantCitationRoute(citation, sourceThread, onAssistant),
     state: { assistantCitationActivation: randomUUID() },
   };
 }
@@ -133,13 +146,14 @@ export function openAssistantCitation(
   navigate: ReturnType<typeof useNavigate>,
   citation: AssistantCitation,
   sourceThread: SourceThread,
+  onAssistant = false,
 ) {
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   if (revealThreadPopout(threadRef)) {
     showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });
     return;
   }
-  void navigate(assistantCitationNavigation(citation, sourceThread));
+  void navigate(assistantCitationNavigation(citation, sourceThread, onAssistant));
 }
 
 /**

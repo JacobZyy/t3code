@@ -148,7 +148,8 @@ export function buildContextReplyChainIndex(
       if (record.kind === "work-item" && "workItemId" in record)
         group("work:" + record.workItemId, id);
       if (record.kind === "bug" && "bugId" in record) group("bug:" + record.bugId, id);
-      if (record.kind === "response" && "itemId" in record) link(id, byItem.get(record.itemId));
+      if (record.kind === "response" && "itemId" in record)
+        link(id, byItem.get(record.itemId) ?? record.targetRunId);
     }
   };
   for (const message of projection.messages ?? []) {

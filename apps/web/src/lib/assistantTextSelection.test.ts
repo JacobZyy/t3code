@@ -56,6 +56,9 @@ class SelectionNode {
   get nodeType() {
     return this.tagName === "#text" ? 3 : 1;
   }
+  get dataset() {
+    return { assistantCitationSelectable: this.attributes["data-assistant-citation-selectable"] };
+  }
   get ownerDocument() {
     // `user-select: none` inherits, like Chromium's computed style.
     const getComputedStyle = (element: SelectionNode) => ({

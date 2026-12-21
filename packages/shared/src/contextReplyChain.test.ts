@@ -74,7 +74,7 @@ it("finds cleared creation results, structured references, replies and milestone
       {
         type: "user_message",
         runId: ids[4],
-        context: { records: [{ kind: "response", itemId: "answer" }] },
+        context: { records: [{ kind: "response", itemId: "unindexed-plan", targetRunId: ids[3] }] },
       },
       {
         type: "notification",

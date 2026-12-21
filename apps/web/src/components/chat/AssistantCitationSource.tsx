@@ -225,7 +225,7 @@ function observeAssistantCitationSource({
       ) {
         root.focus({ preventScroll: true });
       }
-      if (!range) {
+      if (!range && root.dataset.assistantCitationSelectable !== "false") {
         toastManager.add({
           type: "warning",
           title: m(msg("The quoted text has changed")),
@@ -233,11 +233,12 @@ function observeAssistantCitationSource({
         });
       }
     }
-    if (!range) {
+    if (!range && root.dataset.assistantCitationSelectable === "false") {
+      root.dataset.citationHighlighted = "true";
+    } else if (!range) {
       finishHighlight();
       return;
-    }
-    if (view?.Highlight && registry) {
+    } else if (view?.Highlight && registry) {
       highlighted = new view.Highlight(range);
       registry.set("t3-assistant-citation", highlighted);
       ownedRange = range;
@@ -359,6 +360,7 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
+  selectable = true,
   children,
 }: {
   messageId: MessageId;
@@ -366,6 +368,7 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
+  selectable?: boolean;
   children: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -381,8 +384,13 @@ export function AssistantCitationSource({
     <div
       ref={rootRef}
       tabIndex={-1}
-      className="outline-none"
+      className={
+        selectable
+          ? "outline-none"
+          : "outline-none rounded-xl data-[citation-highlighted]:bg-primary/10"
+      }
       data-assistant-citation-source={messageId}
+      data-assistant-citation-selectable={selectable ? undefined : "false"}
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
     >

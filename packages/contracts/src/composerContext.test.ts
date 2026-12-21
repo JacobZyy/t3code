@@ -154,6 +154,16 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
 };
 
 describe("ComposerContextRecord", () => {
+  it("preserves reply author and run without requiring them on older records", () => {
+    for (const fields of [
+      {},
+      { authorRole: "user", targetRunId: "run-1" },
+      { authorRole: "assistant" },
+    ]) {
+      const record = { ...knownRecords.response, ...fields };
+      expect(Option.getOrThrow(decodeRecord(record))).toEqual(record);
+    }
+  });
   it("keeps unknown kinds with their payload", () => {
     const decoded = decodeRecord({
       ...base,

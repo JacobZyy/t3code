@@ -42,12 +42,24 @@ function createCitationRouter(initialEntry = "/environment-one/thread-one") {
   const root = createRootRoute();
   const thread = createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" });
   return createRouter({
-    routeTree: root.addChildren([thread]),
+    routeTree: root.addChildren([
+      thread,
+      createRoute({ getParentRoute: () => root, path: "/assistant" }),
+    ]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
   });
 }
 
 describe("assistant citation navigation", () => {
+  it("keeps the active assistant project and coordinator citation together", async () => {
+    const router = createCitationRouter("/assistant?project=p");
+    await router.load();
+    const coordinator = { ...citation, threadId: ThreadId.make("thread:assistant:1") };
+    await router.navigate(assistantCitationNavigation(coordinator, null, true));
+    expect(router.state.location.pathname).toBe("/assistant");
+    expect(router.state.location.search).toMatchObject({ project: "p" });
+    expect(assistantCitationFromLocation(router.state.location.href)).toEqual(coordinator);
+  });
   it("preserves encoded quote whitespace through router navigation and reload", async () => {
     const router = createCitationRouter();
     await router.navigate(assistantCitationNavigation(citation, null));
@@ -105,7 +117,7 @@ describe("assistant citation navigation", () => {
   it("keeps quotes from forks on their own thread", () => {
     const forkShell = { lineage: { ...sideChatShell.lineage, sideChat: false } };
 
-    expect(assistantCitationNavigation(sideChatCitation, forkShell).params.threadId).toBe(
+    expect(assistantCitationNavigation(sideChatCitation, forkShell).params?.threadId).toBe(
       sideChatCitation.threadId,
     );
   });
