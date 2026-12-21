@@ -55,8 +55,9 @@ export function buildRelatedContextSlice(
     const limit = RELATED_RESPONSE_PREVIEW_LENGTH;
     return text.slice(0, splitsSurrogatePair(text, limit) ? limit - 1 : limit);
   };
+  const active = new Set(eligible.filter((run) => !run.excludedFromContext).map((run) => run.id));
   const answer = projection.turnItems.findLast(
-    (item) => item.type === "assistant_message" && item.runId && related.has(item.runId),
+    (item) => item.type === "assistant_message" && item.runId && active.has(item.runId),
   );
   let latestResponse: RelatedContextSlice["latestResponse"];
   if (
@@ -74,7 +75,7 @@ export function buildRelatedContextSlice(
   const target =
     answer ??
     projection.turnItems.findLast(
-      (item) => item.type === "user_message" && item.runId && related.has(item.runId),
+      (item) => item.type === "user_message" && item.runId && active.has(item.runId),
     );
   const latestReplyTarget =
     target?.runId &&

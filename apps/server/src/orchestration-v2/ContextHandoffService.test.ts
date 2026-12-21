@@ -5,6 +5,7 @@ import {
   ComposerContextId,
   ContextTransferId,
   EnvironmentId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -12,6 +13,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+  TopicId,
   type OrchestrationV2AppThread,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -21,7 +23,13 @@ import * as Layer from "effect/Layer";
 
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
+import { threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import {
+  layer as projectionLayer,
+  ProjectionStoreV2,
+  ProjectionStoreThreadNotFoundError,
+} from "./ProjectionStore.ts";
 
 const layerTest = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
@@ -443,7 +451,7 @@ const readClearFork = Effect.fn(function* (
             }) as never,
       ),
   };
-  const items = yield* ContextHandoffService.readForkHistoryItems(
+  const { items } = yield* ContextHandoffService.readForkHistoryItems(
     store as never,
     { thread: sourceThread, runs: sourceRuns, attempts: [] } as never,
     sourceRuns.at(-1)!,
@@ -466,3 +474,111 @@ it.effect("portable fork history stops at /clear (freshContext) and drops ancest
     assert.deepEqual(texts, ["after clear"]);
   }),
 );
+
+it.effect("portable handoff keeps the fork snapshot after parent rollback and fresh start", () =>
+  Effect.gen(function* () {
+    const service = yield* ContextHandoffService.ContextHandoffServiceV2;
+    const source = clearThread(clearSourceId, null);
+    const prior = clearRun(RunId.make("run:frozen"), clearSourceId, 1);
+    const later = clearRun(RunId.make("run:later"), clearSourceId, 2, true);
+    const fork = clearThread(ThreadId.make("thread:frozen"), {
+      type: "run",
+      threadId: clearSourceId,
+      runId: prior.id,
+    });
+    const history = yield* ContextHandoffService.readForkHistoryItems(
+      {
+        getForkSourceRunIds: () => Effect.succeed([prior.id]),
+        getThreadRecords: () =>
+          Effect.succeed({
+            turnItems: [clearUserItem("prior", clearSourceId, prior.id, "frozen history", 1)],
+          } as never),
+      },
+      { thread: source, runs: [{ ...prior, status: "rolled_back" }, later], attempts: [] },
+      prior,
+      fork,
+    );
+    assert.equal(history.frozenBoundary, 0);
+    assert.deepEqual(
+      history.runs.map((r) => r.status),
+      ["completed"],
+    );
+    const handoff = yield* service.prepareProviderHandoff({
+      ...history,
+      threadId: fork.id,
+      sourceThreadId: source.id,
+      targetRunId: RunId.make("run:first"),
+      transferId: null,
+      fromProviderThreadIds: [prior.providerThreadId],
+      toProviderThreadId: ProviderThreadId.make("pt:fork"),
+      fromProviderInstanceId: prior.providerInstanceId,
+      toProviderInstanceId: ProviderInstanceId.make("claude"),
+      coveredRunOrdinals: { from: 1, to: 1 },
+      createdAt: clearNow,
+      strategy: "full_thread_summary",
+    });
+    assert.deepEqual(
+      handoff.history?.messages.map((m) => m.text),
+      ["frozen history"],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only compiles topics with an active run in the handoff", () => {
+  const thread = clearThread(clearSourceId, null);
+  const topics = ["kept", "rolled", "excluded", "orphan"].map((title) => ({
+    id: TopicId.make("topic:" + title),
+    threadId: thread.id,
+    title,
+    status: "active" as const,
+    latestRunOrdinal: 1,
+    updatedAtMs: 1,
+    summary: title + " conclusion",
+    workItemIds: [],
+    childThreadIds: [],
+    bugIds: [],
+    anchorItemIds: [],
+    evidenceRefs: [],
+  }));
+  const projections = projectionLayer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provide(SqlitePersistence.layerMemory),
+  );
+  return Effect.gen(function* () {
+    const store = yield* ProjectionStoreV2;
+    const created = threadCreatedEvent("event:created", thread);
+    yield* store.apply(created);
+    for (const topic of topics) {
+      yield* store.apply({
+        ...created,
+        id: EventId.make("event:" + topic.id),
+        type: "topic.upserted",
+        payload: topic,
+      });
+    }
+    const service = yield* ContextHandoffService.ContextHandoffServiceV2;
+    const runs = topics.slice(0, 3).map((topic, i) => ({
+      ...clearRun(RunId.make("run:" + i), thread.id, i + 1),
+      topicId: topic.id,
+      status: i === 1 ? ("rolled_back" as const) : ("completed" as const),
+      excludedFromContext: i === 2,
+    }));
+    const handoff = yield* service.prepareProviderHandoff({
+      threadId: thread.id,
+      targetRunId: RunId.make("run:target"),
+      transferId: null,
+      fromProviderThreadIds: [],
+      toProviderThreadId: ProviderThreadId.make("pt:target"),
+      fromProviderInstanceId: thread.providerInstanceId,
+      toProviderInstanceId: ProviderInstanceId.make("claude"),
+      coveredRunOrdinals: { from: 1, to: 3 },
+      createdAt: clearNow,
+      strategy: "full_thread_summary",
+      runs,
+      items: [clearUserItem("kept", thread.id, runs[0]!.id, "kept history", 1)],
+    });
+    const brief = handoff.history?.compiledBrief ?? "";
+    assert.include(brief, "kept conclusion");
+    for (const topic of topics.slice(1)) assert.notInclude(brief, topic.title);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(projections))));
+});

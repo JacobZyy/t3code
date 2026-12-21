@@ -1,6 +1,8 @@
+import { topicSyncCommand } from "./TopicCapsuleReactor.ts";
+import * as Schema from "effect/Schema";
 import { assignTopic } from "./topicCapsules.ts";
 import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
-import { TopicId, type OrchestrationV2Command } from "@t3tools/contracts";
+import { TopicId, OrchestrationV2Command } from "@t3tools/contracts";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -125,6 +127,8 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+const isOrchestrationCommand = Schema.is(OrchestrationV2Command);
 
 const layerProjectSetupScriptRunnerNoScript = Layer.succeed(
   ProjectSetupScriptRunner.ProjectSetupScriptRunner,
@@ -4427,7 +4431,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const projectId = ProjectId.make("runtime-layer-unsent-edit-project");
-      const threadId = ThreadId.make("runtime-layer-unsent-edit-thread");
+      const threadId = ThreadId.make("thread:assistant:runtime-layer-unsent-edit-thread");
 
       yield* projects.create({
         commandId: CommandId.make("runtime-layer-unsent-edit-project-create"),
@@ -4501,6 +4505,11 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       const rewound = yield* orchestrator.getThreadProjection(threadId);
       assert.isNull(rewound.thread.rollbackFailure);
       assert.equal(rewound.runs[0]?.status, "rolled_back");
+      assert.isDefined(run.topicId);
+      assert.isUndefined(rewound.thread.activeTopicId);
+      const rolledTopic = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+      assert.equal(rolledTopic.title, "Topic");
+      assert.equal(rolledTopic.status, "excluded");
       assert.equal(rollbackThread.mock.calls.length, 0);
     }),
   );
@@ -4645,6 +4654,11 @@ it.effect(
           commandId: CommandId.make("revision-create"),
           threadId,
           projectId: ProjectId.make("revision-project"),
+          initialMessage: {
+            messageId: MessageId.make("review project tests"),
+            text: "review project tests",
+            attachments: [],
+          },
           title: "Context revision",
           modelSelection,
           runtimeMode: "full-access",
@@ -4719,11 +4733,30 @@ it.effect(
           return yield* orchestrator.getThreadProjection(threadId);
         });
 
-        const first = yield* send("review project tests");
+        yield* worker.drain();
+        yield* sink.stream({ threadId, afterSequence: 0 }).pipe(
+          Stream.filter(
+            ({ event }) => event.type === "run.updated" && event.payload.status === "completed",
+          ),
+          Stream.runHead,
+        );
+        yield* worker.drain();
+        const first = yield* orchestrator.getThreadProjection(threadId);
         const a = first.runs[0]!;
         const id = a.topicId!;
         assert.isDefined(id);
         assert.equal(first.thread.activeTopicId, id);
+        assert.equal(first.thread.activeProviderThreadId, a.providerThreadId);
+        assert.equal(a.topicRouting, "automatic");
+        const syncFirst = Effect.fn(function* (run: OrchestrationV2Run) {
+          const capsule = (yield* orchestrator.listThreadTopics(threadId)).find(
+            (t) => t.id === run.topicId,
+          )!;
+          const result = yield* orchestrator.dispatch(topicSyncCommand(run, capsule, 0, false));
+          assert.isTrue(result.storedEvents.some((e) => e.event.type === "topic.upserted"));
+          assert.isUndefined(result.replayed);
+        });
+        yield* syncFirst(a);
         const second = yield* send("继续");
         const b = second.runs[1]!;
         assert.equal(b.topicId, id);
@@ -4740,6 +4773,14 @@ it.effect(
         assert.equal(slice.latestReplyTarget?.runId, b.id);
         const topic = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         const late = TopicId.make("topic:late");
+        assert.isFalse(
+          isOrchestrationCommand({
+            type: "thread.topic.upsert",
+            threadId,
+            commandId: CommandId.make("ghost"),
+            topic: { ...topic, id: late },
+          }),
+        );
         yield* orchestrator.dispatch({
           type: "thread.topic.upsert",
           threadId,
@@ -4768,12 +4809,14 @@ it.effect(
         yield* exclude("partial", true);
         const partial = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(partial.status, "active");
+        assert.equal(partial.title, "继续");
         assert.isTrue(partial.summaryDirty);
         assert.isUndefined(partial.summary);
         assert.isFalse(first.turnItems.some((i) => partial.anchorItemIds.includes(i.id)));
         yield* exclude("full", true, true);
         const full = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(full.status, "excluded");
+        assert.equal(full.title, "Topic");
         assert.equal(full.statusBeforeExclude, "active");
         yield* exclude("restore", false, true);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
@@ -4808,7 +4851,13 @@ it.effect(
             syncRunId: b.id,
             distilled: true,
             revision: restored.thread.contextRevision ?? 0,
-            topic: { ...topic, id: destination, summary: "tests", anchorItemIds: [] },
+            topic: {
+              ...topic,
+              id: destination,
+              decisions: ["must not inherit"],
+              summary: "tests",
+              anchorItemIds: [],
+            },
           });
         const restored = yield* orchestrator.getThreadProjection(threadId);
         yield* orchestrator.dispatch({
@@ -4827,6 +4876,10 @@ it.effect(
         const separated = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(separated.runs[1]?.topicId, split);
         assert.equal(separated.thread.activeTopicId, split);
+        assert.deepEqual(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === split)?.decisions,
+          [],
+        );
         yield* refine("move-again", late);
         assert.isFalse(
           (yield* orchestrator.listThreadTopics(threadId)).some((t) => t.id === split),
@@ -4842,6 +4895,22 @@ it.effect(
         assert.equal(callback.thread.activeTopicId, switched.thread.activeTopicId);
         const reply = first.turnItems.find((i) => i.type === "user_message")!;
         yield* send("[tests](t3-context://v1/response/ref) 继续", undefined, reply.id);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicRouting,
+          "explicit",
+        );
+        const replied = yield* orchestrator.getThreadProjection(threadId);
+        const routed = replied.runs.at(-1)!;
+        const replayed = ProjectionStore.applyToProjection(replied, {
+          type: "run.updated",
+          threadId,
+          runId: routed.id,
+          id: EventId.make("stale-topic"),
+          occurredAt: routed.requestedAt,
+          payload: { ...routed, topicId: undefined, topicRouting: undefined },
+        });
+        assert.equal(replayed.runs.at(-1)?.topicId, id);
+        assert.equal(replayed.runs.at(-1)?.topicRouting, "explicit");
         const prompt = deliveredTurns.at(-1)!.message.text;
         assert.include(prompt, `run#${a.ordinal} item=${reply.id} [user]: review project tests`);
         assert.include(prompt, `<t3_active_topic id="${id}"`);
@@ -4870,6 +4939,48 @@ it.effect(
         assert.isUndefined(cleared.thread.activeTopicId);
         assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 3);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "excluded");
+        yield* orchestrator.dispatch({
+          type: "thread.clear",
+          threadId,
+          commandId: CommandId.make("reset-topics"),
+        });
+        const restarted = yield* send("after reset");
+        assert.equal(restarted.runs[0]?.ordinal, 1);
+        assert.notEqual(restarted.runs[0]?.topicId, id);
+        yield* syncFirst(restarted.runs[0]!);
+        const active = restarted.thread.activeTopicId;
+        const dispatch = (text: string, queued: boolean) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(text),
+            threadId,
+            messageId: MessageId.make(text),
+            text,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            freshContext: queued,
+            dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
+          });
+        yield* dispatch("busy", false);
+        const before = yield* orchestrator.listThreadTopics(threadId);
+        yield* dispatch("cancel fresh", true);
+        const pending = yield* orchestrator.getThreadProjection(threadId);
+        const queued = pending.runs.at(-1)!;
+        assert.equal(queued.status, "queued");
+        assert.equal(pending.thread.activeTopicId, active);
+        yield* orchestrator.dispatch({
+          type: "queued-run.cancel",
+          threadId,
+          runId: queued.id,
+          commandId: CommandId.make("cancel queued fresh"),
+        });
+        assert.deepEqual(yield* orchestrator.listThreadTopics(threadId), before);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId,
+          active,
+        );
+        yield* worker.drain();
       }).pipe(Effect.provide(harnessLayer));
     }),
 );
@@ -4927,6 +5038,9 @@ it("routes replies before chips, callbacks before reset, and free text by contin
     assert.equal(callback.topic.id, other);
   }
   assert.notEqual(route({ freshContext: true }).topic.id, active);
+  const schedule = route({ freshContext: true, scheduledTaskId: "automation:1" });
+  assert.isTrue(schedule.silent);
+  assert.notEqual(schedule.topic.id, active);
   for (const text of ["好", "继续", "确认", "方案1", "review the tests"])
     assert.equal(route({ text }).topic.id, active);
   for (const text of ["换个话题 review", "prepare unrelated slides"])

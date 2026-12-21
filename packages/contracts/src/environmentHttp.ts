@@ -13,6 +13,7 @@ import {
 } from "./readAloud.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -850,15 +851,15 @@ export type RelatedContextQuery = typeof RelatedContextQuery.Type;
 export const RELATED_RESPONSE_PREVIEW_LENGTH = 512;
 export const RelatedContextSlice = Schema.Struct({
   topics: Schema.optionalKey(Schema.Array(OrchestrationV2TopicCapsule)),
-  contextBoundaryOrdinal: Schema.Number,
-  eligibleRunIds: Schema.Array(RunId),
-  currentContextActiveCount: Schema.Number,
-  currentContextExcludedCount: Schema.Number,
-  clearedHistoryRunCount: Schema.Number,
-  hasMoreEarlier: Schema.Boolean,
+  contextBoundaryOrdinal: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  eligibleRunIds: Schema.Array(RunId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  currentContextActiveCount: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  currentContextExcludedCount: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  clearedHistoryRunCount: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  hasMoreEarlier: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   nextBeforeRunOrdinal: Schema.optionalKey(Schema.Number),
-  bodyTruncated: Schema.Boolean,
-  hasMissingReferences: Schema.Boolean,
+  bodyTruncated: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hasMissingReferences: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   latestReplyTarget: Schema.optionalKey(
     Schema.Struct({
       id: TurnItemId,

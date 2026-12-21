@@ -9386,6 +9386,11 @@
   "5ccfc760cd68a2d6": "Open full screen",
   "847cce5a21ba50d7": "Bug details",
   "41c719d78b8389ec": "No related conversation yet",
+  "79cc7683f4091968": "Could not load the conversation",
+  "ba07efb8fa542d44": "Could not send reply",
+  "375e821ff675bb71": "This chain is excluded. Select a message in the main chat to quote it.",
+  "754ddfbcf4281ac7": "Reply in main chat",
+  "3c1b66a2c683daa3": "Send",
   "cafa73502ce09dbd": [
     [
       "count",
@@ -9411,11 +9416,6 @@
   "021ed06150294b37": "Some message content was truncated.",
   "9fd99338a4504d7e": "Some referenced messages are unavailable.",
   "7e74202c4b84a7a3": "Load earlier messages",
-  "79cc7683f4091968": "Could not load the conversation",
-  "ba07efb8fa542d44": "Could not send reply",
-  "74a0e3c38f3aaed4": "This chain is excluded. Replies still reference the latest message.",
-  "754ddfbcf4281ac7": "Reply in main chat",
-  "3c1b66a2c683daa3": "Send",
   "6299380f954608f7": "Could not reach this environment. Try again.",
   "697606d455431465": "This sign-in link is incomplete",
   "f3232d0fa98c4014": "Close this page and start the sign-in again from your agent.",

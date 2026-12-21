@@ -98,6 +98,81 @@ function expectProjectCard(row: Element, projectName: string, title: string) {
   expect(lines[1]!.querySelectorAll("svg")).toHaveLength(2);
 }
 
+it.each([
+  ["bug", false],
+  ["workItem", false],
+  ["workItem", true],
+] as const)(
+  "opens %s history without governance controls when topicCapsules is absent (excluded %s)",
+  async (route, excluded) => {
+    const coordinator = threadWithHistory("thread:assistant:legacy-" + route, 1);
+    using _environment = installFakeEnvironment([coordinator], { acceptCommands: true });
+    const fetch = globalThis.fetch;
+    const runId = coordinator.runs[0]!.id;
+    const { runs, turnItems, anchors, totalRunCount, truncated } = encodeSlice({
+      runs: coordinator.runs,
+      turnItems: coordinator.items,
+      anchors: [{ entryId: coordinator.id + "-user-0", runId }],
+      totalRunCount: 1,
+      truncated: false,
+      contextBoundaryOrdinal: 0,
+      eligibleRunIds: [runId],
+      currentContextActiveCount: 1,
+      currentContextExcludedCount: 0,
+      clearedHistoryRunCount: 0,
+      hasMoreEarlier: false,
+      bodyTruncated: false,
+      hasMissingReferences: false,
+    });
+    using _requests = stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(new Request(input, init).url).pathname.endsWith("/related-context"))
+        return Response.json({
+          runs,
+          turnItems,
+          anchors,
+          totalRunCount,
+          truncated,
+          ...(excluded && {
+            eligibleRunIds: [runId],
+            currentContextExcludedCount: 1,
+            currentContextActiveCount: 0,
+            latestResponse: { id: "old", messageId: "old", text: "excluded" },
+          }),
+        });
+      return fetch(input, init);
+    });
+    const router = await assistantRouter(
+      "/assistant?project=" + encodeURIComponent(project) + "&" + route + "=legacy",
+    );
+    await using screen = await render(<AppRoot router={router} />, {
+      router: false,
+      locale: false,
+    });
+    await expect.element(screen.getByRole("textbox", { name: "Reply in main chat" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Locate in main chat" }).first())
+      .toBeVisible();
+    await expect
+      .element(screen.getByText(/In context:|Exclude chain|Restore chain/))
+      .not.toBeInTheDocument();
+    if (excluded) {
+      await screen.getByRole("textbox", { name: "Reply in main chat" }).fill("Follow up");
+      await page.getByRole("button", { name: "Send", exact: true }).last().click();
+      await vi.waitFor(() =>
+        expect(dispatchedCommands()).toContainEqual(
+          expect.objectContaining({
+            type: "message.dispatch",
+            text: "Follow up",
+            context: expect.objectContaining({
+              records: [expect.objectContaining({ kind: "work-item" })],
+            }),
+          }),
+        ),
+      );
+    }
+  },
+);
+
 it("ignores reply links and skips topic requests on a legacy server", async () => {
   const coordinator = threadWithHistory("thread:assistant:legacy", 1);
   using _environment = installFakeEnvironment([coordinator]);

@@ -571,6 +571,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             : previous.history;
       return {
         ...previous,
+        ...(replacesHistory && { topicVersion: (previous.topicVersion ?? 0) + 1 }),
         data: Option.some(thread),
         status: Option.isSome(previous.error)
           ? ("cached" as const)

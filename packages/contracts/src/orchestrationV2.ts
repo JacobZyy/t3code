@@ -3736,12 +3736,6 @@ export const OrchestrationV2Command = Schema.Union([
     reason: Schema.Literal("user"),
   }),
   Schema.Struct({
-    type: Schema.Literal("thread.topic.upsert"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    topic: OrchestrationV2TopicCapsule,
-  }),
-  Schema.Struct({
     type: Schema.Literal("thread.topic.set-status"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4204,6 +4198,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.topic.upsert"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    topic: OrchestrationV2TopicCapsule,
+  }),
+
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

@@ -63,7 +63,10 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  isSlashCommand,
+  t3OrchestrationPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -3008,7 +3011,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             hasDeviceTools,
             hasBrowserTools,
             threadSystemInstructions:
-              delivered.role || rawText.trimStart().startsWith("/")
+              delivered.role || isSlashCommand(rawText)
                 ? undefined
                 : turnInput.threadSystemInstructions,
             orchestrationDelivered: delivered.orchestration,
@@ -3262,10 +3265,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               ),
             );
             // A resume sends no new instructions, and a native one still continues the stopped request.
-            if (
-              resume === undefined &&
-              (compacted || !turnInput.message.text.trimStart().startsWith("/"))
-            ) {
+            if (resume === undefined && (compacted || !isSlashCommand(turnInput.message.text))) {
               yield* Ref.set(told, {
                 agent: agent.nativeThreadId,
                 role: !compacted && (delivered.role || !!turnInput.threadSystemInstructions),

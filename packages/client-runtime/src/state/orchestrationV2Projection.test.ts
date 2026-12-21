@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  TopicId,
   type ThreadPullRequestLink,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -375,6 +376,14 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
         payload,
       }) as OrchestrationV2DomainEvent;
 
+    it("preserves explicit topic routing on stale lifecycle events", () => {
+      const topicId = TopicId.make("topic:chosen");
+      const next = applyOrchestrationV2ProjectionEvent(
+        windowOf([{ ...run, topicId, topicRouting: "explicit" }], []),
+        runEvent(run),
+      );
+      expect(next?.runs[0]).toMatchObject({ topicId, topicRouting: "explicit" });
+    });
     it("preserves a restored context flag on stale lifecycle events", () => {
       const restored = applyOrchestrationV2ProjectionEvent(windowOf([run], []), {
         type: "run.context-exclusion-updated",

@@ -652,16 +652,6 @@ export const resolveGuestMessage = Effect.fn("EnvironmentCommands.resolveGuestMe
 
 export const clearThreadContext = (input: ThreadCommandInput) =>
   simpleThreadCommand("thread.context.clear", input);
-export const upsertThreadTopic = Effect.fn("EnvironmentCommands.upsertThreadTopic")(function* (
-  input: ThreadCommandInput & { topic: import("@t3tools/contracts").OrchestrationV2TopicCapsule },
-) {
-  return yield* dispatch({
-    type: "thread.topic.upsert",
-    threadId: input.threadId,
-    commandId: yield* allocateCommandId(input),
-    topic: input.topic,
-  });
-});
 export const setThreadTopicStatus = Effect.fn("EnvironmentCommands.setThreadTopicStatus")(
   function* (
     input: ThreadCommandInput & {

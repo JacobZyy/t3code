@@ -516,6 +516,7 @@ describe("EnvironmentThreads", () => {
         });
 
         const state = yield* awaitThreadState(h.observed, (value) => value.status === "live");
+        expect(state.topicVersion).toBe(1);
         expect(Option.getOrThrow(state.data)).toEqual(BASE_PROJECTION);
         expect(yield* Ref.get(h.loaderCalls)).toBe(1);
         expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(1);
@@ -781,6 +782,7 @@ describe("EnvironmentThreads", () => {
       );
 
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
+      expect(live.topicVersion).toBe(1);
       expect(Option.getOrThrow(live.data).subagents.map((subagent) => subagent.status)).toEqual([
         "completed",
       ]);

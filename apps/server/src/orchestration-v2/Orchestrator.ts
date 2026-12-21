@@ -510,8 +510,9 @@ export type DispatchCommand =
       OrchestrationV2ServerCommand,
       { readonly type: "run.interrupt" | "message.dispatch" | "thread.topic.upsert" }
     >
-  | (Extract<OrchestrationV2Command, { type: "thread.topic.upsert" }> & {
+  | (Extract<OrchestrationV2ServerCommand, { type: "thread.topic.upsert" }> & {
       readonly syncRunId?: RunId;
+      readonly syncMessageId?: MessageId;
       readonly distilled?: boolean;
       readonly revision?: number;
     })
@@ -3489,7 +3490,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ))
           ? "explicit-queue"
           : "automatic-queue";
-      const startingRun: OrchestrationV2Run = {
+      let startingRun: OrchestrationV2Run = {
         ...queuedRun,
         providerThreadId: queuedProviderThread.id,
         ordinal,
@@ -3593,6 +3594,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               strategy: activeHandoff.strategy,
               summary: activeHandoff.summaryText,
             };
+      const topicEvents: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+      let selectedThread = projection.thread;
+      if (freshContext && isAssistantCoordinatorThreadId(threadId)) {
+        const { topic, silent } = assignTopic(
+          {
+            text: queuedMessage.text,
+            freshContext: true,
+            scheduledTaskId: queuedMessage.scheduledTaskId,
+          },
+          startingRun,
+          [],
+          undefined,
+          [],
+          [userTurnItem],
+          DateTime.toEpochMillis(now),
+        );
+        startingRun = {
+          ...startingRun,
+          topicId: topic.id,
+          topicRouting: silent ? "silent" : "automatic",
+        };
+        const base = {
+          threadId,
+          providerInstanceId: queuedRun.providerInstanceId,
+          occurredAt: now,
+        };
+        if (!silent) {
+          for (const older of yield* projectionStore.listThreadTopics(threadId)) {
+            if (older.latestRunOrdinal < ordinal)
+              topicEvents.push({
+                ...base,
+                type: "topic.upserted",
+                payload: governTopic(older, [], [], ordinal),
+              });
+          }
+          selectedThread = { ...projection.thread, activeTopicId: topic.id, updatedAt: now };
+          topicEvents.push({ ...base, type: "thread.metadata-updated", payload: selectedThread });
+        }
+        topicEvents.push({ ...base, type: "topic.upserted", payload: topic });
+      }
       const executionIdentityEvents: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> =
         reusableCheckpointScope === undefined ||
         storedProviderThread.id !== queuedProviderThread.id ||
@@ -3651,6 +3692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* writeSystemEvents(
         [
           ...(yield* Ref.get(dismissals)),
+          ...topicEvents,
           ...(selectionChanged
             ? [
                 {
@@ -3662,7 +3704,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   providerInstanceId: queuedRun.providerInstanceId,
                   occurredAt: now,
                   payload: {
-                    ...projection.thread,
+                    ...selectedThread,
                     providerInstanceId: queuedRun.providerInstanceId,
                     modelSelection: queuedRun.modelSelection,
                     updatedAt: now,
@@ -8461,6 +8503,108 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
+    const cancellation = yield* dispatchMessageCore(command, events, effects);
+    if (isAssistantCoordinatorThreadId(command.threadId)) {
+      const pending = (yield* Ref.get(events)).filter((e) => e.threadId === command.threadId);
+      const created = pending.find(
+        (e) => e.type === "run.created" && e.payload.userMessageId === command.messageId,
+      );
+      if (
+        created?.type === "run.created" &&
+        !(created.payload.freshContext && created.payload.status === "queued")
+      ) {
+        const { thread } = yield* getProjectionWithPendingEvents(command.threadId, events, {
+          keepRunIds: [created.payload.id],
+        });
+        const records = command.context?.records ?? [];
+        const fresh = command.freshContext === true && command.scheduledTaskId === undefined;
+        const needsLookup =
+          command.notification ||
+          command.delegatedCompletion ||
+          command.restartContinuationOfRunId ||
+          command.manualContinuationOfRunId ||
+          command.usageLimitContinuationOfRunId ||
+          command.steerFollowUpOfRunId ||
+          records.some((r) => ["work-item", "bug", "thread", "topic", "response"].includes(r.kind));
+        const topics =
+          needsLookup || fresh
+            ? yield* projectionStore.listThreadTopics(thread.id).pipe(mapDispatchError(command))
+            : thread.activeTopicId
+              ? yield* projectionStore.getTopicById(thread.id, thread.activeTopicId).pipe(
+                  Effect.map((t) => (t ? [t] : [])),
+                  mapDispatchError(command),
+                )
+              : [];
+        const { runs, turnItems } = needsLookup
+          ? yield* projectionStore
+              .getThreadRecords(thread.id, ["runs", "turnItems"], {
+                turnItemTypes: records.some((r) => r.kind === "response")
+                  ? ["user_message", "assistant_message"]
+                  : [],
+              })
+              .pipe(mapDispatchError(command))
+          : { runs: [], turnItems: [] };
+        const items = pending.flatMap((e) => (e.type === "turn-item.updated" ? [e.payload] : []));
+        const { topic, silent, explicit } = assignTopic(
+          command,
+          created.payload,
+          command.freshContext ? [] : topics,
+          thread.activeTopicId,
+          runs,
+          [...turnItems, ...items],
+          DateTime.toEpochMillis(created.occurredAt),
+        );
+        const base = {
+          threadId: thread.id,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: created.occurredAt,
+        };
+        const send = emit(events, command);
+        if (fresh)
+          for (const older of topics)
+            if (older.latestRunOrdinal < created.payload.ordinal)
+              yield* send({
+                ...base,
+                type: "topic.upserted",
+                payload: governTopic(older, [], [], created.payload.ordinal),
+              });
+        yield* Ref.update(events, (list) =>
+          list.map((e) =>
+            e.type === "run.created" && e.payload.id === created.payload.id
+              ? {
+                  ...e,
+                  payload: {
+                    ...e.payload,
+                    topicId: topic.id,
+                    topicRouting: silent ? "silent" : explicit ? "explicit" : "automatic",
+                  },
+                }
+              : e,
+          ),
+        );
+        yield* send({ ...base, type: "topic.upserted", payload: topic });
+        yield* send({
+          ...base,
+          type: "run.topic-assigned",
+          runId: created.payload.id,
+          payload: { runId: created.payload.id, topicId: topic.id },
+        });
+        if (!silent && thread.activeTopicId !== topic.id) {
+          yield* send({
+            ...base,
+            type: "thread.metadata-updated",
+            payload: { ...thread, activeTopicId: topic.id, updatedAt: created.occurredAt },
+          });
+        }
+      }
+    }
+    return cancellation;
+  });
+  const dispatchMessageCore = Effect.fn("Orchestrator.dispatchMessageCore")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
       command.manualContinuationOfRunId,
@@ -10503,9 +10647,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerSessionId,
             updatedAt: now,
           };
-    const portableForkItems =
+    const portableHistory =
       !requiresPortableFork || sourceProjection === null || sourceRun === null
-        ? []
+        ? null
         : yield* readForkHistoryItems(
             projectionStore,
             sourceProjection,
@@ -10518,7 +10662,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
     const portableForkHandoff =
-      !requiresPortableFork ||
+      portableHistory === null ||
       pendingForkTransfer === undefined ||
       sourceProjection === null ||
       sourceRun === null
@@ -10534,10 +10678,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               toProviderThreadId: ensuredProviderThread.id,
               fromProviderInstanceId: sourceRun.providerInstanceId,
               toProviderInstanceId: modelSelection.instanceId,
-              coveredRunOrdinals: visibleDeltaRunOrdinals(sourceProjection, portableForkItems),
+              coveredRunOrdinals: visibleDeltaRunOrdinals(portableHistory, portableHistory.items),
               strategy: "full_thread_summary",
-              items: portableForkItems,
-              runs: sourceProjection.runs,
+              ...portableHistory,
               createdAt: now,
             })
             .pipe(
@@ -18882,6 +19025,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const boundary = contextBoundaryOrdinal({ thread, runs, turnItems });
           if (
             !run ||
+            (command.syncMessageId !== undefined && command.syncMessageId !== run.userMessageId) ||
             !isContextEligibleRun(run, boundary) ||
             run.excludedFromContext ||
             !run.topicId
@@ -18948,7 +19092,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               activate = true;
             }
             topic = {
-              ...(current ?? topic),
+              ...(current ?? {
+                ...topic,
+                decisions: [],
+                workItemIds: [],
+                childThreadIds: [],
+                bugIds: [],
+                anchorItemIds: [],
+                evidenceRefs: [],
+              }),
               updatedAtMs: Math.max(topic.updatedAtMs, current?.updatedAtMs ?? 0),
               summary: topic.summary,
               summaryDirty: false,
@@ -19058,103 +19210,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
-        if (isAssistantCoordinatorThreadId(command.threadId)) {
-          const pending = yield* Ref.get(events);
-          const created = pending.find((e) => e.type === "run.created" && e.threadId === thread.id);
-          if (created?.type === "run.created") {
-            const records = dispatched.context?.records ?? [];
-            const fresh =
-              dispatched.freshContext === true && dispatched.scheduledTaskId === undefined;
-            const needsLookup =
-              dispatched.notification ||
-              dispatched.delegatedCompletion ||
-              dispatched.restartContinuationOfRunId ||
-              dispatched.manualContinuationOfRunId ||
-              dispatched.usageLimitContinuationOfRunId ||
-              dispatched.steerFollowUpOfRunId ||
-              records.some((r) =>
-                ["work-item", "bug", "thread", "topic", "response"].includes(r.kind),
-              );
-            const topics =
-              needsLookup || fresh
-                ? yield* projectionStore.listThreadTopics(thread.id).pipe(mapDispatchError(command))
-                : thread.activeTopicId
-                  ? yield* projectionStore.getTopicById(thread.id, thread.activeTopicId).pipe(
-                      Effect.map((t) => (t ? [t] : [])),
-                      mapDispatchError(command),
-                    )
-                  : [];
-            const { runs, turnItems } = needsLookup
-              ? yield* projectionStore
-                  .getThreadRecords(thread.id, ["runs", "turnItems"], {
-                    turnItemTypes: records.some((r) => r.kind === "response")
-                      ? ["user_message", "assistant_message"]
-                      : [],
-                  })
-                  .pipe(mapDispatchError(command))
-              : { runs: [], turnItems: [] };
-            const items = pending.flatMap((e) =>
-              e.type === "turn-item.updated" ? [e.payload] : [],
-            );
-            const { topic, silent, explicit } = assignTopic(
-              dispatched,
-              created.payload,
-              fresh ? [] : topics,
-              thread.activeTopicId,
-              runs,
-              [...turnItems, ...items],
-              DateTime.toEpochMillis(created.occurredAt),
-            );
-            const base = {
-              threadId: thread.id,
-              providerInstanceId: thread.providerInstanceId,
-              occurredAt: created.occurredAt,
-            };
-            const send = emit(events, command);
-            if (fresh)
-              for (const older of topics)
-                if (older.latestRunOrdinal < created.payload.ordinal)
-                  yield* send({
-                    ...base,
-                    type: "topic.upserted",
-                    payload: governTopic(older, [], [], created.payload.ordinal),
-                  });
-            yield* Ref.update(events, (list) =>
-              list.map((e) =>
-                e.type === "run.created" && e.payload.id === created.payload.id
-                  ? {
-                      ...e,
-                      payload: {
-                        ...e.payload,
-                        topicId: topic.id,
-                        topicRouting: silent ? "silent" : explicit ? "explicit" : "automatic",
-                      },
-                    }
-                  : e,
-              ),
-            );
-            yield* send({ ...base, type: "topic.upserted", payload: topic });
-            yield* send({
-              ...base,
-              type: "run.topic-assigned",
-              runId: created.payload.id,
-              payload: { runId: created.payload.id, topicId: topic.id },
-            });
-            if (!silent && thread.activeTopicId !== topic.id) {
-              const latest =
-                pending
-                  .flatMap((e) =>
-                    e.threadId === thread.id && "lineage" in e.payload ? [e.payload] : [],
-                  )
-                  .at(-1) ?? thread;
-              yield* send({
-                ...base,
-                type: "thread.metadata-updated",
-                payload: { ...latest, activeTopicId: topic.id, updatedAt: created.occurredAt },
-              });
-            }
-          }
-        }
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }

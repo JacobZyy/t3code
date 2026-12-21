@@ -1,6 +1,6 @@
+import { newTopicId } from "./topicCapsules.ts";
 import {
   CommandId,
-  TopicId,
   isAssistantCoordinatorThreadId,
   type OrchestrationV2Run,
   type OrchestrationV2TopicCapsule,
@@ -15,6 +15,24 @@ import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import { ProjectStoreV2 } from "./ProjectStore.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
+
+export function topicSyncCommand(
+  run: OrchestrationV2Run,
+  topic: OrchestrationV2TopicCapsule,
+  revision: number,
+  distilled: boolean,
+) {
+  return {
+    type: "thread.topic.upsert" as const,
+    threadId: run.threadId,
+    topic,
+    syncRunId: run.id,
+    syncMessageId: run.userMessageId,
+    distilled,
+    revision,
+    commandId: CommandId.make("topic-sync:" + newTopicId(run) + ":" + run.status + ":" + distilled),
+  };
+}
 
 export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(function* () {
   const engine = yield* OrchestratorV2;
@@ -32,20 +50,13 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       },
     );
     const run = runs.find((r) => r.id === eventRun.id);
-    if (!run?.topicId || run.excludedFromContext) return;
+    if (!run?.topicId || run.userMessageId !== eventRun.userMessageId || run.excludedFromContext)
+      return;
     const topics = yield* engine.listThreadTopics(threadId);
     const source = topics.find((t) => t.id === run.topicId);
     if (!source || source.status === "excluded") return;
     const sync = (topic: OrchestrationV2TopicCapsule, distilled: boolean) =>
-      engine.dispatch({
-        type: "thread.topic.upsert",
-        threadId,
-        topic,
-        syncRunId: run.id,
-        distilled,
-        revision: thread.contextRevision ?? 0,
-        commandId: CommandId.make("topic-sync:" + run.id + ":" + run.status + ":" + distilled),
-      });
+      engine.dispatch(topicSyncCommand(run, topic, thread.contextRevision ?? 0, distilled));
     yield* sync(source, false);
     if (
       run.freshContext ||
@@ -93,7 +104,7 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       ].join("\n");
       const { title } = yield* generator.generateThreadTitle({ ...base, message });
       if (!title.trim()) return;
-      const id = TopicId.make("topic:" + run.id);
+      const id = newTopicId(run);
       const topic =
         target ??
         (source.id === id
@@ -102,6 +113,7 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
               ...source,
               id,
               title,
+              decisions: [],
               workItemIds: [],
               childThreadIds: [],
               bugIds: [],

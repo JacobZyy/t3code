@@ -33,7 +33,6 @@ import {
   type UpdateThreadMetadataInput,
   archiveThread,
   clearThreadContext,
-  upsertThreadTopic,
   setThreadTopicStatus,
   setThreadRunsExcluded,
   matchThreadContextTopic,
@@ -315,12 +314,6 @@ export function createThreadEnvironmentAtoms<R, E>(
     clearContext: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:clearThreadContext",
       execute: clearThreadContext,
-      scheduler,
-      concurrency,
-    }),
-    upsertThreadTopic: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:upsertThreadTopic",
-      execute: upsertThreadTopic,
       scheduler,
       concurrency,
     }),

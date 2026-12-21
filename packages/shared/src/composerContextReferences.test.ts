@@ -589,15 +589,19 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
     status: "active" | "excluded",
     summary = "secret",
     opening = "hello",
+    agents = 1,
   ) =>
     projectComposerContextForProvider({
       text: records
         .map((r) => "[" + r.label + "](t3-context://v1/response/" + r.contextId + ")")
         .join(" "),
-      records: records.map((r) => ({
+      records: records.map((r, i) => ({
         ...r,
-        subagents: [{ threadId: ThreadId.make("reviewer"), title: "Review" }],
-        citation: { ...r.citation, text: opening, end: opening.length },
+        subagents: Array.from({ length: i ? 1 : agents }, () => ({
+          threadId: ThreadId.make("reviewer"),
+          title: "Review",
+        })),
+        citation: i ? r.citation : { ...r.citation, text: opening, end: opening.length },
       })),
       replyTopics: new Map([
         [
@@ -629,6 +633,15 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
         ],
       ]),
     });
+  const crowded = render(false, "active", "secret", "x".repeat(512), 20);
+  const first = crowded.match(/<context kind="response".*?<\/context>/s)![0];
+  expect(first.length).toBeLessThanOrEqual(1200);
+  expect(first).toContain('Read it in full: t3_thread_read({"threadId":"main","itemId":"item"})');
+  expect(first.match(/about subagent:/g)?.length).toBe(
+    first.match(/subagent threadId: reviewer/g)?.length,
+  );
+  expect(crowded).not.toContain("see above");
+  expect(crowded).toContain("topic: topic:a test");
   const longReply = render(false, "active", "a".repeat(5000), "x".repeat(2000));
   expect(longReply).toContain("subagent threadId: reviewer");
   expect(longReply).toContain(

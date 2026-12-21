@@ -3,7 +3,7 @@ import { createRelatedConversationLoader } from "./relatedConversation";
 export function useRelatedLoader(
   key: string | null,
   requestKey: string,
-  load: (signal: AbortSignal) => Promise<void>,
+  load: (signal: AbortSignal) => Promise<void | false>,
 ) {
   const loader = useRef<ReturnType<typeof createRelatedConversationLoader> | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Abort reads only when leaving the target.

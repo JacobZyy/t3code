@@ -1,3 +1,4 @@
+import extendedMessageSearch from "./Migrations/146_ExtendedMessageSearch.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -130,6 +131,13 @@ describe("runMigrations", () => {
         yield* history,
         migrationManifest.filter(([id]) => id <= 84),
       );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("can reapply migration 146 after the latest migration", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+      yield* extendedMessageSearch;
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

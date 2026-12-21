@@ -22,14 +22,15 @@ export function useThreadTopics(ref: ScopedThreadRef | null) {
   });
   const [data, setData] = useState<{ key: string; topics: readonly Topic[] }>();
   const key = JSON.stringify([ref?.environmentId, ref?.threadId]);
-  const load = useStableCallback(async (signal: AbortSignal) => {
+  const load = useStableCallback(async (signal: AbortSignal): Promise<void | false> => {
     if (!ref) return;
     const result = await fetchSlice(
       { environmentId: ref.environmentId, input: { threadId: ref.threadId, topicsOnly: true } },
       { signal },
     );
-    if (!signal.aborted && result._tag === "Success")
-      setData({ key, topics: result.value.topics ?? [] });
+    if (signal.aborted) return;
+    if (result._tag !== "Success") return false;
+    setData({ key, topics: result.value.topics ?? [] });
   });
   useRelatedLoader(ref ? key : null, String(topicVersion), load);
   return data?.key === key ? data.topics : [];

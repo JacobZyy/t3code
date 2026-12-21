@@ -93,6 +93,8 @@ describe("T3 device instructions", () => {
         ...(compacted ? {} : { previousState: state }),
       });
     assert.equal(send("/help", true), "/help");
+    assert.equal(send("/compact", true), "/compact");
+    assert.include(send("/Users/example/foo.ts", true), "assistant-role");
     assert.include(send("first", true), "assistant-role");
     assert.equal(send("again"), "again");
     assert.include(send("after compaction", true), "assistant-role");

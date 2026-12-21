@@ -99,6 +99,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly frozenBoundary?: number;
     readonly strategy: Extract<
       OrchestrationV2ContextHandoff["strategy"],
       "delta_since_target_last_seen" | "full_thread_summary"
@@ -204,6 +205,8 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
         { runs: throughRuns, attempts: source.attempts },
         bounded.turnItems,
       ),
+      runs: throughRuns,
+      frozenBoundary: bounded.boundary,
       cleared: bounded.boundary > 0,
     };
   },
@@ -249,8 +252,13 @@ export const readForkHistoryItems = Effect.fn(
   fork: OrchestrationV2AppThread,
 ) {
   const own = yield* readOwnHistoryItems(projectionStore, source, throughRun, fork);
-  if (own.cleared) return own.items;
-  return [...(yield* readInheritedHandoffItems(projectionStore, source.thread)), ...own.items];
+  return {
+    runs: own.runs,
+    frozenBoundary: own.frozenBoundary,
+    items: own.cleared
+      ? own.items
+      : [...(yield* readInheritedHandoffItems(projectionStore, source.thread)), ...own.items],
+  };
 });
 
 function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
@@ -607,6 +615,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       readonly toProviderInstanceId: ProviderInstanceId;
       readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
       readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+      readonly frozenBoundary?: number;
       readonly strategy: Extract<
         OrchestrationV2ContextHandoff["strategy"],
         "delta_since_target_last_seen" | "full_thread_summary"
@@ -638,7 +647,10 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         full && projections
           ? yield* Effect.gen(function* () {
               const thread = yield* projections.getThread(source);
-              const topics = yield* projections.listThreadTopics(source);
+              const topics =
+                input.frozenBoundary === undefined
+                  ? yield* projections.listThreadTopics(source)
+                  : [];
               const project = projects
                 ? Option.getOrUndefined(yield* projects.getShell(thread.projectId))
                 : undefined;
@@ -684,13 +696,15 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       const available = input.items.filter(
         (item): item is OrchestrationV2TurnItem => !("skipped" in item),
       );
-      const boundary = full
-        ? contextBoundaryOrdinal({
-            thread: metadata?.thread ?? {},
-            runs,
-            turnItems: available,
-          })
-        : 0;
+      const boundary =
+        input.frozenBoundary ??
+        (full
+          ? contextBoundaryOrdinal({
+              thread: metadata?.thread ?? {},
+              runs,
+              turnItems: available,
+            })
+          : 0);
       const excluded = new Set(
         runs
           .filter((r) => r.excludedFromContext || (full && !isActiveContextRun(r, boundary)))
@@ -699,8 +713,14 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       const items = available.filter((i) =>
         i.runId === null ? !boundary : !excluded.has(i.runId),
       );
+      const eligibleTopics = new Set(
+        runs.filter((r) => isActiveContextRun(r, boundary)).map((r) => r.topicId),
+      );
       const activeTopicId = metadata?.topics.find(
-        (t) => t.id === metadata.thread.activeTopicId && t.status === "active",
+        (t) =>
+          eligibleTopics.has(t.id) &&
+          t.id === metadata.thread.activeTopicId &&
+          t.status === "active",
       )?.id;
       const included = new Set(
         items.flatMap((i) =>
@@ -717,6 +737,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             topics:
               metadata?.topics.filter(
                 (t) =>
+                  eligibleTopics.has(t.id) &&
                   t.latestRunOrdinal >= boundary &&
                   (source === input.threadId || t.latestRunOrdinal <= input.coveredRunOrdinals.to),
               ) ?? [],

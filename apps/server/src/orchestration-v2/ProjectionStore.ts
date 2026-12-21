@@ -1318,7 +1318,10 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
-    ...(current.topicId && { topicId: current.topicId }),
+    ...(current.topicId && {
+      topicId: current.topicId,
+      topicRouting: current.topicRouting ?? next.topicRouting ?? "automatic",
+    }),
     ...(next.delegatedCompletion === undefined && current.delegatedCompletion !== undefined
       ? { delegatedCompletion: current.delegatedCompletion }
       : {}),

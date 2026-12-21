@@ -1,3 +1,4 @@
+import extendedMessageSearch from "../persistence/Migrations/146_ExtendedMessageSearch.ts";
 import * as Stream from "effect/Stream";
 import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
@@ -501,7 +502,9 @@ it.layer(layerTest)("ThreadSearch", (it) => {
           [listed],
         );
         assert.deepEqual(
-          (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
+          (yield* search.searchThreads({ query: "pelican", includeSubagents: false })).matches.map(
+            (m) => m.threadId,
+          ),
           [listed],
         );
       }),
@@ -1052,16 +1055,20 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
           store.apply,
           { discard: true },
         );
+        yield* extendedMessageSearch;
         assert.deepEqual((yield* search.search({ query: "recall" })).matches, []);
         assert.equal(
-          (yield* search.searchThreads({ query: "Tulip", includeSubagents: true })).matches[0]
-            ?.threadKind,
+          (yield* search.searchThreads({ query: "Tulip" })).matches[0]?.threadKind,
           "subagent",
         );
         assert.equal(
           (yield* search.searchThreads({ query: "Sunflower", includeArchived: true })).matches[0]
             ?.threadKind,
           "archived",
+        );
+        assert.deepEqual(
+          (yield* search.searchThreads({ query: "Tulip", includeSubagents: false })).matches,
+          [],
         );
         const query = "recall";
         assert.deepEqual(

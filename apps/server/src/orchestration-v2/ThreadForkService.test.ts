@@ -17,6 +17,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TopicId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -142,9 +143,15 @@ it.effect("starts a fork with its own context boundary after a source clear", ()
     const sourceRun = { ...makeSourceRun("completed"), ordinal: 4 };
     const { targetThread, transfer } = yield* planFork(sourceRun, {
       ...makeSourceProjection(sourceRun),
-      thread: { ...makeSourceThread(), contextRevision: 2, contextClearedAfterRunOrdinal: 3 },
+      thread: {
+        ...makeSourceThread(),
+        activeTopicId: TopicId.make("topic:parent"),
+        contextRevision: 2,
+        contextClearedAfterRunOrdinal: 3,
+      },
     });
     assert.notProperty(targetThread, "contextRevision");
+    assert.notProperty(targetThread, "activeTopicId");
     assert.notProperty(targetThread, "contextClearedAfterRunOrdinal");
     assert.equal(transfer.status, "pending");
     assert.equal(transfer.targetThreadId, targetThreadId);

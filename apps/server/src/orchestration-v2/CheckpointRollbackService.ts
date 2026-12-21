@@ -1,3 +1,5 @@
+import { governTopic } from "./topicCapsules.ts";
+import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import {
   CheckpointId,
@@ -512,8 +514,43 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
+          const affected = new Set(runsToRollback.flatMap((r) => (r.topicId ? [r.topicId] : [])));
+          let clearActive = false;
+          if (affected.size) {
+            const projection = yield* projections.getThreadRecords(
+              input.threadId,
+              ["runs", "turnItems"],
+              {
+                turnItemTypes: [
+                  "user_message",
+                  "assistant_message",
+                  "notification",
+                  "dynamic_tool",
+                  "subagent",
+                ],
+              },
+            );
+            const removed = new Set(runsToRollback.map((r) => r.id));
+            const runs = projection.runs.filter((r) => !removed.has(r.id));
+            const boundary = contextBoundaryOrdinal({ ...projection, runs });
+            for (const topic of yield* projections.listThreadTopics(input.threadId)) {
+              if (!affected.has(topic.id)) continue;
+              const payload = governTopic(topic, runs, projection.turnItems, boundary);
+              if (payload.status === "excluded" && topic.id === projection.thread.activeTopicId)
+                clearActive = true;
+              events.push(
+                yield* makeEvent({
+                  type: "topic.upserted",
+                  threadId: input.threadId,
+                  providerInstanceId: providerThread.providerInstanceId,
+                  occurredAt: now,
+                  payload,
+                }),
+              );
+            }
+          }
           // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length > 0) {
+          if (clearActive || (input.requestId !== undefined && unrestorable.length > 0)) {
             const thread = yield* projections.getThread(input.threadId);
             events.push(
               yield* makeEvent({
@@ -523,12 +560,16 @@ export const layer: Layer.Layer<
                 occurredAt: now,
                 payload: {
                   ...thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
-                  },
+                  ...(clearActive && { activeTopicId: undefined }),
+                  ...(input.requestId !== undefined &&
+                    unrestorable.length > 0 && {
+                      rollbackUnrestored: {
+                        requestId: input.requestId,
+                        repositories: unrestorable.map(
+                          (repository) => repository.label ?? path.basename(repository.cwd),
+                        ),
+                      },
+                    }),
                   updatedAt: now,
                 },
               }),

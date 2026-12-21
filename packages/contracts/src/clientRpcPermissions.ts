@@ -131,7 +131,7 @@ export function clientRpcRequiredScopes(
     input &&
     typeof input === "object" &&
     "type" in input &&
-    (input.type === "thread.topic.upsert" || input.type === "thread.topic.set-status")
+    input.type === "thread.topic.set-status"
   )
     return [AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

@@ -9,10 +9,10 @@ import {
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`CREATE INDEX orchestration_v2_search_fresh_runs ON orchestration_v2_projection_runs(thread_id, ordinal)
+  yield* sql`CREATE INDEX IF NOT EXISTS orchestration_v2_search_fresh_runs ON orchestration_v2_projection_runs(thread_id, ordinal)
  WHERE json_valid(payload_json) AND json_extract(payload_json,'$.freshContext') = 1`;
   const created = yield* sql`
-    CREATE VIRTUAL TABLE orchestration_v2_extended_message_search USING fts5(
+    CREATE VIRTUAL TABLE IF NOT EXISTS orchestration_v2_extended_message_search USING fts5(
       text,
       content = '',
       contentless_delete = 1,
@@ -34,5 +34,5 @@ export default Effect.gen(function* () {
   yield* createMessageSearchTriggers(sql, true);
   yield* sql`INSERT INTO orchestration_v2_extended_message_search(rowid,text)
  SELECT messages.rowid, ${foldedMessageSearchText(sql)}
- FROM orchestration_v2_projection_messages AS messages WHERE ${extendedMessageCondition(sql)}`;
+ FROM orchestration_v2_projection_messages AS messages WHERE ${extendedMessageCondition(sql)} AND NOT EXISTS (SELECT 1 FROM orchestration_v2_extended_message_search AS indexed_messages WHERE indexed_messages.rowid = messages.rowid)`;
 });

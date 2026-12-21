@@ -412,7 +412,16 @@ export function applyOrchestrationV2ProjectionEvent(
           : { ...lifecycle, excludedFromContext: known.excludedFromContext };
       const next = {
         ...base,
-        runs: upsertEntity(base.runs, known?.topicId ? { ...run, topicId: known.topicId } : run),
+        runs: upsertEntity(
+          base.runs,
+          known?.topicId
+            ? {
+                ...run,
+                topicId: known.topicId,
+                topicRouting: known.topicRouting ?? run.topicRouting ?? "automatic",
+              }
+            : run,
+        ),
       };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";

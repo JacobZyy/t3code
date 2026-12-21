@@ -1,3 +1,4 @@
+import { isActiveContextRun } from "@t3tools/shared/contextBoundary";
 import type {
   RunId,
   TopicContextRecord,
@@ -57,15 +58,46 @@ export function bugContext(id: string, title = id): BugContextRecord {
     label: sanitizeComposerContextLabel(title, "bug"),
   };
 }
+type ReplySlice = Pick<
+  RelatedContextSlice,
+  | "turnItems"
+  | "latestReplyTarget"
+  | "eligibleRunIds"
+  | "currentContextActiveCount"
+  | "latestResponse"
+  | "contextBoundaryOrdinal"
+> & {
+  runs: readonly Pick<
+    RelatedContextSlice["runs"][number],
+    "id" | "ordinal" | "status" | "excludedFromContext"
+  >[];
+};
+
+export function activeReplyTarget(slice: ReplySlice) {
+  if (!slice.currentContextActiveCount) return;
+  const eligible = new Set(slice.eligibleRunIds);
+  for (const run of slice.runs) {
+    if (!isActiveContextRun(run, slice.contextBoundaryOrdinal)) eligible.delete(run.id);
+  }
+  const target = slice.latestReplyTarget;
+  if (target && eligible.has(target.runId)) return target;
+  const visible = new Set(slice.runs.map((run) => run.id));
+  const answer = slice.turnItems.findLast(
+    (item) =>
+      item.type === "assistant_message" &&
+      item.runId &&
+      eligible.has(item.runId) &&
+      visible.has(item.runId),
+  );
+  return answer?.type === "assistant_message" ? answer : undefined;
+}
+
 export function relatedReplyContext(
   ref: ScopedThreadRef,
   association: RelatedConversationTarget,
-  slice: Pick<RelatedContextSlice, "turnItems" | "latestResponse" | "latestReplyTarget">,
+  slice: ReplySlice,
 ) {
-  const latest =
-    slice.latestReplyTarget ??
-    slice.latestResponse ??
-    slice.turnItems.findLast((item) => item.type === "assistant_message");
+  const latest = activeReplyTarget(slice);
   const opening =
     latest && captureAssistantMessageOpening(null, latest.text.trim() || latest.messageId);
   const replyTo =
@@ -73,12 +105,9 @@ export function relatedReplyContext(
     opening &&
     responseContextRecord({
       itemId: latest.id,
-      ...(slice.latestReplyTarget && {
-        targetRunId: slice.latestReplyTarget.runId,
-        authorRole:
-          slice.latestReplyTarget.type === "user_message"
-            ? ("user" as const)
-            : ("assistant" as const),
+      ...(latest.runId && {
+        targetRunId: latest.runId,
+        authorRole: latest.type === "user_message" ? ("user" as const) : ("assistant" as const),
       }),
       citation: { version: 1, ...ref, messageId: latest.messageId, ...opening },
       subagents: [],
@@ -87,18 +116,26 @@ export function relatedReplyContext(
   return { version: 1 as const, records: replyTo ? [...records, replyTo] : records };
 }
 
-export function createRelatedConversationLoader(load: (signal: AbortSignal) => Promise<void>) {
+export function createRelatedConversationLoader(
+  load: (signal: AbortSignal) => Promise<void | false>,
+) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 500;
   let active = false;
   let pending = false;
   let lastKey: string | undefined;
 
   async function read() {
+    timer = undefined;
     active = true;
     pending = false;
     try {
-      await load(controller.signal);
+      const result = await load(controller.signal);
+      if (result === false && !controller.signal.aborted && !pending) {
+        timer = setTimeout(() => void read(), retryDelay);
+        retryDelay = Math.min(30000, retryDelay * 2);
+      } else retryDelay = 500;
     } finally {
       active = false;
       if (pending && !controller.signal.aborted) schedule();
@@ -120,6 +157,11 @@ export function createRelatedConversationLoader(load: (signal: AbortSignal) => P
     refresh(key: string) {
       if (key === lastKey) return;
       const initial = lastKey === undefined;
+      if (retryDelay > 500) {
+        clearTimeout(timer);
+        timer = undefined;
+        retryDelay = 500;
+      }
       lastKey = key;
       if (initial) void read();
       else schedule();

@@ -1045,7 +1045,7 @@ export const make = Effect.gen(function* () {
           titleCandidates({
             projectId: input.projectId ?? null,
             includeArchived: input.includeArchived === true,
-            includeSubagents: input.includeSubagents === true,
+            includeSubagents: input.includeSubagents !== false,
           }),
         );
     const titleRanked = yield* rankTitles({

@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Topic routing derives stable IDs synchronously during event replay.
+import * as NodeCrypto from "node:crypto";
 import {
   TopicId,
   type OrchestrationV2TopicCapsule as Topic,
@@ -31,8 +33,28 @@ function switchesTopic(text: string, active: Topic, now: number) {
   return !Array.from(extractKeywords(prompt)).some((token) => previous.has(token));
 }
 
+export const newTopicId = (run: Run) =>
+  TopicId.make(
+    "topic:" +
+      NodeCrypto.createHash("sha256")
+        .update(JSON.stringify([run.id, run.userMessageId]))
+        .digest("base64url"),
+  );
+
 export function assignTopic(
-  command: Message,
+  command: Pick<
+    Message,
+    | "text"
+    | "freshContext"
+    | "context"
+    | "notification"
+    | "delegatedCompletion"
+    | "restartContinuationOfRunId"
+    | "manualContinuationOfRunId"
+    | "usageLimitContinuationOfRunId"
+    | "steerFollowUpOfRunId"
+    | "scheduledTaskId"
+  >,
   run: Run,
   topics: readonly Topic[],
   activeId: TopicId | undefined,
@@ -72,7 +94,9 @@ export function assignTopic(
     command.manualContinuationOfRunId ??
     command.usageLimitContinuationOfRunId ??
     command.steerFollowUpOfRunId;
-  const silent = !target && !!(source || origin);
+  const silent =
+    (command.freshContext && command.scheduledTaskId !== undefined) ||
+    (!target && !!(source || origin));
   if (silent) {
     if (source?.kind === "background_task")
       target =
@@ -98,7 +122,7 @@ export function assignTopic(
     target = active;
   const topic: Topic = {
     ...(target ?? {
-      id: TopicId.make("topic:" + run.id),
+      id: newTopicId(run),
       threadId: run.threadId,
       title: command.text.trim().slice(0, 120) || "Topic",
       anchorItemIds: [],
@@ -164,11 +188,14 @@ export function governTopic(
 ) {
   const members = runs.filter((r) => r.topicId === topic.id && isContextEligibleRun(r, boundary));
   const included = new Set(members.filter((r) => !r.excludedFromContext).map((r) => r.id));
+  const retained = items.filter((i) => i.runId && included.has(i.runId));
+  const first = retained.find((i) => i.type === "user_message" && i.text.trim());
   const status =
     topic.status === "excluded" ? (topic.statusBeforeExclude ?? "active") : topic.status;
   return collectTopicEvidence(
     {
       ...topic,
+      title: first?.type === "user_message" ? first.text.trim().slice(0, 120) : "Topic",
       status: included.size ? status : "excluded",
       statusBeforeExclude: included.size ? undefined : status,
       summaryDirty: true,
@@ -180,6 +207,6 @@ export function governTopic(
       childThreadIds: [],
       bugIds: [],
     },
-    items.filter((i) => i.runId && included.has(i.runId)),
+    retained,
   );
 }

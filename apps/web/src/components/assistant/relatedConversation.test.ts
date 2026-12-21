@@ -25,12 +25,18 @@ import {
 const validContext = Schema.is(OrchestrationMessageContext);
 
 it("links a bug reply to the last assistant item even when newer non-response events follow", () => {
-  const { threadId, visibleTurnItems } = makeStreamingTimelineFixture("Latest answer");
+  const { threadId, visibleTurnItems, runId } = makeStreamingTimelineFixture("Latest answer");
+  const current = {
+    runs: [{ id: runId, status: "completed" as const, ordinal: 1 }],
+    contextBoundaryOrdinal: 0,
+    currentContextActiveCount: 1,
+    eligibleRunIds: [runId],
+  };
   const ref = { threadId, environmentId: EnvironmentId.make("local") };
   const bug = bugContext("bug-17");
   const items = visibleTurnItems.map((row) => row.item);
   const other = items.filter((item) => item.type !== "assistant_message");
-  const context = relatedReplyContext(ref, bug, { turnItems: [...items, ...other] });
+  const context = relatedReplyContext(ref, bug, { ...current, turnItems: [...items, ...other] });
   expect(validContext(context)).toBe(true);
   expect(context.records).toEqual([
     bug,
@@ -40,11 +46,11 @@ it("links a bug reply to the last assistant item even when newer non-response ev
       citation: expect.objectContaining({ ...ref, messageId: "live-assistant" }),
     }),
   ]);
-  expect(relatedReplyContext(ref, bug, { turnItems: other }).records).toEqual([bug]);
+  expect(relatedReplyContext(ref, bug, { ...current, turnItems: other }).records).toEqual([bug]);
 });
 
 it("targets the omitted newest answer with or without an older retained answer", () => {
-  const { threadId, visibleTurnItems } = makeStreamingTimelineFixture("Older answer");
+  const { threadId, visibleTurnItems, runId } = makeStreamingTimelineFixture("Older answer");
   const ref = { threadId, environmentId: EnvironmentId.make("local") };
   const latestResponse = {
     id: TurnItemId.make("large"),
@@ -52,7 +58,14 @@ it("targets the omitted newest answer with or without an older retained answer",
     text: "界".repeat(512),
   };
   for (const turnItems of [[], visibleTurnItems.map((row) => row.item)]) {
-    const context = relatedReplyContext(ref, workItemContext("w"), { turnItems, latestResponse });
+    const context = relatedReplyContext(ref, workItemContext("w"), {
+      turnItems,
+      latestReplyTarget: { ...latestResponse, runId, type: "assistant_message" },
+      runs: [],
+      contextBoundaryOrdinal: 0,
+      eligibleRunIds: [runId],
+      currentContextActiveCount: 1,
+    });
     expect(validContext(context)).toBe(true);
     expect(context.records[1]).toMatchObject({
       kind: "response",
@@ -132,6 +145,10 @@ it("keeps the most specific drawer and cites a user-only chain even when bodies 
   expect(parseAssistantRouteSearch({ ...search, topic: topicId })).toEqual({ topic: topicId });
   expect(parseAssistantRouteSearch(search)).toEqual({ run: runId });
   const slice = {
+    runs: [],
+    contextBoundaryOrdinal: 0,
+    eligibleRunIds: [runId],
+    currentContextActiveCount: 1,
     turnItems: [],
     latestReplyTarget: {
       type: "user_message" as const,
@@ -194,4 +211,46 @@ it("prepends older anchors without losing current context counts or the newest r
     eligibleRunIds: [runId],
     latestReplyTarget: latest.latestReplyTarget,
   });
+});
+
+it("retries a transient topic failure without another event and cancels retries on disposal", async () => {
+  vi.useFakeTimers();
+  const load = vi
+    .fn<() => Promise<false | void>>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValue(false);
+  const loader = createRelatedConversationLoader(load);
+  try {
+    loader.refresh("1");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(load).toHaveBeenCalledTimes(2);
+    loader.refresh("2");
+    await vi.advanceTimersByTimeAsync(200);
+    loader.dispose();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(load).toHaveBeenCalledTimes(3);
+  } finally {
+    loader.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("does not fall back to a historical answer when no current reply is available", () => {
+  const { threadId, visibleTurnItems, runId } = makeStreamingTimelineFixture("Excluded");
+  const bug = bugContext("b");
+  expect(
+    relatedReplyContext({ threadId, environmentId: EnvironmentId.make("local") }, bug, {
+      turnItems: visibleTurnItems.map((row) => row.item),
+      eligibleRunIds: [runId],
+      currentContextActiveCount: 0,
+      runs: [{ id: runId, ordinal: 1, status: "completed", excludedFromContext: true }],
+      contextBoundaryOrdinal: 0,
+      latestResponse: {
+        id: TurnItemId.make("a"),
+        messageId: MessageId.make("m"),
+        text: "Excluded",
+      },
+    }).records,
+  ).toEqual([bug]);
 });

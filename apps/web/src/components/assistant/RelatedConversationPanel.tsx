@@ -26,7 +26,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { newMessageId } from "~/lib/utils";
 import { formatInlineContextReference } from "~/lib/composerContextReferences";
 import { responseContextReference } from "~/lib/composerContextRecords";
-import { useHiddenThreadKeys } from "~/state/entities";
+import { useServerConfigs, useHiddenThreadKeys } from "~/state/entities";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentScope } from "~/state/session";
@@ -38,6 +38,7 @@ import { useBugOverview } from "../jtao/bugStore";
 import { Button } from "../ui/button";
 import { resolveAssistantCoordinatorThread } from "./assistantSidebarModel";
 import {
+  activeReplyTarget,
   associationSearch,
   type RelatedConversationTarget,
   mergeConversationPages,
@@ -129,6 +130,9 @@ export function Conversation({
       ? snapshot?.cards.find((c) => c.id === association.bugId)
       : undefined;
   const canSend = canOperate && !card?.assistOnly;
+  const canGovern =
+    useServerConfigs().get(environmentId)?.environment.capabilities.topicCapsules === true &&
+    canSend;
   const query =
     association.kind === "run"
       ? { runId: association.runId }
@@ -222,7 +226,7 @@ export function Conversation({
     deriveRunlessWorkStartedAt(projection) !== null;
   const restore = !!slice?.currentContextExcludedCount && !slice.currentContextActiveCount;
   async function save(action: () => Promise<{ readonly _tag: string }>) {
-    if (!canSend || busy) return;
+    if (!canGovern || busy) return;
     setSaving(true);
     const result = await action().finally(() => setSaving(false));
     if (result._tag === "Success") reload((n) => n + 1);
@@ -232,7 +236,8 @@ export function Conversation({
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
   };
-  const canReply = !failed && canSend && (association.kind !== "run" || !!slice?.latestReplyTarget);
+  const canReply =
+    !failed && canSend && (association.kind !== "run" || !!(slice && activeReplyTarget(slice)));
   async function send() {
     if (!projection || !slice || !canReply || sending || !text.trim()) return;
     setSending(true);
@@ -273,7 +278,7 @@ export function Conversation({
           onLink={onLink}
           busy={busy || !slice}
           onChange={
-            canSend && slice
+            canGovern && slice
               ? (status) => {
                   void save(() =>
                     statusCommand({
@@ -293,7 +298,7 @@ export function Conversation({
           split={split}
           locate={locate}
           busy={busy}
-          change={canSend ? change : undefined}
+          change={canGovern ? change : undefined}
           loading={loading}
           loadEarlier={loadEarlier}
         />
@@ -341,7 +346,7 @@ export function Conversation({
             )
           }
           contextBusy={busy}
-          onSetRunsExcluded={canSend ? (ids, excluded) => void change(ids, excluded) : undefined}
+          onSetRunsExcluded={canGovern ? (ids, excluded) => void change(ids, excluded) : undefined}
           attachmentUrls={() => new Map()}
           onImageExpand={() => {}}
           onFileOpen={() => {}}
@@ -357,8 +362,8 @@ export function Conversation({
           className="text-sm text-destructive-foreground"
         >{gt`Could not send reply`}</p>
       )}
-      {restore && canReply && (
-        <p className="px-3 text-xs text-muted-foreground">{gt`This chain is excluded. Replies still reference the latest message.`}</p>
+      {restore && canGovern && (
+        <p className="px-3 text-xs text-muted-foreground">{gt`This chain is excluded. Select a message in the main chat to quote it.`}</p>
       )}
       {canReply && slice && projection && (
         <form
@@ -412,7 +417,9 @@ export function ConversationToolbar({
     <>
       <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
         <span>{gt`${plural({ count }, { one: part`${{ count }} turn`, other: part`${{ count }} turns` })}`}</span>
-        <span>{gt`In context: ${{ active: slice.currentContextActiveCount }} · Excluded: ${{ excluded: slice.currentContextExcludedCount }} · Cleared: ${{ cleared: slice.clearedHistoryRunCount }}`}</span>
+        {change && (
+          <span>{gt`In context: ${{ active: slice.currentContextActiveCount }} · Excluded: ${{ excluded: slice.currentContextExcludedCount }} · Cleared: ${{ cleared: slice.clearedHistoryRunCount }}`}</span>
+        )}
         {anchor && (
           <Button size="xs" variant="outline" onClick={() => locate(anchor.entryId, anchor.runId)}>
             {split ? gt`Locate in main chat` : gt`Open in Assistant split view`}
