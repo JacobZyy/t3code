@@ -61,10 +61,16 @@ interface CoordinatorTurn {
   readonly goalCommand: boolean;
 }
 
+export function staticThreadRoleInstructions(threadId: string) {
+  if (isAssistantCoordinatorThreadId(threadId)) return ASSISTANT_COORDINATOR_INSTRUCTIONS;
+  if (isBugInvestigationThreadId(threadId)) return BUG_INVESTIGATION_INSTRUCTIONS;
+  return undefined;
+}
+
 export function isAssistantCoordinatorTurn(input: CoordinatorTurn) {
   const { providerMessage, promptText, slashCommand, goalCommand } = input;
   return (
-    isAssistantCoordinatorThreadId(providerMessage.threadId) &&
+    staticThreadRoleInstructions(providerMessage.threadId) !== undefined &&
     !slashCommand &&
     !goalCommand &&
     !isProviderCommand(providerMessage) &&
@@ -190,17 +196,10 @@ function recentRecapBlock({ recentRecaps = [] }: ActiveTasks) {
     : "";
 }
 
-export function applyAssistantCoordinatorPrompt(
-  input: CoordinatorTurn,
-  tasks?: ActiveTasks,
-): string {
+export function appendAssistantVolatileBlocks(input: CoordinatorTurn, tasks?: ActiveTasks): string {
   const { threadId } = input.providerMessage;
-  const bug = isBugInvestigationThreadId(threadId);
-  if (!bug && !isAssistantCoordinatorTurn(input)) return input.promptText;
-  const block = tasks ? activeTaskBlock(threadId, tasks) : "";
-  if (bug) {
-    const active = block || "<t3_active_tasks>\n</t3_active_tasks>\n\n";
-    return `${BUG_INVESTIGATION_INSTRUCTIONS}\n\n${active}${input.promptText}`;
-  }
-  return `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${block}${tasks ? recentChildBlock(tasks) + recentRecapBlock(tasks) : ""}${input.promptText}`;
+  if (!tasks || !isAssistantCoordinatorTurn(input)) return input.promptText;
+  const blocks =
+    activeTaskBlock(threadId, tasks) + recentChildBlock(tasks) + recentRecapBlock(tasks);
+  return blocks ? input.promptText + "\n\n" + blocks.trimEnd() : input.promptText;
 }

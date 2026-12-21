@@ -255,6 +255,7 @@ export function buildPiRpcLaunch(input: {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
+  readonly threadSystemInstructions?: string | undefined;
   readonly extensionPath: string | undefined;
   readonly sessionPath?: string | undefined;
   readonly ephemeral?: boolean;
@@ -298,6 +299,9 @@ export function buildPiRpcLaunch(input: {
     args.push("--extension", input.extensionPath);
   }
   const environment = { ...input.environment };
+  if (hasT3Extension && input.threadSystemInstructions)
+    environment["T3_THREAD_ROLE_INSTRUCTIONS"] = input.threadSystemInstructions;
+  else delete environment["T3_THREAD_ROLE_INSTRUCTIONS"];
   // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];

@@ -31,6 +31,29 @@ const toolInstructions = (tools: T3CodeToolAvailability): string =>
     .filter(Boolean)
     .join("\n\n");
 
+export function codexThreadRoleContext(instructions: string | undefined) {
+  const chunks: string[] = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const char of instructions ?? "") {
+    const size = Buffer.byteLength(char);
+    if (bytes + size > 3600) {
+      chunks.push(chunk);
+      chunk = "";
+      bytes = 0;
+    }
+    chunk += char;
+    bytes += size;
+  }
+  if (chunk) chunks.push(chunk);
+  return Object.fromEntries(
+    chunks.map((value, index) => [
+      "t3_code_thread_role_" + String(index + 1).padStart(2, "0"),
+      { kind: "application" as const, value },
+    ]),
+  );
+}
+
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly model: string;

@@ -588,6 +588,7 @@ describe("CursorAdapterV2", () => {
         nextSummaryCompleted = options?.summaryCompleted;
         const turnOptions = {
           runOrdinal,
+          threadSystemInstructions: "assistant-role",
           ...(nativeThreadHasTurns === undefined ? {} : { nativeThreadHasTurns }),
           ...(options?.model
             ? { modelSelection: { instanceId: CURSOR_INSTANCE, model: options.model } }
@@ -612,9 +613,12 @@ describe("CursorAdapterV2", () => {
 
       yield* setDeviceAccess(true);
       assert.deepEqual(yield* send(), told(false, true, true));
+      assert.include(sentMessages.at(-1)!, "assistant-role");
       assert.deepEqual(yield* send(), told(false, false, false));
+      assert.notInclude(sentMessages.at(-1)!, "assistant-role");
       yield* send(true);
       assert.deepEqual(yield* send(), told(true, true, true), "compaction drops instructions");
+      assert.include(sentMessages.at(-1)!, "assistant-role");
       yield* setDeviceAccess(false);
       assert.deepEqual(yield* send(), told(false, false, false));
       yield* setDeviceAccess(true);

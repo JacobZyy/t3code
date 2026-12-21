@@ -59,7 +59,8 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
-  applyAssistantCoordinatorPrompt,
+  appendAssistantVolatileBlocks,
+  staticThreadRoleInstructions,
   AssistantJtaoOverviewReader,
   isAssistantCoordinatorTurn,
 } from "./assistantCoordinator.ts";
@@ -1801,10 +1802,9 @@ export const layer: Layer.Layer<
         supportsReceipts: session.supportsRestartSteerReceipts?.() === true,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       const coordinatorTurn = { providerMessage, promptText, slashCommand, goalCommand };
-      const coordinatedPrompt = applyAssistantCoordinatorPrompt(
+      const coordinatedPrompt = appendAssistantVolatileBlocks(
         coordinatorTurn,
-        isBugInvestigationThreadId(providerMessage.threadId) ||
-          isAssistantCoordinatorTurn(coordinatorTurn)
+        isAssistantCoordinatorTurn(coordinatorTurn)
           ? yield* readActiveTasks(
               projection.thread,
               leaseProject,
@@ -3125,6 +3125,7 @@ export const layer: Layer.Layer<
                 ))
               : start({
                   ...(prompted ? contextInput : startInput),
+                  threadSystemInstructions: staticThreadRoleInstructions(providerMessage.threadId),
                   message: {
                     ...turnInput.message,
                     text,

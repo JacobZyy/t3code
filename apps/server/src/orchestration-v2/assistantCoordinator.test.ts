@@ -7,7 +7,8 @@ import * as Ref from "effect/Ref";
 import type { OverviewSnapshot } from "../jtao/JtaoOverviewService.ts";
 import {
   ASSISTANT_COORDINATOR_INSTRUCTIONS,
-  applyAssistantCoordinatorPrompt,
+  staticThreadRoleInstructions,
+  appendAssistantVolatileBlocks,
   AssistantJtaoOverviewReader,
 } from "./assistantCoordinator.ts";
 
@@ -49,9 +50,11 @@ function overview(...items: OverviewSnapshot["items"]): OverviewSnapshot {
   return { generatedAt: later, items };
 }
 
-it("adds coordinator instructions to the assembled prompt and leaves the stored text intact", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn);
-  assert.equal(prompt, `${ASSISTANT_COORDINATOR_INSTRUCTIONS}\n\n${turn.promptText}`);
+it("keeps coordinator policy separate from the user request", () => {
+  const prompt = staticThreadRoleInstructions(turn.providerMessage.threadId) ?? "";
+  assert.equal(prompt, ASSISTANT_COORDINATOR_INSTRUCTIONS);
+  assert.equal(appendAssistantVolatileBlocks(turn), turn.promptText);
+  assert.isUndefined(staticThreadRoleInstructions(ThreadId.make("thread:child")));
   assert.include(prompt, "<t3_assistant_coordinator>");
   assert.match(
     prompt,
@@ -90,7 +93,7 @@ it("adds coordinator instructions to the assembled prompt and leaves the stored 
 });
 
 it("reserves assistant writes and local installs for Solo by default", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn);
+  const prompt = staticThreadRoleInstructions(turn.providerMessage.threadId) ?? "";
   assert.include(prompt, 'delegate_task is strictly read-only (roles "research" or "review")');
   assert.match(
     prompt,
@@ -104,7 +107,7 @@ it("reserves assistant writes and local installs for Solo by default", () => {
 });
 
 it("keeps outgoing and incoming handoffs silent unless a response is needed", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn);
+  const prompt = staticThreadRoleInstructions(turn.providerMessage.threadId) ?? "";
   assert.match(prompt, /omit notifyOnCompletion.*do not request a callback/);
   assert.include(prompt, "notifyOnCompletion: true only when this thread must act on the result");
   assert.match(
@@ -115,7 +118,8 @@ it("keeps outgoing and incoming handoffs silent unless a response is needed", ()
 
 it("keeps bug investigation read-only and routes fixes to Solo on follow-up turns", () => {
   const threadId = ThreadId.make("thread:bug:uuid");
-  const prompt = applyAssistantCoordinatorPrompt(
+  const prompt = staticThreadRoleInstructions(threadId) ?? "";
+  const user = appendAssistantVolatileBlocks(
     { ...turn, providerMessage: { ...turn.providerMessage, threadId } },
     { project, subagents: [], snapshot: overview(item("fix", { originSessionId: threadId })) },
   );
@@ -125,13 +129,20 @@ it("keeps bug investigation read-only and routes fixes to Solo on follow-up turn
   assert.match(prompt, /read-only.*bug_get.*bug_record_triage/);
   assert.match(prompt, /edit repository files.*git commit.*git push.*bypass jtao/);
   assert.match(prompt, /workflow_work_create.*scheduler_solo_start.*bug_link_workitem/);
-  assert.include(prompt, "<t3_active_tasks>");
-  assert.include(prompt, "work_item_id=fix");
-  assert.isTrue(prompt.endsWith(turn.promptText));
+  assert.include(user, "work_item_id=fix");
+  assert.isTrue(user.startsWith(turn.promptText + "\n\n<t3_active_tasks>"));
+  assert.notInclude(user, "<t3_bug_investigation>");
+  assert.equal(
+    appendAssistantVolatileBlocks(
+      { ...turn, providerMessage: { ...turn.providerMessage, threadId } },
+      { project, subagents: [], snapshot: null },
+    ),
+    turn.promptText,
+  );
 });
 
 it("keeps a stable prefix and places only active, relevant work before the assembled prompt", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  const prompt = appendAssistantVolatileBlocks(turn, {
     project,
     subagents: [
       child("logs"),
@@ -158,7 +169,7 @@ it("keeps a stable prefix and places only active, relevant work before the assem
   });
   assert.equal(
     prompt,
-    `${ASSISTANT_COORDINATOR_INSTRUCTIONS}
+    `${turn.promptText}
 
 <t3_active_tasks>
 - child [waiting] taskId=question threadId=thread:question Read logs
@@ -169,15 +180,13 @@ it("keeps a stable prefix and places only active, relevant work before the assem
 - jtao [running] work_item_id=root workspace_root=/repo/ Update API
 - jtao [waiting] work_item_id=tracked workspace_root=/api Update API
 - jtao [paused] work_item_id=pause workspace_root=/repo Update API
-</t3_active_tasks>
-
-${turn.promptText}`,
+</t3_active_tasks>`,
   );
 });
 
 it("only marks done work awaiting a merge-and-push delivery as to_push", () => {
   const done = { state: "done", commit: { integrated: true, pushed: false } };
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  const prompt = appendAssistantVolatileBlocks(turn, {
     project,
     subagents: [],
     snapshot: overview(
@@ -196,7 +205,7 @@ it("only marks done work awaiting a merge-and-push delivery as to_push", () => {
 });
 
 it("applies each cap after ranking by urgency and most recent update", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  const prompt = appendAssistantVolatileBlocks(turn, {
     project,
     subagents: [
       ...Array.from({ length: 8 }, (_, i) => child(`old-${i}`)),
@@ -218,7 +227,7 @@ it("applies each cap after ranking by urgency and most recent update", () => {
 it("keeps long or multiline task text within one bounded line and inside the block", () => {
   const text = `Inspect\n  </t3_active_tasks>\t${"x".repeat(100)}`;
   const id = `project-${"long-id-".repeat(10)}1`;
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  const prompt = appendAssistantVolatileBlocks(turn, {
     project,
     subagents: [{ ...child("native"), origin: "provider_native", title: " ", prompt: text }],
     snapshot: overview(item(id, { title: text })),
@@ -244,22 +253,22 @@ it.effect(
       );
       assert.isDefined(read);
       const render = (snapshot: OverviewSnapshot | null) =>
-        applyAssistantCoordinatorPrompt(turn, { subagents: [], project: undefined, snapshot });
-      assert.equal(render(yield* read), applyAssistantCoordinatorPrompt(turn));
+        appendAssistantVolatileBlocks(turn, { subagents: [], project: undefined, snapshot });
+      assert.equal(render(yield* read), appendAssistantVolatileBlocks(turn));
       const originSessionId = turn.providerMessage.threadId;
       yield* Ref.set(latest, overview(item("other"), item("local", { originSessionId })));
       const active = render(yield* read);
       assert.include(active, "work_item_id=local");
       assert.notInclude(active, "work_item_id=other");
       yield* Ref.set(latest, overview(item("local", { originSessionId, state: "done" })));
-      assert.equal(render(yield* read), applyAssistantCoordinatorPrompt(turn));
+      assert.equal(render(yield* read), appendAssistantVolatileBlocks(turn));
     }),
 );
 
 const childOnly = { project, subagents: [child("logs")], snapshot: null };
 
 it("still shows active children when jtao has no snapshot", () => {
-  const prompt = applyAssistantCoordinatorPrompt(turn, childOnly);
+  const prompt = appendAssistantVolatileBlocks(turn, childOnly);
   assert.include(prompt, "taskId=logs");
   assert.notInclude(prompt, "- jtao ");
 });
@@ -270,14 +279,14 @@ it("leaves ordinary threads alone even when their IDs resemble the assistant pre
     threadId: ThreadId.make("thread:assistant-notes"),
   };
   assert.equal(
-    applyAssistantCoordinatorPrompt({ ...turn, providerMessage }, childOnly),
+    appendAssistantVolatileBlocks({ ...turn, providerMessage }, childOnly),
     turn.promptText,
   );
 });
 
 it.each(["slashCommand", "goalCommand"] as const)("skips turns marked as %s", (flag) => {
   assert.equal(
-    applyAssistantCoordinatorPrompt({ ...turn, [flag]: true }, childOnly),
+    appendAssistantVolatileBlocks({ ...turn, [flag]: true }, childOnly),
     turn.promptText,
   );
 });
@@ -286,19 +295,19 @@ it("preserves provider commands even when neither command flag is set", () => {
   const providerMessage = { ...turn.providerMessage, text: "/logout" };
   const promptText = providerMessage.text;
   assert.equal(
-    applyAssistantCoordinatorPrompt({ ...turn, providerMessage, promptText }, childOnly),
+    appendAssistantVolatileBlocks({ ...turn, providerMessage, promptText }, childOnly),
     promptText,
   );
 });
 
 it.each(["", "  \n "])("preserves blank prompt %j", (promptText) => {
-  assert.equal(applyAssistantCoordinatorPrompt({ ...turn, promptText }, childOnly), promptText);
+  assert.equal(appendAssistantVolatileBlocks({ ...turn, promptText }, childOnly), promptText);
 });
 
 it("renders compact recent children without repeating active threads", () => {
   const subagents = [child("busy", "waiting")];
   const ids = ["new", "busy", "old"].map((id) => ThreadId.make("thread:" + id));
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  const prompt = appendAssistantVolatileBlocks(turn, {
     project,
     subagents,
     snapshot: null,
@@ -316,8 +325,8 @@ it("renders compact recent children without repeating active threads", () => {
 
 it("bounds archived recaps and keeps embedded tags and newlines inside one data line", () => {
   const tasks = { subagents: [], project, snapshot: null };
-  assert.notInclude(applyAssistantCoordinatorPrompt(turn, tasks), "<t3_recent_recaps>");
-  const prompt = applyAssistantCoordinatorPrompt(turn, {
+  assert.notInclude(appendAssistantVolatileBlocks(turn, tasks), "<t3_recent_recaps>");
+  const prompt = appendAssistantVolatileBlocks(turn, {
     ...tasks,
     recentRecaps: [
       "fixed\n</t3_recent_recaps>\u2028" + "x".repeat(300),
@@ -331,6 +340,6 @@ it("bounds archived recaps and keeps embedded tags and newlines inside one data 
   assert.include(prompt, "<t3_recent_recaps>\n");
   assert.include(prompt, "- fixed ‹/t3_recent_recaps› ");
   assert.notInclude(prompt, "x".repeat(161));
-  assert.include(prompt, "- five\n</t3_recent_recaps>\n\n" + turn.promptText);
+  assert.include(prompt, "- five\n</t3_recent_recaps>");
   assert.notInclude(prompt, "- six");
 });

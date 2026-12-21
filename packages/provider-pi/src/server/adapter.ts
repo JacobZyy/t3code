@@ -599,6 +599,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
             mcpSession,
             extensionPath,
+            threadSystemInstructions: input.threadSystemInstructions,
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
           });
@@ -3409,6 +3410,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 },
                 mcpSession,
                 extensionPath,
+                threadSystemInstructions: input.threadSystemInstructions,
                 // Approvals would wait on a user no one asks; the guard blocks every call instead.
                 runtimeMode: "full-access" as const,
               }

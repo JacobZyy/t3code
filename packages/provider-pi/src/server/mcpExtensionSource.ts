@@ -690,8 +690,27 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
+  const role = env("T3_THREAD_ROLE_INSTRUCTIONS");
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);
+  const hasMcp = endpoint !== undefined && token !== undefined;
+  if (role || hasMcp) {
+    pi.on("before_agent_start", (event, ctx) => {
+      if (hasMcp) reconcileDiscovery(ctx);
+      const instructions = [
+        hasMcp ? ORCHESTRATION_INSTRUCTIONS : undefined,
+        hasMcp ? PULL_REQUEST_LINKING_INSTRUCTIONS : undefined,
+        hasMcp && env(BROWSER_TOOLS_ENV) === "1" ? BROWSER_INSTRUCTIONS : undefined,
+        role,
+      ].filter(Boolean).join("\\n\\n");
+      const sections = event.systemPromptOptions?.sections;
+      if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+        sections.t3_code_orchestration = instructions;
+        return undefined;
+      }
+      return { systemPrompt: event.systemPrompt + "\\n\\n" + instructions };
+    });
+  }
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
@@ -860,19 +879,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
     }
-  });
-
-  // Keep guidance in the system prompt so leading slash commands still expand.
-  pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "");
-    const sections = event.systemPromptOptions?.sections;
-    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
-      // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
-      return undefined;
-    }
-    return { systemPrompt: event.systemPrompt + "\\n\\n" + instructions };
   });
 }
 `;

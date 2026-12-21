@@ -91,6 +91,7 @@ const T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS = `## T3 Code interaction mode: Plan
 Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.`;
 
 export interface T3AcpInstructionState {
+  readonly threadSystemInstructions?: string | undefined;
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
@@ -111,7 +112,8 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    input.previousState.toolExposure === input.state.toolExposure
+    input.previousState.toolExposure === input.state.toolExposure &&
+    input.previousState.threadSystemInstructions === input.state.threadSystemInstructions
   ) {
     return input.prompt;
   }
@@ -129,6 +131,10 @@ export function t3AcpPromptWithInstructions(input: {
             : []),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
+      : []),
+    ...(input.state.threadSystemInstructions &&
+    input.previousState?.threadSystemInstructions !== input.state.threadSystemInstructions
+      ? [input.state.threadSystemInstructions]
       : []),
   ];
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
@@ -149,6 +155,7 @@ export function t3OrchestrationPrompt(input: {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
+  readonly threadSystemInstructions?: string | undefined;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
@@ -156,7 +163,11 @@ export function t3OrchestrationPrompt(input: {
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
-  if (!input.hasT3Mcp) return input.prompt;
+  if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  if (!input.hasT3Mcp)
+    return input.threadSystemInstructions
+      ? prependT3OrchestrationInstructions(input.prompt, input.threadSystemInstructions)
+      : input.prompt;
   const instructions = [
     ...(input.orchestrationDelivered
       ? [
@@ -169,6 +180,7 @@ export function t3OrchestrationPrompt(input: {
         ]
       : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
+    input.threadSystemInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
     ? input.prompt

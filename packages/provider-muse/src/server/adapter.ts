@@ -357,6 +357,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       // Only idle host failures can be retried on this runtime.
       let relaunchable = false;
       let nativeSessionId: string | undefined;
+      const deliveredRoleInstructionsBySession = new Set<string>();
       let thread: OrchestrationV2ProviderThread | undefined;
       let hasT3Mcp = false;
       let hasBrowserTools = false;
@@ -1515,6 +1516,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             turn.items.set(item.itemId, item);
             turn.dirty.delete(item.itemId);
             yield* publishItem(turn, item);
+            if (
+              item.kind === "compaction" &&
+              item.status === "completed" &&
+              (!item.outcome || item.outcome === "compacted") &&
+              nativeSessionId
+            )
+              deliveredRoleInstructionsBySession.delete(nativeSessionId);
             if (turn.compact && item.kind === "compaction" && item.status !== "inProgress") {
               yield* finish(
                 turn,
@@ -1938,6 +1946,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           broken = false;
           relaunchable = false;
           thread = undefined;
+          deliveredRoleInstructionsBySession.clear();
           nativeSessionId = undefined;
           yield* updateSession("ready", null);
         }
@@ -2219,6 +2228,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
+            const sessionId = nativeSessionId;
+            const role =
+              sessionId &&
+              !deliveredRoleInstructionsBySession.has(sessionId) &&
+              !turnInput.message.text.trimStart().startsWith("/")
+                ? turnInput.threadSystemInstructions
+                : undefined;
             const result = yield* request(
               "turn/start",
               {
@@ -2235,6 +2251,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                       }) +
                       (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),
                   },
+                  ...(role ? [{ type: "text", text: role }] : []),
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",
@@ -2252,6 +2269,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               );
               return yield* protocolError("Muse admitted the turn under an unexpected identity");
             }
+            if (role && sessionId) deliveredRoleInstructionsBySession.add(sessionId);
           }
         }).pipe(
           Effect.onError((cause) => {

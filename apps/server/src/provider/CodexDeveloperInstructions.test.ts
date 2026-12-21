@@ -3,10 +3,28 @@ import { describe, it } from "vite-plus/test";
 
 import {
   buildCodexAdditionalContext,
+  codexThreadRoleContext,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
 } from "./CodexDeveloperInstructions.ts";
 
 describe("buildCodexAdditionalContext", () => {
+  it("round trips multibyte thread roles below the Codex truncation limit", () => {
+    const role = "中文🦊".repeat(900);
+    const entries = codexThreadRoleContext(role);
+    NodeAssert.deepEqual(Object.keys(entries), [
+      "t3_code_thread_role_01",
+      "t3_code_thread_role_02",
+      "t3_code_thread_role_03",
+    ]);
+    NodeAssert.equal(
+      Object.values(entries)
+        .map((entry) => entry.value)
+        .join(""),
+      role,
+    );
+    for (const entry of Object.values(entries))
+      NodeAssert.ok(Buffer.byteLength(entry.value) <= 3600);
+  });
   describe.each([
     { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
   ])("with runtime $model", (runtime) => {

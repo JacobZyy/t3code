@@ -1,4 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- resolves the fixture agent script at module load and reads its request log from a temp dir
+import {
+  antigravityThreadPrompt,
+  antigravityForkPrompt,
+} from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
@@ -926,7 +930,12 @@ describe("AcpSessionRuntime", () => {
       const listed = yield* runtime.listSessions();
       expect(listed.sessions.map((session) => session.sessionId)).toEqual(["mock-session-1"]);
 
-      const forked = yield* runtime.forkSession(started.sessionId);
+      const forked = yield* runtime.forkSession(
+        started.sessionId,
+        undefined,
+        undefined,
+        "ordinary",
+      );
       expect(forked.sessionId).toBe("mock-session-1-fork");
       yield* runtime.prompt({ prompt: [{ type: "text", text: "on fork" }] });
 
@@ -958,7 +967,17 @@ describe("AcpSessionRuntime", () => {
             ?.payload,
         ).toMatchObject({
           additionalDirectories: ["/tmp/t3-attachments", "/tmp/t3-tracked"],
-          _meta: { negotiated: "0.0.0" },
+          _meta: {
+            negotiated: "0.0.0",
+            antigravity: {
+              systemPrompt: {
+                append:
+                  method === "session/fork"
+                    ? antigravityThreadPrompt()
+                    : antigravityThreadPrompt("assistant"),
+              },
+            },
+          },
         });
       }
     }).pipe(
@@ -974,7 +993,15 @@ describe("AcpSessionRuntime", () => {
           },
           additionalDirectories: ["/tmp/t3-attachments"],
           extraRoots: ["/tmp/t3-tracked"],
-          sessionMeta: (initializeResult) => ({
+          sessionMeta: (initializeResult, target) => ({
+            antigravity: {
+              systemPrompt: {
+                append:
+                  target === undefined
+                    ? antigravityThreadPrompt("assistant")
+                    : antigravityForkPrompt(target),
+              },
+            },
             negotiated: initializeResult.agentInfo?.version ?? "none",
           }),
           cwd: process.cwd(),

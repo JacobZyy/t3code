@@ -20,6 +20,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { staticThreadRoleInstructions } from "../assistantCoordinator.ts";
 import {
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
@@ -161,6 +162,14 @@ interface AntigravityFlavorServices {
   readonly host: ProviderHost.ProviderHost["Service"];
 }
 
+export function antigravityThreadPrompt(role?: string) {
+  return [PULL_REQUEST_LINKING_INSTRUCTIONS, role].filter(Boolean).join("\n\n");
+}
+
+export function antigravityForkPrompt(target: string) {
+  return antigravityThreadPrompt(staticThreadRoleInstructions(target));
+}
+
 export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterV2Options & AntigravityFlavorServices,
 ): AcpAdapterV2Flavor {
@@ -191,7 +200,8 @@ export function makeAntigravityAcpAdapterFlavor(
             ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            sessionSystemPromptAppend: antigravityThreadPrompt(input.threadSystemInstructions),
+            forkSystemPromptAppend: antigravityForkPrompt,
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));
@@ -300,6 +310,7 @@ export function makeAntigravityAcpAdapterFlavor(
     // Antigravity freezes its toolbox per turn, so optional T3 tools run through `tool_call`.
     deferMcpTools: "proxy",
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
+    sessionCarriesThreadSystemInstructions: antigravityAppendsSystemPrompt,
     makeRuntime,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>
       buildAntigravityPrompt({

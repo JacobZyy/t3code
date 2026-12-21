@@ -1,3 +1,4 @@
+import { staticThreadRoleInstructions } from "./assistantCoordinator.ts";
 import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -2523,6 +2524,7 @@ export const layer: Layer.Layer<
         if (prepared === null) return;
         const { providerEventFiber, appContext, shouldStart } = prepared;
         const turnInput = {
+          threadSystemInstructions: staticThreadRoleInstructions(input.run.threadId),
           appThread: input.appThread,
           threadId: input.run.threadId,
           runId: input.run.id,

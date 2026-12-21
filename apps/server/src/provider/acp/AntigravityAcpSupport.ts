@@ -60,6 +60,7 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly clientCapabilities?: AcpSessionRuntime.AcpSessionRuntimeOptions["clientCapabilities"];
   /** Conversational sessions only; helpers and probes leave the system prompt untouched. */
   readonly sessionSystemPromptAppend?: string;
+  readonly forkSystemPromptAppend?: (target: string) => string;
   readonly authMethod?: AntigravityAuthMethod;
   /** Servers the profile's own config already loads; agy keeps a session copy as `<name>_<hash>`. */
   readonly profileMcpNames?: ReadonlyArray<string>;
@@ -150,8 +151,13 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
       // agy 1.5.22 advertises no mcpCapabilities but accepts the user's HTTP MCP servers.
       acceptsUnadvertisedHttpMcp: true,
       clientInfo: { name: "t3-code", title: "T3 Code", version: packageJson.version },
-      sessionMeta: (initializeResult) =>
-        antigravitySessionMeta(initializeResult, input.sessionSystemPromptAppend),
+      sessionMeta: (initializeResult, target) =>
+        antigravitySessionMeta(
+          initializeResult,
+          target === undefined
+            ? input.sessionSystemPromptAppend
+            : input.forkSystemPromptAppend?.(target),
+        ),
       clientCapabilities: {
         ...input.clientCapabilities,
         // Advertising writes swaps the agent's diff edits for whole-file client_edit_file.
@@ -185,8 +191,8 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
       runtime.loadSession(sessionId, options && withoutProfileMcp(options)),
     resumeSession: (sessionId, options) =>
       runtime.resumeSession(sessionId, options && withoutProfileMcp(options)),
-    forkSession: (sessionId, options, meta) =>
-      runtime.forkSession(sessionId, options && withoutProfileMcp(options), meta),
+    forkSession: (sessionId, options, meta, targetThreadId) =>
+      runtime.forkSession(sessionId, options && withoutProfileMcp(options), meta, targetThreadId),
   };
 });
 

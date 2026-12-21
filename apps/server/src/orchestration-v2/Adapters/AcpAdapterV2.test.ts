@@ -999,6 +999,28 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("sends a fallback role once without MCP and restores it after ACP compaction", () =>
+    Effect.gen(function* () {
+      const acp = yield* openAcpHarness({
+        instanceId: ProviderInstanceId.make("acp-role"),
+        threadId: ThreadId.make("thread-acp-role"),
+        flavor: { supportsCompaction: true, normalizeSessionUpdate: normalizeDevinSessionUpdate },
+        runtime: { onPrompt: () => Effect.succeed({ stopReason: "end_turn" as const }) },
+      });
+      const send = Effect.fnUntraced(function* (text: string) {
+        yield* acp.thread.turn(text, { threadSystemInstructions: "assistant-role" });
+        return promptTextBlocks(acp.controller().prompts().at(-1))
+          .map((block) => block.text)
+          .join("\n");
+      });
+      assert.notInclude(yield* send("/help"), "assistant-role");
+      assert.include(yield* send("first"), "assistant-role");
+      assert.notInclude(yield* send("next"), "assistant-role");
+      yield* acp.controller().emitSessionUpdate(u.compact("role-compact", "completed"));
+      assert.include(yield* send("continue"), "assistant-role");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   const assertReinjectedInstructions = (
     blocks: ReadonlyArray<{ type: "text"; text: string }>,
     request: string,

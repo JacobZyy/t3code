@@ -61,7 +61,10 @@ import {
 } from "@t3tools/shared/sidebarRowLayout";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
+import {
+  buildCodexAdditionalContext,
+  codexThreadRoleContext,
+} from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
@@ -1289,8 +1292,6 @@ export const buildMessages = (sample: Sample) => {
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,
-    testCase.setup.assistantCoordinator ? ASSISTANT_COORDINATOR_INSTRUCTIONS : undefined,
-    testCase.setup.bugInvestigation ? BUG_INVESTIGATION_INSTRUCTIONS : undefined,
     context,
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
@@ -3658,8 +3659,22 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) =>
-    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+  const baseFor = (testCase: McpToolUseCase) => {
+    const source = inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    const role = testCase.setup.assistantCoordinator
+      ? ASSISTANT_COORDINATOR_INSTRUCTIONS
+      : testCase.setup.bugInvestigation
+        ? BUG_INVESTIGATION_INSTRUCTIONS
+        : undefined;
+    if (!role) return source;
+    if (!source.codex) return { ...source, system: [...source.system, text(role)] };
+    const messages = Object.entries(codexThreadRoleContext(role)).map(([key, entry]) => ({
+      type: "message",
+      role: "developer",
+      content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+    }));
+    return { ...source, codex: { ...source.codex, input: [...source.codex.input, ...messages] } };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

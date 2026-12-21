@@ -78,6 +78,25 @@ describe("T3 device instructions", () => {
     assert.equal(providerRun(true), "Check the login screen.");
   });
 
+  it("delivers an ACP role without MCP once per uncompacted history", () => {
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp: false,
+      hasBrowserTools: false,
+      hasDeviceTools: false,
+      threadSystemInstructions: "assistant-role",
+    } as const;
+    const send = (prompt: string, compacted = false) =>
+      t3AcpPromptWithInstructions({
+        prompt,
+        state,
+        ...(compacted ? {} : { previousState: state }),
+      });
+    assert.equal(send("/help", true), "/help");
+    assert.include(send("first", true), "assistant-role");
+    assert.equal(send("again"), "again");
+    assert.include(send("after compaction", true), "assistant-role");
+  });
   it("reach ACP agents again when device access changes mid-thread", () => {
     const state = {
       interactionMode: "default",

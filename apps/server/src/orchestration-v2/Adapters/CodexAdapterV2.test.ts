@@ -896,6 +896,25 @@ describe("CodexAdapterV2 session lifecycle & initialize", () => {
 });
 
 describe("CodexAdapterV2 model, approvals, MCP & steering", () => {
+  it.effect("isolates role context across native threads on one app-server without MCP", () =>
+    Effect.gen(function* () {
+      const { harness, thread, controller } = yield* openCodexHarness();
+      yield* thread.turn("delegate", { threadSystemInstructions: "assistant-role" });
+      const child = yield* harness.ensureThread({ threadId: ThreadId.make("thread:child") });
+      yield* child.turn("investigate");
+      const starts = controller
+        .requests()
+        .filter((request) => request.method === "turn/start")
+        .map((request) => request.params);
+      assert.lengthOf(starts, 2);
+      assert.notEqual(
+        thread.currentProviderThread().nativeThreadRef?.nativeId,
+        child.currentProviderThread().nativeThreadRef?.nativeId,
+      );
+      assert.include(JSON.stringify(starts[0]), "assistant-role");
+      assert.notInclude(JSON.stringify(starts[1]), "t3_code_thread_role");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
   // regression: #53556 a resume that moves a thread to another model sends no thread/settings/updated
   it.effect("records the model Codex resumed the thread on over an older settings update", () =>
     Effect.gen(function* () {

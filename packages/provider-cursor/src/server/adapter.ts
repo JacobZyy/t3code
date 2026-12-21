@@ -1145,6 +1145,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           readonly device: boolean;
           readonly browser: boolean;
           readonly backgroundWait: boolean;
+          readonly role: boolean;
           readonly runtime: string | undefined;
         } | null>(null);
         // Servers the team MCP policy rejected, left out of later turns so they skip the failed start.
@@ -2579,6 +2580,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                   device: false,
                   browser: false,
                   backgroundWait: false,
+                  role: false,
                   runtime: undefined,
                 });
                 yield* Ref.update(interruptedPrompt, (current) =>
@@ -2983,6 +2985,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             readonly device: boolean;
             readonly browser: boolean;
             readonly backgroundWait: boolean;
+            readonly role: boolean;
             readonly runtime: string | undefined;
           },
           interrupted: string | undefined,
@@ -3004,6 +3007,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             hasT3Mcp: mcpServers !== undefined,
             hasDeviceTools,
             hasBrowserTools,
+            threadSystemInstructions:
+              delivered.role || rawText.trimStart().startsWith("/")
+                ? undefined
+                : turnInput.threadSystemInstructions,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
             browserInstructionsDelivered: delivered.browser,
@@ -3100,6 +3107,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     device: false,
                     browser: false,
                     backgroundWait: false,
+                    role: false,
                     runtime: undefined,
                   };
             const interrupted = yield* Ref.get(interruptedPrompt);
@@ -3254,9 +3262,13 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               ),
             );
             // A resume sends no new instructions, and a native one still continues the stopped request.
-            if (resume === undefined) {
+            if (
+              resume === undefined &&
+              (compacted || !turnInput.message.text.trimStart().startsWith("/"))
+            ) {
               yield* Ref.set(told, {
                 agent: agent.nativeThreadId,
+                role: !compacted && (delivered.role || !!turnInput.threadSystemInstructions),
                 orchestration: !compacted && (delivered.orchestration || mcpServers !== undefined),
                 device: !compacted && hasDeviceTools,
                 browser: !compacted && hasBrowserTools,
@@ -3818,6 +3830,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     device: false,
                     browser: false,
                     backgroundWait: false,
+                    role: false,
                     runtime: undefined,
                   }),
                   Ref.set(interruptedPrompt, null),
