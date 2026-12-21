@@ -1,3 +1,4 @@
+import { OrchestrationV2TopicCapsule, type TopicId } from "@t3tools/contracts";
 import { CHILD_BUSY_RUN_STATUSES, TERMINAL_TASK_STATUSES } from "./delegatedTaskStatus.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
@@ -798,6 +799,18 @@ export interface ProjectionStoreV2Shape {
     ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
     ProjectionStoreV2Error
   >;
+  readonly listThreadTopics: (
+    threadId: ThreadId,
+  ) => Effect.Effect<readonly OrchestrationV2TopicCapsule[], ProjectionStoreV2Error>;
+  readonly getTopicById: (
+    threadId: ThreadId,
+    id: TopicId,
+  ) => Effect.Effect<OrchestrationV2TopicCapsule | undefined, ProjectionStoreV2Error>;
+  readonly findTopicByEntity: (
+    threadId: ThreadId,
+    field: "workItemIds" | "bugIds" | "childThreadIds" | "anchorItemIds",
+    id: string,
+  ) => Effect.Effect<OrchestrationV2TopicCapsule | undefined, ProjectionStoreV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
@@ -1305,6 +1318,7 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
+    ...(current.topicId && { topicId: current.topicId }),
     ...(next.delegatedCompletion === undefined && current.delegatedCompletion !== undefined
       ? { delegatedCompletion: current.delegatedCompletion }
       : {}),
@@ -1452,6 +1466,15 @@ export function applyToProjection(
                 restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
               }
             : run,
+        ),
+      };
+    case "topic.upserted":
+      return base;
+    case "run.topic-assigned":
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId ? { ...run, topicId: event.payload.topicId } : run,
         ),
       };
     case "run.context-exclusion-updated": {
@@ -1725,6 +1748,7 @@ const encodeThreadPayload = Schema.encodeEffect(
 const encodeThreadUpdatedAt = Schema.encodeEffect(
   OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
 );
+const encodeTopic = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2TopicCapsule));
 const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJsonSchema));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.restartCancelledBackgroundWork),
@@ -3097,6 +3121,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.context-cleared":
             case "thread.context-revision-updated":
             case "thread.guest-share-updated": {
+              if (event.type === "thread.cleared")
+                writes.push(
+                  sql`DELETE FROM orchestration_v2_projection_topics WHERE thread_id=${event.threadId}`,
+                );
               if (event.type === "thread.cleared") {
                 // A runtime can still serve another thread even when this one last updated it.
                 writes.push(sql`
@@ -3256,7 +3284,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   keepRecordedRunOutput(
                     keepRecordedRunField(
                       keepRecordedRunField(
-                        keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                        keepRecordedRunField(
+                          sql`CASE WHEN json_extract(orchestration_v2_projection_runs.payload_json,'$.topicId') IS NULL
+THEN excluded.payload_json
+ELSE json_set(excluded.payload_json,'$.topicId',json_extract(orchestration_v2_projection_runs.payload_json,'$.topicId'),'$.topicRouting',COALESCE(json_extract(orchestration_v2_projection_runs.payload_json,'$.topicRouting'),'automatic'))
+END`,
+                          "$.delegatedCompletion",
+                        ),
                         "$.restartCancelledBackgroundWork",
                       ),
                       "$.explicitQueue",
@@ -3282,6 +3316,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             `);
               break;
             }
+            case "topic.upserted": {
+              const topic = event.payload;
+              writes.push(sql`INSERT INTO orchestration_v2_projection_topics(thread_id,topic_id,status,latest_run_ordinal,payload_json)
+VALUES (${event.threadId},${topic.id},${topic.status},${topic.latestRunOrdinal},${yield* encodeTopic(topic)})
+ON CONFLICT(thread_id,topic_id) DO UPDATE SET status=excluded.status,latest_run_ordinal=excluded.latest_run_ordinal,payload_json=excluded.payload_json`);
+              break;
+            }
+            case "run.topic-assigned":
+              writes.push(
+                sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_set(payload_json,'$.topicId',${event.payload.topicId}) WHERE thread_id=${event.threadId} AND run_id=${event.payload.runId}`,
+              );
+              break;
             case "run.context-exclusion-updated": {
               if (event.payload.runIds.length > 0) {
                 writes.push(
@@ -7800,6 +7846,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
       );
 
+    const decodeTopics = Schema.decodeUnknownEffect(
+      Schema.fromJsonString(OrchestrationV2TopicCapsule),
+    );
+    const listThreadTopics = (threadId: ThreadId) =>
+      sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_topics WHERE thread_id=${threadId} ORDER BY latest_run_ordinal DESC`.pipe(
+        Effect.flatMap((rows) => Effect.forEach(rows, (row) => decodeTopics(row.payload_json))),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+      );
+    const selectTopic = (threadId: ThreadId, filter: Statement.Fragment) =>
+      sql<PayloadRow>`
+SELECT payload_json FROM orchestration_v2_projection_topics WHERE thread_id=${threadId} AND ${filter}
+ORDER BY latest_run_ordinal DESC LIMIT 1`.pipe(
+        Effect.flatMap((rows) => (rows[0] ? decodeTopics(rows[0].payload_json) : Effect.undefined)),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+        NodeSqliteClient.readOnly,
+      );
     const selectThread = (threadId: ThreadId) =>
       sql<PayloadRow>`
         SELECT payload_json FROM orchestration_v2_projection_threads
@@ -13252,6 +13314,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getTurnItem: readOnReader(getTurnItem),
       getMessagesById: readOnReader(getMessagesById),
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
+      listThreadTopics: readOnReader(listThreadTopics),
+      getTopicById: (threadId, id) => selectTopic(threadId, sql`topic_id=${id}`),
+      findTopicByEntity: (threadId, field, id) =>
+        selectTopic(
+          threadId,
+          sql`EXISTS (SELECT 1 FROM json_each(payload_json,${"$." + field}) WHERE value=${id})`,
+        ),
       getThreadRecords: (threadId, fields, filter) =>
         getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
       getRuntimeRequest: readOnReader(getRuntimeRequest),

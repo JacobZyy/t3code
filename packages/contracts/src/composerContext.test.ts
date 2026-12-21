@@ -24,6 +24,7 @@ it("decodes legacy contexts and structured replies with optional headers", () =>
 const base = { version: 1, contextId: "ctx_1" } as const;
 
 const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<string, unknown>> = {
+  topic: { ...base, kind: "topic", label: "Topic", topicId: "topic:t" },
   "work-item": { ...base, kind: "work-item", label: "Task", workItemId: "w1" },
   bug: { ...base, kind: "bug", label: "Issue", bugId: "b1" },
   image: {

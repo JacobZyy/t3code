@@ -218,6 +218,9 @@ interface SentReply {
 const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread | null => {
   switch (event.type) {
     case "thread.cleared":
+    case "topic.upserted":
+    case "run.topic-assigned":
+      return null;
     case "thread.context-cleared":
     case "thread.context-revision-updated":
     case "thread.guest-share-updated":

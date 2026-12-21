@@ -39,7 +39,7 @@ function isSingleCjkToken(token: string): boolean {
   return CJK_TOKEN_RE.test(token) && Array.from(token).length === 1;
 }
 
-function extractKeywords(text: string): Set<string> {
+export function extractKeywords(text: string): Set<string> {
   const words = new Set<string>();
   for (const token of normalizeText(text).match(KEYWORD_TOKEN_RE) ?? []) {
     const chars = Array.from(token);
@@ -319,7 +319,13 @@ export const matchContextTopic = Effect.fn("ContextTopicMatcher.matchContextTopi
   generator?: Generator,
 ) {
   const projection = yield* read(input.threadId, ["runs", "turnItems", "messages"], {
-    turnItemTypes: ["user_message", "assistant_message", "notification", "subagent"],
+    turnItemTypes: [
+      "user_message",
+      "assistant_message",
+      "notification",
+      "subagent",
+      "dynamic_tool",
+    ],
     messageRoles: ["user"],
   });
   return yield* matchCandidates(projection, input.topic, generator);

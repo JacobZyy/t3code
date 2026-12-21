@@ -123,6 +123,7 @@ const make = Effect.gen(function* () {
             source: {
               kind: "background_task",
               workItemId: item.id,
+              ...(item.originTopicId && { originTopicId: item.originTopicId }),
               workspacePath: item.workspacePath,
             },
             outcome,

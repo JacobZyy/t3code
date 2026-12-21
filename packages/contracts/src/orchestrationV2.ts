@@ -1,3 +1,5 @@
+import { TopicId } from "./baseSchemas.ts";
+export { TopicId };
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -587,7 +589,32 @@ export const ThreadGroup = Schema.Struct({
 });
 export type ThreadGroup = typeof ThreadGroup.Type;
 
+export const OrchestrationV2TopicStatus = Schema.Literals([
+  "active",
+  "deferred",
+  "completed",
+  "excluded",
+]);
+export type OrchestrationV2TopicStatus = typeof OrchestrationV2TopicStatus.Type;
+export const OrchestrationV2TopicCapsule = Schema.Struct({
+  id: TopicId,
+  threadId: ThreadId,
+  title: TrimmedNonEmptyString,
+  status: OrchestrationV2TopicStatus,
+  statusBeforeExclude: Schema.optional(Schema.Literals(["active", "deferred", "completed"])),
+  latestRunOrdinal: Schema.Number,
+  updatedAtMs: Schema.Number,
+  summary: Schema.optional(Schema.String),
+  summaryDirty: Schema.optional(Schema.Boolean),
+  workItemIds: Schema.Array(Schema.String),
+  bugIds: Schema.Array(Schema.String),
+  childThreadIds: Schema.Array(ThreadId),
+  evidenceRefs: Schema.Array(Schema.String),
+  anchorItemIds: Schema.Array(TurnItemId),
+});
+export type OrchestrationV2TopicCapsule = typeof OrchestrationV2TopicCapsule.Type;
 export const OrchestrationV2AppThread = Schema.Struct({
+  activeTopicId: Schema.optional(TopicId),
   contextClearedAfterRunOrdinal: Schema.optional(NonNegativeInt),
   contextRevision: Schema.optional(NonNegativeInt),
   ...OrchestrationV2CreationFields,
@@ -931,6 +958,8 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
+  topicId: Schema.optional(TopicId),
+  topicRouting: Schema.optional(Schema.Literals(["explicit", "silent", "automatic"])),
   excludedFromContext: Schema.optional(Schema.Boolean),
   id: RunId,
   threadId: ThreadId,
@@ -1612,6 +1641,7 @@ const CommandNotificationSource = Schema.Struct({ kind: Schema.Literal("command"
 const BackgroundTaskNotificationSource = Schema.Struct({
   kind: Schema.Literal("background_task"),
   workItemId: Schema.optional(TrimmedNonEmptyString),
+  originTopicId: Schema.optional(TopicId),
   workspacePath: Schema.optional(TrimmedNonEmptyString),
 });
 const OrchestrationV2NotificationOutcome = Schema.Literals([
@@ -2525,6 +2555,16 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("topic.upserted"),
+    payload: OrchestrationV2TopicCapsule,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("run.topic-assigned"),
+    payload: Schema.Struct({ runId: RunId, topicId: TopicId }),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.created"),
     payload: OrchestrationV2Run,
   }),
@@ -3421,6 +3461,16 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("topic.upserted"),
+    payload: OrchestrationV2TopicCapsule,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("run.topic-assigned"),
+    payload: Schema.Struct({ runId: RunId, topicId: TopicId }),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.created"),
     payload: OrchestrationV2RunJson,
   }),
@@ -3673,6 +3723,19 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     reason: Schema.Literal("user"),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.topic.upsert"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    topic: OrchestrationV2TopicCapsule,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.topic.set-status"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    topicId: TopicId,
+    status: OrchestrationV2TopicStatus,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.context.clear"),

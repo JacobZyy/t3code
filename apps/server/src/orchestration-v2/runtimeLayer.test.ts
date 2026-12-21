@@ -1,3 +1,6 @@
+import { assignTopic } from "./topicCapsules.ts";
+import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
+import { TopicId, type OrchestrationV2Command } from "@t3tools/contracts";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -4623,6 +4626,224 @@ function contextReplayHarness(cwd: string, finishTurns: boolean) {
 
   return { harnessLayer, deliveredTurns, resumedNativeIds };
 }
+
+it.effect(
+  "keeps coordinator topic membership, slice pagination and exclusion governance in sync",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("context-revision");
+      const { harnessLayer } = contextReplayHarness(cwd, true);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = ThreadId.make("thread:assistant:revision");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("revision-create"),
+          threadId,
+          projectId: ProjectId.make("revision-project"),
+          title: "Context revision",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        const send = Effect.fn(function* (text: string, originTopicId?: TopicId) {
+          const afterSequence = yield* sink.latestSequence({ threadId });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: originTopicId ? "agent" : "user",
+            creationSource: originTopicId ? "server" : "web",
+            ...(originTopicId && {
+              notification: {
+                source: { kind: "background_task" as const, originTopicId, workItemId: "task" },
+                summary: text,
+                outcome: "completed" as const,
+              },
+            }),
+            commandId: CommandId.make(text),
+            threadId,
+            messageId: MessageId.make(text),
+            text,
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: originTopicId ? "queue_after_active" : "start_immediately" },
+          });
+          yield* worker.drain();
+          yield* sink.stream({ threadId, afterSequence }).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.payload.userMessageId === text &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+          );
+          yield* worker.drain();
+          return yield* orchestrator.getThreadProjection(threadId);
+        });
+
+        const first = yield* send("review project tests");
+        const a = first.runs[0]!;
+        const id = a.topicId!;
+        assert.isDefined(id);
+        assert.equal(first.thread.activeTopicId, id);
+        const second = yield* send("继续");
+        const b = second.runs[1]!;
+        assert.equal(b.topicId, id);
+        const slice = buildRelatedContextSlice(second, { topicId: id, limitRuns: 1 });
+        assert.deepEqual(slice.eligibleRunIds, [a.id, b.id]);
+        assert.equal(slice.currentContextActiveCount, 2);
+        assert.isTrue(slice.hasMoreEarlier);
+        assert.equal(slice.nextBeforeRunOrdinal, b.ordinal);
+        assert.equal(
+          buildRelatedContextSlice(second, { runId: b.id, beforeRunOrdinal: b.ordinal }).runs[0]
+            ?.id,
+          a.id,
+        );
+        assert.equal(slice.latestReplyTarget?.runId, b.id);
+        const topic = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+        const late = TopicId.make("topic:late");
+        yield* orchestrator.dispatch({
+          type: "thread.topic.upsert",
+          threadId,
+          commandId: CommandId.make("late"),
+          syncRunId: a.id,
+          distilled: true,
+          revision: 0,
+          topic: { ...topic, id: late },
+        });
+        assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId, id);
+        yield* orchestrator.dispatch({
+          type: "thread.topic.upsert",
+          threadId,
+          commandId: CommandId.make("summary"),
+          topic: { ...topic, summary: "sensitive" },
+        });
+        const exclude = (key: string, excluded: boolean, expandReplyChain = false) =>
+          orchestrator.dispatch({
+            type: "thread.context.set-runs-excluded",
+            threadId,
+            commandId: CommandId.make(key),
+            runIds: [a.id],
+            excluded,
+            expandReplyChain,
+          });
+        yield* exclude("partial", true);
+        const partial = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+        assert.equal(partial.status, "active");
+        assert.isTrue(partial.summaryDirty);
+        assert.isUndefined(partial.summary);
+        assert.isFalse(first.turnItems.some((i) => partial.anchorItemIds.includes(i.id)));
+        yield* exclude("full", true, true);
+        const full = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+        assert.equal(full.status, "excluded");
+        assert.equal(full.statusBeforeExclude, "active");
+        yield* exclude("restore", false, true);
+        assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
+        const split = TopicId.make("topic:split");
+        const refine = (key: string, destination: TopicId) =>
+          orchestrator.dispatch({
+            type: "thread.topic.upsert",
+            threadId,
+            commandId: CommandId.make(key),
+            syncRunId: b.id,
+            distilled: true,
+            revision: restored.thread.contextRevision ?? 0,
+            topic: { ...topic, id: destination, summary: "tests", anchorItemIds: [] },
+          });
+        const restored = yield* orchestrator.getThreadProjection(threadId);
+        yield* orchestrator.dispatch({
+          type: "thread.topic.set-status",
+          threadId,
+          commandId: CommandId.make("activate"),
+          topicId: id,
+          status: "active",
+        });
+        yield* refine("split", split);
+        const separated = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(separated.runs[1]?.topicId, split);
+        assert.equal(separated.thread.activeTopicId, split);
+        const switched = yield* send("换个话题，聊聊发布");
+        assert.notEqual(switched.thread.activeTopicId, id);
+        const callback = yield* send("task done", id);
+        assert.equal(callback.runs.at(-1)?.topicId, id);
+        assert.equal(callback.thread.activeTopicId, switched.thread.activeTopicId);
+        yield* orchestrator.dispatch({
+          type: "thread.context.clear",
+          threadId,
+          commandId: CommandId.make("clear-topics"),
+        });
+        const cleared = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(cleared.thread.activeTopicId);
+        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 2);
+        assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "excluded");
+      }).pipe(Effect.provide(harnessLayer));
+    }),
+);
+
+it("routes replies before chips, callbacks before reset, and free text by continuity", () => {
+  const threadId = ThreadId.make("thread:assistant:priority");
+  const run = { id: RunId.make("new"), threadId, ordinal: 3 } as OrchestrationV2Run;
+  const active = TopicId.make("topic:active"),
+    other = TopicId.make("topic:other");
+  const topics = [active, other].map((id) => ({
+    id,
+    threadId,
+    title: "review project tests",
+    updatedAtMs: 0,
+    latestRunOrdinal: 1,
+    status: id === active ? ("active" as const) : ("completed" as const),
+    workItemIds: id === other ? ["task"] : [],
+    anchorItemIds: [],
+    childThreadIds: [],
+    bugIds: [],
+    evidenceRefs: [],
+  }));
+  const previous = { ...run, id: RunId.make("previous"), topicId: other };
+  const route = (data: object) =>
+    assignTopic(
+      { text: "继续", ...data } as Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+      run,
+      topics,
+      active,
+      [previous],
+      [],
+      15000000,
+    );
+  const reply = route({
+    context: {
+      records: [
+        { kind: "topic", topicId: active },
+        { kind: "response", itemId: "missing", targetRunId: previous.id },
+      ],
+    },
+  });
+  assert.equal(reply.topic.id, other);
+  assert.equal(reply.topic.status, "active");
+  assert.equal(
+    route({ context: { records: [{ kind: "work-item", workItemId: "task" }] } }).topic.id,
+    other,
+  );
+  for (const data of [
+    { notification: { source: { kind: "background_task", originTopicId: other } } },
+    { manualContinuationOfRunId: previous.id },
+    { delegatedCompletion: { parentRunId: previous.id } },
+  ]) {
+    const callback = route({ ...data, freshContext: true });
+    assert.isTrue(callback.silent);
+    assert.equal(callback.topic.id, other);
+  }
+  assert.notEqual(route({ freshContext: true }).topic.id, active);
+  for (const text of ["好", "继续", "确认", "方案1", "review the tests"])
+    assert.equal(route({ text }).topic.id, active);
+  for (const text of ["换个话题 review", "prepare unrelated slides"])
+    assert.notEqual(route({ text }).topic.id, active);
+});
 
 it.effect("reuses rebuilt provider context after an adapter update omits the revision", () =>
   Effect.gen(function* () {

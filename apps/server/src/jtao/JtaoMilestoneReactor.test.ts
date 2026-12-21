@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { type OrchestrationV2ServerCommand, ThreadId } from "@t3tools/contracts";
+import { type OrchestrationV2ServerCommand, TopicId, ThreadId } from "@t3tools/contracts";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -96,7 +96,10 @@ it.effect(
         item("push", "running"),
         item("local", "running"),
       );
-      const push = item("push", "done", { commit: { integrated: true, pushed: false } });
+      const push = item("push", "done", {
+        originTopicId: TopicId.make("topic:push"),
+        commit: { integrated: true, pushed: false },
+      });
       const local = item("local", "done", { canPush: true, deliveryMode: "local_only" });
       const commands = yield* replay([
         baseline,
@@ -114,7 +117,12 @@ it.effect(
         creationSource: "server",
         text: expect.stringContaining("[to_push]"),
         notification: {
-          source: { kind: "background_task", workItemId: "push", workspacePath: "/repo" },
+          source: {
+            kind: "background_task",
+            originTopicId: "topic:push",
+            workItemId: "push",
+            workspacePath: "/repo",
+          },
           outcome: "completed",
           summary: expect.stringContaining("Update API"),
         },

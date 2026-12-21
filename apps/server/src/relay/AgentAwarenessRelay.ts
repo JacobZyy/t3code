@@ -117,6 +117,8 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "run.background-work-cancelled":
+    case "topic.upserted":
+    case "run.topic-assigned":
     case "run.context-exclusion-updated":
     case "run.output-submitted":
     case "run-attempt.created":

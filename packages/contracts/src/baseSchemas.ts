@@ -328,6 +328,11 @@ export const MessageId = makeEntityId("MessageId");
 export type MessageId = typeof MessageId.Type;
 export const TurnId = makeEntityId("TurnId");
 export type TurnId = typeof TurnId.Type;
+export const TopicId = Schema.String.check(
+  Schema.isPattern(/^topic:[^\s]+$/),
+  Schema.isMaxLength(256),
+).pipe(Schema.brand("TopicId"));
+export type TopicId = typeof TopicId.Type;
 export const RunId = makeEntityId("RunId");
 export type RunId = typeof RunId.Type;
 export const RunAttemptId = makeEntityId("RunAttemptId");

@@ -819,6 +819,23 @@ const make = Effect.gen(function* () {
   const getRelatedContextSlice = Effect.fn(
     "orchestrationV2.threadManagement.getRelatedContextSlice",
   )(function* (threadId: ThreadId, query: RelatedContextQuery) {
+    if (query.topicsOnly)
+      return {
+        topics: yield* orchestrator.listThreadTopics(threadId),
+        runs: [],
+        turnItems: [],
+        anchors: [],
+        totalRunCount: 0,
+        truncated: false,
+        contextBoundaryOrdinal: 0,
+        eligibleRunIds: [],
+        currentContextActiveCount: 0,
+        currentContextExcludedCount: 0,
+        clearedHistoryRunCount: 0,
+        hasMoreEarlier: false,
+        bodyTruncated: false,
+        hasMissingReferences: false,
+      };
     const { projection } = yield* getThreadSnapshot(threadId);
     return buildRelatedContextSlice(projection, query);
   }, transcriptExportPermits.withPermits(1));

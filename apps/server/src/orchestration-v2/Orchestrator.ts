@@ -1,3 +1,4 @@
+import { assignTopic, governTopic, collectTopicEvidence } from "./topicCapsules.ts";
 import {
   CHILD_BUSY_RUN_STATUSES,
   isTerminalTaskStatus,
@@ -505,7 +506,15 @@ type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run
   readonly allowAlreadySettled?: true;
 };
 export type DispatchCommand =
-  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" | "message.dispatch" }>
+  | Exclude<
+      OrchestrationV2ServerCommand,
+      { readonly type: "run.interrupt" | "message.dispatch" | "thread.topic.upsert" }
+    >
+  | (Extract<OrchestrationV2Command, { type: "thread.topic.upsert" }> & {
+      readonly syncRunId?: RunId;
+      readonly distilled?: boolean;
+      readonly revision?: number;
+    })
   | (Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }> & {
       readonly childConstraints?: ChildConstraints;
     })
@@ -621,6 +630,12 @@ export interface OrchestratorV2Shape {
   readonly getCheckpointContext: (
     threadId: ThreadId,
   ) => Effect.Effect<ProjectionCheckpointContext, OrchestratorV2Error>;
+  readonly listThreadTopics: (
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    readonly import("@t3tools/contracts").OrchestrationV2TopicCapsule[],
+    OrchestratorV2Error
+  >;
   readonly getThreadSnapshot: (threadId: ThreadId) => Effect.Effect<
     {
       readonly schemaVersion: number;
@@ -780,6 +795,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
     case "thread.clear":
+    case "thread.topic.set-status":
+    case "thread.topic.upsert":
     case "thread.context.clear":
     case "thread.context.set-runs-excluded":
     case "thread.archive":
@@ -6790,7 +6807,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ["runs", "providerThreads", "providerSessions", "turnItems", "messages"],
           {
             turnItemTypes: isSetRunsExcluded
-              ? ["user_message", "assistant_message", "notification", "subagent"]
+              ? ["user_message", "assistant_message", "notification", "subagent", "dynamic_tool"]
               : [],
             messageRoles: isSetRunsExcluded ? ["user"] : [],
           },
@@ -6854,10 +6871,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         currentClearedAfter ?? 0,
       );
       if (currentClearedAfter !== undefined && afterRunOrdinal <= currentClearedAfter) return;
+      for (const topic of yield* projectionStore
+        .listThreadTopics(command.threadId)
+        .pipe(mapDispatchError(command))) {
+        if (topic.latestRunOrdinal <= afterRunOrdinal)
+          yield* send({
+            ...base,
+            type: "topic.upserted",
+            payload: governTopic(topic, [], [], afterRunOrdinal + 1),
+          });
+      }
       yield* send({
         ...base,
         type: "thread.context-cleared",
-        payload: { ...updated, contextClearedAfterRunOrdinal: afterRunOrdinal },
+        payload: {
+          ...updated,
+          activeTopicId: undefined,
+          contextClearedAfterRunOrdinal: afterRunOrdinal,
+        },
       });
       yield* send({
         ...base,
@@ -6924,7 +6955,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         excluded: command.excluded,
       },
     });
-    yield* send({ ...base, type: "thread.context-revision-updated", payload: updated });
+    const affected = new Set(changes.flatMap((r) => (r.topicId ? [r.topicId] : [])));
+    const changed = new Set(runIds);
+    const nextRuns = runs.map((r) =>
+      changed.has(r.id) ? { ...r, excludedFromContext: command.excluded } : r,
+    );
+    let activeTopicId = updated.activeTopicId;
+    if (affected.size)
+      for (const topic of yield* projectionStore
+        .listThreadTopics(command.threadId)
+        .pipe(mapDispatchError(command))) {
+        if (!affected.has(topic.id)) continue;
+        const payload = governTopic(topic, nextRuns, projection.turnItems, boundary);
+        if (payload.status === "excluded" && activeTopicId === topic.id) activeTopicId = undefined;
+        yield* send({ ...base, type: "topic.upserted", payload });
+      }
+    yield* send({
+      ...base,
+      type: "thread.context-revision-updated",
+      payload: { ...updated, activeTopicId },
+    });
 
     yield* detach();
   });
@@ -18728,7 +18778,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }).pipe(mapDispatchError(command));
         yield* Ref.update(events, (current) => [...current, ...cleanup.events]);
         yield* Ref.update(effects, (current) => [...current, ...cleanup.effects]);
-        const { contextClearedAfterRunOrdinal: _boundary, ...thread } = updated;
+        const {
+          contextClearedAfterRunOrdinal: _boundary,
+          activeTopicId: _topic,
+          ...thread
+        } = updated;
         yield* send({
           ...base,
           type: "thread.cleared",
@@ -18740,6 +18794,129 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             titleRegeneration: null,
           },
         });
+        break;
+      }
+      case "thread.topic.upsert":
+      case "thread.topic.set-status": {
+        const { threadId } = command;
+        const syncing = command.type === "thread.topic.upsert" && command.syncRunId;
+        const { thread, runs, turnItems } = yield* projectionStore
+          .getThreadRecords(
+            threadId,
+            ["runs", "turnItems"],
+            syncing
+              ? {
+                  turnItemTypes: [
+                    "user_message",
+                    "assistant_message",
+                    "notification",
+                    "subagent",
+                    "dynamic_tool",
+                  ],
+                }
+              : { runIds: [], turnItemTypes: [] },
+          )
+          .pipe(mapDispatchError(command));
+        const topics = yield* projectionStore
+          .listThreadTopics(threadId)
+          .pipe(mapDispatchError(command));
+        const id = command.type === "thread.topic.upsert" ? command.topic.id : command.topicId;
+        const current = topics.find((t) => t.id === id);
+        const now = yield* DateTime.now;
+        const base = { threadId, providerInstanceId: thread.providerInstanceId, occurredAt: now };
+        const send = emit(events, command);
+        let topic =
+          command.type === "thread.topic.upsert"
+            ? command.topic
+            : current && { ...current, status: command.status };
+        if (!topic || topic.threadId !== threadId || thread.deletedAt !== null)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Invalid thread topic.",
+          });
+        let activate = topic.status === "active";
+        if (command.type === "thread.topic.upsert" && command.syncRunId) {
+          const run = runs.find((r) => r.id === command.syncRunId);
+          const boundary = contextBoundaryOrdinal({ thread, runs, turnItems });
+          if (
+            !run ||
+            !isContextEligibleRun(run, boundary) ||
+            run.excludedFromContext ||
+            !run.topicId
+          )
+            break;
+          const source = topics.find((t) => t.id === run.topicId);
+          if (!source || source.status === "excluded") break;
+          activate = false;
+          if (command.distilled) {
+            const threadLatestUserRunOrdinal = runs.reduce(
+              (max, r) =>
+                r.topicRouting === "silent" || r.status === "rolled_back"
+                  ? max
+                  : Math.max(max, r.ordinal),
+              0,
+            );
+            if (
+              run.ordinal !== threadLatestUserRunOrdinal ||
+              thread.activeTopicId !== source.id ||
+              run.topicRouting !== "automatic" ||
+              command.revision !== (thread.contextRevision ?? 0) ||
+              current?.status === "excluded" ||
+              (current?.summaryDirty && current.id !== source.id)
+            )
+              break;
+            if (id !== source.id) {
+              const rest = runs.filter((r) => r.id !== run.id);
+              const latest = rest.reduce(
+                (n, r) => (r.topicId === source.id ? Math.max(n, r.ordinal) : n),
+                0,
+              );
+              yield* send({
+                ...base,
+                type: "topic.upserted",
+                payload: governTopic(
+                  { ...source, latestRunOrdinal: latest },
+                  rest,
+                  turnItems,
+                  boundary,
+                ),
+              });
+              yield* send({
+                ...base,
+                type: "run.topic-assigned",
+                runId: run.id,
+                payload: { runId: run.id, topicId: id },
+              });
+              activate = true;
+            }
+            topic = {
+              ...(current ?? topic),
+              updatedAtMs: Math.max(topic.updatedAtMs, current?.updatedAtMs ?? 0),
+              summary: topic.summary,
+              summaryDirty: false,
+              status: "active",
+              latestRunOrdinal: Math.max(current?.latestRunOrdinal ?? 0, run.ordinal),
+            };
+          } else topic = source;
+          topic = collectTopicEvidence(
+            topic,
+            turnItems.filter((i) => i.runId === run.id),
+          );
+        } else if (current?.summaryDirty)
+          topic = { ...topic, summaryDirty: true, summary: undefined };
+        yield* send({ ...base, type: "topic.upserted", payload: topic });
+        const activeTopicId = activate
+          ? id
+          : thread.activeTopicId === id && topic.status !== "active"
+            ? undefined
+            : thread.activeTopicId;
+        if (activeTopicId !== thread.activeTopicId)
+          yield* send({
+            ...base,
+            type: "thread.metadata-updated",
+            payload: { ...thread, activeTopicId, updatedAt: now },
+          });
         break;
       }
       case "thread.context.clear":
@@ -18824,6 +19001,92 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        if (isAssistantCoordinatorThreadId(command.threadId)) {
+          const pending = yield* Ref.get(events);
+          const created = pending.find((e) => e.type === "run.created" && e.threadId === thread.id);
+          if (created?.type === "run.created") {
+            const records = dispatched.context?.records ?? [];
+            const needsLookup =
+              dispatched.notification ||
+              dispatched.delegatedCompletion ||
+              dispatched.restartContinuationOfRunId ||
+              dispatched.manualContinuationOfRunId ||
+              dispatched.usageLimitContinuationOfRunId ||
+              dispatched.steerFollowUpOfRunId ||
+              records.some((r) =>
+                ["work-item", "bug", "thread", "topic", "response"].includes(r.kind),
+              );
+            const topics = needsLookup
+              ? yield* projectionStore.listThreadTopics(thread.id).pipe(mapDispatchError(command))
+              : thread.activeTopicId
+                ? yield* projectionStore.getTopicById(thread.id, thread.activeTopicId).pipe(
+                    Effect.map((t) => (t ? [t] : [])),
+                    mapDispatchError(command),
+                  )
+                : [];
+            const { runs, turnItems } = needsLookup
+              ? yield* projectionStore
+                  .getThreadRecords(thread.id, ["runs", "turnItems"], {
+                    turnItemTypes: records.some((r) => r.kind === "response")
+                      ? ["user_message", "assistant_message"]
+                      : [],
+                  })
+                  .pipe(mapDispatchError(command))
+              : { runs: [], turnItems: [] };
+            const items = pending.flatMap((e) =>
+              e.type === "turn-item.updated" ? [e.payload] : [],
+            );
+            const { topic, silent, explicit } = assignTopic(
+              dispatched,
+              created.payload,
+              topics,
+              thread.activeTopicId,
+              runs,
+              [...turnItems, ...items],
+              DateTime.toEpochMillis(created.occurredAt),
+            );
+            const base = {
+              threadId: thread.id,
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: created.occurredAt,
+            };
+            const send = emit(events, command);
+            yield* Ref.update(events, (list) =>
+              list.map((e) =>
+                e.type === "run.created" && e.payload.id === created.payload.id
+                  ? {
+                      ...e,
+                      payload: {
+                        ...e.payload,
+                        topicId: topic.id,
+                        topicRouting: silent ? "silent" : explicit ? "explicit" : "automatic",
+                      },
+                    }
+                  : e,
+              ),
+            );
+            yield* send({ ...base, type: "topic.upserted", payload: topic });
+            yield* send({
+              ...base,
+              type: "run.topic-assigned",
+              runId: created.payload.id,
+              payload: { runId: created.payload.id, topicId: topic.id },
+            });
+            if (!silent && thread.activeTopicId !== topic.id) {
+              const latest =
+                pending
+                  .flatMap((e) =>
+                    e.threadId === thread.id && "lineage" in e.payload ? [e.payload] : [],
+                  )
+                  .at(-1) ?? thread;
+              yield* send({
+                ...base,
+                type: "thread.metadata-updated",
+                payload: { ...latest, activeTopicId: topic.id, updatedAt: created.occurredAt },
+              });
+            }
+          }
+        }
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
@@ -19306,6 +19569,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
           // Concurrent clients may already have cleared context or set the requested exclusion state.
+          command.type === "thread.topic.upsert" ||
           command.type === "thread.context.clear" ||
           command.type === "thread.context.set-runs-excluded" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
@@ -20517,6 +20781,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getCheckpointContext(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
+    listThreadTopics: Effect.fn("OrchestratorV2.listThreadTopics")((threadId) =>
+      projectionStore
+        .listThreadTopics(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+    ),
     getThreadSnapshot: Effect.fn("OrchestratorV2.getThreadSnapshot")(function (threadId) {
       return projectionStore
         .getThreadSnapshot(threadId)

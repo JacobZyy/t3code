@@ -410,7 +410,10 @@ export function applyOrchestrationV2ProjectionEvent(
         known?.excludedFromContext === undefined
           ? lifecycle
           : { ...lifecycle, excludedFromContext: known.excludedFromContext };
-      const next = { ...base, runs: upsertEntity(base.runs, run) };
+      const next = {
+        ...base,
+        runs: upsertEntity(base.runs, known?.topicId ? { ...run, topicId: known.topicId } : run),
+      };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";
       return wasQueued && event.payload.status !== "queued"
@@ -427,6 +430,15 @@ export function applyOrchestrationV2ProjectionEvent(
                 restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
               }
             : run,
+        ),
+      };
+    case "topic.upserted":
+      return base;
+    case "run.topic-assigned":
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId ? { ...run, topicId: event.payload.topicId } : run,
         ),
       };
     case "run.context-exclusion-updated": {

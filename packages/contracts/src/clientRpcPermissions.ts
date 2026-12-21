@@ -126,6 +126,14 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === ORCHESTRATION_V2_WS_METHODS.dispatchCommand &&
+    input &&
+    typeof input === "object" &&
+    "type" in input &&
+    (input.type === "thread.topic.upsert" || input.type === "thread.topic.set-status")
+  )
+    return [AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

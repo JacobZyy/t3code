@@ -13,6 +13,10 @@ export interface ContextPresentationDefinition {
 
 const DEFINITIONS = [
   {
+    kind: "topic",
+    capabilities: { details: "tooltip", expanded: "none", defaultDraftView: "compact" },
+  },
+  {
     kind: "work-item",
     capabilities: { details: "tooltip", expanded: "none", defaultDraftView: "compact" },
   },

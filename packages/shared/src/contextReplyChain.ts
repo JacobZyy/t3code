@@ -28,6 +28,7 @@ export type ContextReplyChainProjection = Pick<OrchestrationV2ThreadProjection, 
   };
 
 export interface ContextReplyChainIndex {
+  readonly missingRunIds: ReadonlySet<RunId>;
   readonly runByGroup: ReadonlyMap<string, RunId>;
   readonly componentIdByRunId: ReadonlyMap<RunId, string>;
   readonly membersByComponentId: ReadonlyMap<string, readonly RunId[]>;
@@ -87,28 +88,56 @@ function toolWorkItemId(value: unknown, generic = false, depth = 0): string | un
   return undefined;
 }
 
+export function dynamicWorkItemId(
+  item: Extract<OrchestrationV2ThreadProjection["turnItems"][number], { type: "dynamic_tool" }>,
+) {
+  if (!/(?:^|__|[./:])(?:scheduler|workflow)_/.test(item.toolName ?? "")) return;
+  return (
+    toolWorkItemId(item.input) ??
+    toolWorkItemId(item.output) ??
+    (/(?:^|__|[./:])workflow_work_create$/.test(item.toolName ?? "")
+      ? toolWorkItemId(item.output, true)
+      : undefined)
+  );
+}
 export function collectRelatedContextRuns(
   projection: ContextReplyChainProjection,
   query: RelatedContextQuery,
   boundary = 0,
-): RunId[] {
+) {
+  return relatedContextSelection(projection, query, boundary).ids;
+}
+export function relatedContextSelection(
+  projection: ContextReplyChainProjection,
+  query: RelatedContextQuery,
+  boundary = 0,
+) {
+  let missing = false;
   const index = buildContextReplyChainIndex(projection, boundary);
   const seeds: RunId[] = [];
   const add = (key: string) => {
     const id = index.runByGroup.get(key);
     if (id) seeds.push(id);
+    else missing = true;
   };
+  if (query.runId) {
+    seeds.push(query.runId);
+    if (!index.componentIdByRunId.has(query.runId)) missing = true;
+  }
+  if (query.topicId) add("topic:" + query.topicId);
   if (query.workItemId) add("work:" + query.workItemId);
   for (const id of query.workItemIds ?? []) add("work:" + id);
   if (query.bugId) add("bug:" + query.bugId);
   for (const id of query.childThreadIds ?? []) add("child:" + id);
-  return index.expand(seeds);
+  const ids = index.expand(seeds);
+  return { ids, hasMissingReferences: missing || ids.some((id) => index.missingRunIds.has(id)) };
 }
 
 export function buildContextReplyChainIndex(
   projection: ContextReplyChainProjection,
   boundary: number,
 ): ContextReplyChainIndex {
+  const missingRunIds = new Set<RunId>();
   const edges = new Map<RunId, RunId[]>();
   const orderByRunId = new Map<RunId, number>();
   const excludedByRunId = new Set<RunId>();
@@ -120,6 +149,7 @@ export function buildContextReplyChainIndex(
     if (run.excludedFromContext) excludedByRunId.add(run.id);
   }
   const link = (a: RunId, b: RunId | null | undefined) => {
+    if (b && edges.has(a) && !edges.has(b)) missingRunIds.add(a);
     if (!b || a === b || !edges.has(a) || !edges.has(b)) return;
     edges.get(a)?.push(b);
     edges.get(b)?.push(a);
@@ -133,23 +163,34 @@ export function buildContextReplyChainIndex(
     link(run.id, run.usageLimitContinuationOfRunId);
     link(run.id, run.steerWhenReadyRunId);
     const delivery = run.delegatedCompletion?.delivery;
-    if (delivery) link(run.id, byMessage.get(delivery.messageId));
+    if (delivery) {
+      const target = byMessage.get(delivery.messageId);
+      if (!target) missingRunIds.add(run.id);
+      link(run.id, target);
+    }
   }
   const groups = new Map<string, RunId>();
   const group = (key: string, id: RunId) => {
     link(id, groups.get(key));
     groups.set(key, id);
   };
+  for (const run of projection.runs)
+    if (run.topicId && edges.has(run.id)) group("topic:" + run.topicId, run.id);
   const linkCitations = (
     id: RunId,
     context: OrchestrationV2ThreadProjection["messages"][number]["context"],
   ) => {
     for (const record of context?.records ?? []) {
+      if (record.kind === "topic" && "topicId" in record) group("topic:" + record.topicId, id);
+      if (record.kind === "thread" && "threadId" in record) group("child:" + record.threadId, id);
       if (record.kind === "work-item" && "workItemId" in record)
         group("work:" + record.workItemId, id);
       if (record.kind === "bug" && "bugId" in record) group("bug:" + record.bugId, id);
-      if (record.kind === "response" && "itemId" in record)
-        link(id, byItem.get(record.itemId) ?? record.targetRunId);
+      if (record.kind === "response" && "itemId" in record) {
+        const target = byItem.get(record.itemId) ?? record.targetRunId;
+        if (!byItem.has(record.itemId)) missingRunIds.add(id);
+        link(id, target);
+      }
     }
   };
   for (const message of projection.messages ?? []) {
@@ -164,22 +205,16 @@ export function buildContextReplyChainIndex(
       link(id, byMessage.get(item.messageId));
       linkCitations(id, item.context);
     }
-    if (
-      item.type === "dynamic_tool" &&
-      /(?:^|__|[./:])(?:scheduler|workflow)_/.test(item.toolName ?? "")
-    ) {
-      const workItemId =
-        toolWorkItemId(item.input) ??
-        toolWorkItemId(item.output) ??
-        (/(?:^|__|[./:])workflow_work_create$/.test(item.toolName ?? "")
-          ? toolWorkItemId(item.output, true)
-          : undefined);
+    if (item.type === "dynamic_tool") {
+      const workItemId = dynamicWorkItemId(item);
       if (workItemId) group("work:" + workItemId, id);
     }
     if (item.type === "subagent" && item.childThreadId) group("child:" + item.childThreadId, id);
     if (item.type === "notification") {
       link(id, item.sourceRunId);
       const source = item.source;
+      if (source.kind === "background_task" && source.originTopicId)
+        group("topic:" + source.originTopicId, id);
       const key =
         source.kind === "background_task" && source.workItemId
           ? "work:" + source.workItemId
@@ -274,6 +309,7 @@ export function buildContextReplyChainIndex(
   };
 
   return {
+    missingRunIds,
     runByGroup: groups,
     componentIdByRunId,
     membersByComponentId,

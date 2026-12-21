@@ -293,6 +293,7 @@ export const make = Effect.gen(function* () {
       ignoredFileSearch: true,
       triage: true,
       oneTimeSchedules: true,
+      topicCapsules: true,
       immediateContextClear: true,
       contextExclusion: true,
       freshContext: true,

@@ -1,3 +1,4 @@
+import { TopicId } from "./baseSchemas.ts";
 import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -32,6 +33,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "topic",
   "work-item",
   "bug",
 ] as const;
@@ -231,6 +233,13 @@ export type SkillContextRecord = typeof SkillContextRecord.Type;
 
 const AssociationId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 
+export const TopicContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("topic"),
+  topicId: TopicId,
+  title: Schema.optional(ShortString),
+});
+export type TopicContextRecord = typeof TopicContextRecord.Type;
 export const WorkItemContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("work-item"),
@@ -327,6 +336,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  TopicContextRecord,
   WorkItemContextRecord,
   BugContextRecord,
 ]);

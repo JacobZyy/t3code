@@ -103,6 +103,8 @@ import {
   OrchestrationV2ThreadBoundedSnapshot,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
+  TopicId,
+  OrchestrationV2TopicCapsule,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   OrchestrationV2ThreadTranscript,
@@ -833,6 +835,11 @@ const EnvironmentOrchestrationThreadHistoryErrors = [
 const RelatedId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const RelatedIds = Schema.Array(RelatedId).check(Schema.isMaxLength(128));
 export const RelatedContextQuery = Schema.Struct({
+  runId: Schema.optionalKey(RunId),
+  topicId: Schema.optionalKey(TopicId),
+  topicsOnly: Schema.optionalKey(Schema.Boolean),
+  beforeRunOrdinal: Schema.optionalKey(Schema.Int),
+  limitRuns: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   workItemId: Schema.optionalKey(RelatedId),
   workItemIds: Schema.optionalKey(RelatedIds),
   bugId: Schema.optionalKey(RelatedId),
@@ -842,6 +849,25 @@ export type RelatedContextQuery = typeof RelatedContextQuery.Type;
 
 export const RELATED_RESPONSE_PREVIEW_LENGTH = 512;
 export const RelatedContextSlice = Schema.Struct({
+  topics: Schema.optionalKey(Schema.Array(OrchestrationV2TopicCapsule)),
+  contextBoundaryOrdinal: Schema.Number,
+  eligibleRunIds: Schema.Array(RunId),
+  currentContextActiveCount: Schema.Number,
+  currentContextExcludedCount: Schema.Number,
+  clearedHistoryRunCount: Schema.Number,
+  hasMoreEarlier: Schema.Boolean,
+  nextBeforeRunOrdinal: Schema.optionalKey(Schema.Number),
+  bodyTruncated: Schema.Boolean,
+  hasMissingReferences: Schema.Boolean,
+  latestReplyTarget: Schema.optionalKey(
+    Schema.Struct({
+      id: TurnItemId,
+      messageId: MessageId,
+      runId: RunId,
+      text: Schema.String,
+      type: Schema.Literals(["assistant_message", "user_message"]),
+    }),
+  ),
   latestResponse: Schema.optionalKey(
     Schema.Struct({
       id: TurnItemId.check(Schema.isMaxLength(ASSISTANT_CITATION_MAX_ID_LENGTH)),

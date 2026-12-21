@@ -140,6 +140,8 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.create":
     case "thread.stop":
     case "thread.clear":
+    case "thread.topic.set-status":
+    case "thread.topic.upsert":
     case "thread.context.clear":
     case "thread.context.set-runs-excluded":
     case "thread.archive":

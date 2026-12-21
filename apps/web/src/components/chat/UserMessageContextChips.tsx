@@ -374,11 +374,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
 >({
   requiredKinds: COMPOSER_CONTEXT_KINDS,
   handlers: [
-    ...(["work-item", "bug"] as const).map((kind) => ({
+    ...(["topic", "work-item", "bug"] as const).map((kind) => ({
       kind,
       render: (record: KnownComposerContextRecord, context: UserMessageContextRenderContext) => {
         if (record.kind !== kind) return <UnavailableUserMessageContextChip {...context} />;
-        const id = record.kind === "bug" ? record.bugId : record.workItemId;
+        const id =
+          record.kind === "bug"
+            ? record.bugId
+            : record.kind === "topic"
+              ? record.topicId
+              : record.workItemId;
         return (
           <ContextChip
             kind="thread"

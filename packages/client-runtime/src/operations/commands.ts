@@ -652,6 +652,32 @@ export const resolveGuestMessage = Effect.fn("EnvironmentCommands.resolveGuestMe
 
 export const clearThreadContext = (input: ThreadCommandInput) =>
   simpleThreadCommand("thread.context.clear", input);
+export const upsertThreadTopic = Effect.fn("EnvironmentCommands.upsertThreadTopic")(function* (
+  input: ThreadCommandInput & { topic: import("@t3tools/contracts").OrchestrationV2TopicCapsule },
+) {
+  return yield* dispatch({
+    type: "thread.topic.upsert",
+    threadId: input.threadId,
+    commandId: yield* allocateCommandId(input),
+    topic: input.topic,
+  });
+});
+export const setThreadTopicStatus = Effect.fn("EnvironmentCommands.setThreadTopicStatus")(
+  function* (
+    input: ThreadCommandInput & {
+      topicId: import("@t3tools/contracts").TopicId;
+      status: import("@t3tools/contracts").OrchestrationV2TopicStatus;
+    },
+  ) {
+    return yield* dispatch({
+      type: "thread.topic.set-status",
+      threadId: input.threadId,
+      commandId: yield* allocateCommandId(input),
+      topicId: input.topicId,
+      status: input.status,
+    });
+  },
+);
 export const setThreadRunsExcluded = Effect.fn("EnvironmentCommands.setThreadRunsExcluded")(
   function* (
     input: ThreadCommandInput & {

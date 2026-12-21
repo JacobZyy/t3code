@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunId, ThreadId, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { TopicId, RunId, ThreadId, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import {
   canClearThreadContext,
   contextBoundaryOrdinal,
@@ -15,6 +15,37 @@ import {
   contextReplyChainRunIds,
 } from "./contextReplyChain.ts";
 import { parseForgetComposerCommand } from "./composerTrigger.ts";
+
+it("expands topic and dynamic work links identically and flags rolled-back replies", () => {
+  const topicId = TopicId.make("topic:test");
+  const runs = ["a", "b", "c", "d"].map((id, i) => ({
+    id: RunId.make(id),
+    ordinal: i + 1,
+    status: i === 3 ? "rolled_back" : "completed",
+    topicId: i < 2 ? topicId : undefined,
+  }));
+  const projection = {
+    runs,
+    turnItems: [
+      ...["b", "c"].map((runId) => ({
+        runId,
+        type: "dynamic_tool",
+        toolName: "workflow_status",
+        input: { work_item_id: "w" },
+      })),
+      {
+        type: "user_message",
+        runId: "c",
+        context: { records: [{ kind: "response", itemId: "old", targetRunId: "d" }] },
+      },
+    ],
+  } as unknown as OrchestrationV2ThreadProjection;
+  const index = buildContextReplyChainIndex(projection, 0);
+  const preview = collectRelatedContextRuns(projection, { topicId });
+  expect(preview).toEqual(["a", "b", "c"]);
+  expect(index.expand([RunId.make("a")])).toEqual(preview);
+  expect(index.missingRunIds.has(RunId.make("c"))).toBe(true);
+});
 
 it("prefers explicit work IDs across envelopes and ignores unrelated IDs", () => {
   const tools = [

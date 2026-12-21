@@ -10,7 +10,8 @@ import {
   RELATED_RESPONSE_PREVIEW_LENGTH,
 } from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { collectRelatedContextRuns } from "@t3tools/shared/contextReplyChain";
+import { contextBoundaryOrdinal, isContextEligibleRun } from "@t3tools/shared/contextBoundary";
+import { relatedContextSelection } from "@t3tools/shared/contextReplyChain";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 
 const MAX_RUNS = 50;
@@ -21,16 +22,39 @@ export function buildRelatedContextSlice(
   projection: OrchestrationV2ThreadProjection,
   query: RelatedContextQuery,
 ): RelatedContextSlice {
-  const ids = collectRelatedContextRuns(projection, query, 0);
-  const selected = new Set(ids.slice(-MAX_RUNS));
+  const { ids, hasMissingReferences } = relatedContextSelection(projection, query, 0);
+  const boundary = contextBoundaryOrdinal(projection);
+  const related = new Set(ids);
+  const history = projection.runs
+    .filter((run) => related.has(run.id))
+    .toSorted((a, b) => a.ordinal - b.ordinal);
+  // A cleared intermediary must not join two otherwise independent current chains.
+  const currentIds =
+    boundary > 0 ? new Set(relatedContextSelection(projection, query, boundary).ids) : related;
+  const eligible = history.filter(
+    (run) => currentIds.has(run.id) && isContextEligibleRun(run, boundary),
+  );
+  const eligibleRunIds = eligible.map((run) => run.id);
+  const currentContextExcludedCount = eligible.filter((run) => run.excludedFromContext).length;
+  const earlier = history.filter(
+    (run) => query.beforeRunOrdinal === undefined || run.ordinal < query.beforeRunOrdinal,
+  );
+  const page = earlier.slice(-Math.min(query.limitRuns ?? MAX_RUNS, MAX_RUNS));
+  const hasMoreEarlier = earlier.length > page.length;
+  const selected = new Set(page.map((run) => run.id));
   const runs: RelatedContextSlice["runs"][number][] = [];
   const anchors: RelatedContextSlice["anchors"][number][] = [];
   const turnItems: OrchestrationV2TurnItem[] = [];
-  let truncated = ids.length > MAX_RUNS;
+  let bodyTruncated = false;
   // Reserve the envelope and count separators as each row is admitted.
-  let remaining = MAX_BYTES - 128;
+  let remaining = MAX_BYTES - 512 - Buffer.byteLength(JSON.stringify(eligibleRunIds));
   const rowBytes = (row: unknown) => Buffer.byteLength(JSON.stringify(row)) + 1;
-  const related = new Set(ids);
+
+  const preview = (body: string) => {
+    const text = body.trimStart();
+    const limit = RELATED_RESPONSE_PREVIEW_LENGTH;
+    return text.slice(0, splitsSurrogatePair(text, limit) ? limit - 1 : limit);
+  };
   const answer = projection.turnItems.findLast(
     (item) => item.type === "assistant_message" && item.runId && related.has(item.runId),
   );
@@ -40,15 +64,32 @@ export function buildRelatedContextSlice(
     answer.id.length <= ASSISTANT_CITATION_MAX_ID_LENGTH &&
     answer.messageId.length <= ASSISTANT_CITATION_MAX_ID_LENGTH
   ) {
-    const text = answer.text.trimStart();
-    const limit = RELATED_RESPONSE_PREVIEW_LENGTH;
     latestResponse = {
       id: answer.id,
       messageId: answer.messageId,
-      text: text.slice(0, splitsSurrogatePair(text, limit) ? limit - 1 : limit),
+      text: preview(answer.text),
     };
     remaining -= rowBytes(latestResponse);
   }
+  const target =
+    answer ??
+    projection.turnItems.findLast(
+      (item) => item.type === "user_message" && item.runId && related.has(item.runId),
+    );
+  const latestReplyTarget =
+    target?.runId &&
+    (target.type === "assistant_message" || target.type === "user_message") &&
+    target.id.length <= ASSISTANT_CITATION_MAX_ID_LENGTH &&
+    target.messageId.length <= ASSISTANT_CITATION_MAX_ID_LENGTH
+      ? {
+          type: target.type,
+          id: target.id,
+          runId: target.runId,
+          messageId: target.messageId,
+          text: latestResponse?.text ?? preview(target.text),
+        }
+      : undefined;
+  if (latestReplyTarget) remaining -= rowBytes(latestReplyTarget);
   const candidates = projection.runs.filter((run) => selected.has(run.id));
   const byId = new Map(candidates.map((run) => [run.id, run]));
   const entryByRun = new Map<RunId, string>();
@@ -59,10 +100,15 @@ export function buildRelatedContextSlice(
     const run = byId.get(item.runId);
     if (!run) continue;
     if (turnItems.length >= MAX_ITEMS) {
-      truncated = true;
+      bodyTruncated = true;
       break;
     }
     const compact = projectTurnItemForWire(item, { compactItemBodies: true });
+    if (
+      ("outputOmitted" in compact && compact.outputOmitted) ||
+      ("detailTruncated" in compact && compact.detailTruncated)
+    )
+      bodyTruncated = true;
     const current = entryByRun.get(run.id);
     const entryId =
       current !== undefined && userAnchors.has(run.id)
@@ -76,7 +122,7 @@ export function buildRelatedContextSlice(
         : rowBytes(entryId) - rowBytes(current);
     const bytes = rowBytes(compact) + anchorCost;
     if (bytes > remaining) {
-      truncated = true;
+      bodyTruncated = true;
       continue;
     }
     remaining -= bytes;
@@ -96,7 +142,17 @@ export function buildRelatedContextSlice(
     turnItems,
     anchors,
     totalRunCount: ids.length,
-    truncated,
+    truncated: bodyTruncated || hasMoreEarlier,
+    bodyTruncated,
+    hasMissingReferences,
+    hasMoreEarlier,
+    ...(hasMoreEarlier && { nextBeforeRunOrdinal: page[0]!.ordinal }),
+    ...(latestReplyTarget && { latestReplyTarget }),
+    contextBoundaryOrdinal: boundary,
+    eligibleRunIds,
+    currentContextExcludedCount,
+    currentContextActiveCount: eligible.length - currentContextExcludedCount,
+    clearedHistoryRunCount: history.filter((run) => run.ordinal < boundary).length,
     ...(latestResponse && { latestResponse }),
   };
 }
