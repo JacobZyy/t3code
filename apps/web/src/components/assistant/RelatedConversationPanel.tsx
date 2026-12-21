@@ -94,20 +94,6 @@ export function RelatedConversationPanel({
   );
 }
 
-export function canReplyToConversation(
-  association: RelatedConversationTarget,
-  slice: RelatedContextSlice | undefined,
-  state: { canSend: boolean; saving: boolean; loading: boolean; failed: boolean },
-) {
-  return (
-    state.canSend &&
-    !state.saving &&
-    !state.loading &&
-    !state.failed &&
-    (association.kind !== "run" || !!(slice && activeReplyTarget(slice)))
-  );
-}
-
 export function Conversation({
   topic,
   onLink,
@@ -135,8 +121,6 @@ export function Conversation({
   const [slice, setSlice] = useState<RelatedContextSlice>();
   const [failed, setFailed] = useState(false);
   const [refresh, reload] = useState(0);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
   const { snapshot } = useBugOverview(association.kind === "bug");
   const card =
@@ -253,10 +237,8 @@ export function Conversation({
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
   };
-  const canReply = canReplyToConversation(association, slice, { canSend, saving, loading, failed });
-  async function send() {
-    if (!projection || !slice || !canReply || sending || !text.trim()) return;
-    setSending(true);
+  async function startReply(text: string) {
+    if (!projection || !slice) return false;
     const context = relatedReplyContext(threadRef, association, slice);
     const reply = context.records.find((record) => record.kind === "response");
     const { modelSelection, runtimeMode, interactionMode } = projection.thread;
@@ -268,8 +250,8 @@ export function Conversation({
           messageId: newMessageId(),
           role: "user",
           text: reply
-            ? formatInlineContextReference(responseContextReference(reply)) + " " + text.trim()
-            : text.trim(),
+            ? formatInlineContextReference(responseContextReference(reply)) + " " + text
+            : text,
           attachments: [],
           context,
         },
@@ -279,12 +261,11 @@ export function Conversation({
         createdAt: new Date().toISOString(),
       },
     });
-    setSending(false);
     setSendFailed(result._tag === "Failure");
     if (result._tag === "Success") {
-      setText("");
       reload((n) => n + 1);
     }
+    return result._tag === "Success";
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -381,27 +362,69 @@ export function Conversation({
       {restore && canGovern && (
         <p className="px-3 text-xs text-muted-foreground">{gt`This chain is excluded. Select a message in the main chat to quote it.`}</p>
       )}
-      {canReply && slice && projection && (
-        <form
-          className="flex items-end gap-2 border-t p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <Textarea
-            rows={2}
-            size="sm"
-            aria-label={gt`Reply in main chat`}
-            placeholder={gt`Reply in main chat`}
-            disabled={sending}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <Button type="submit" size="sm" disabled={sending || !text.trim()}>{gt`Send`}</Button>
-        </form>
-      )}
+      <ReplyComposer
+        association={association}
+        slice={slice}
+        canSend={canSend && !!projection}
+        failed={failed}
+        saving={saving}
+        loading={loading}
+        onSend={startReply}
+      />
     </div>
+  );
+}
+
+export function ReplyComposer({
+  association,
+  slice,
+  canSend,
+  failed,
+  saving,
+  loading,
+  onSend,
+}: {
+  association: RelatedConversationTarget;
+  slice: RelatedContextSlice | undefined;
+  canSend: boolean;
+  failed: boolean;
+  saving: boolean;
+  loading: boolean;
+  onSend: (text: string) => Promise<boolean>;
+}) {
+  const gt = useGT();
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  if (!slice || failed || !canSend || (association.kind === "run" && !activeReplyTarget(slice))) {
+    return null;
+  }
+  const ready = !saving && !loading && !sending && Boolean(text.trim());
+  async function send() {
+    if (!ready) return;
+    setSending(true);
+    const sent = await onSend(text.trim());
+    setSending(false);
+    if (sent) setText("");
+  }
+  return (
+    <form
+      className="flex items-end gap-2 border-t p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <Textarea
+        rows={2}
+        size="sm"
+        aria-label={gt`Reply in main chat`}
+        placeholder={gt`Reply in main chat`}
+        disabled={sending}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <Button type="submit" size="sm" disabled={!ready}>{gt`Send`}</Button>
+    </form>
   );
 }
 

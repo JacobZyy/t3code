@@ -11,11 +11,11 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useForgetTopicState, type ForgetTopicCommands } from "../chat/ForgetTopicConfirmBanner";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ActiveTopicStrip, TopicCapsuleHeader } from "./ActiveTopicStrip";
 import { runTarget } from "./relatedConversation";
-import { canReplyToConversation, ConversationToolbar } from "./RelatedConversationPanel";
+import { ConversationToolbar, ReplyComposer } from "./RelatedConversationPanel";
 
 const threadId = ThreadId.make("thread-test");
 const runId = RunId.make("current");
@@ -99,14 +99,43 @@ function conversationSlice(excluded: boolean) {
     nextBeforeRunOrdinal: 2,
   };
 }
-it("blocks automatic quotes through exclusion and the subsequent reload", () => {
-  const target = runTarget(runId, "task");
-  const stale = conversationSlice(false);
-  const ready = { canSend: true, failed: false, saving: false, loading: false };
-  expect(canReplyToConversation(target, stale, { ...ready, saving: true })).toBe(false);
-  expect(canReplyToConversation(target, stale, { ...ready, loading: true })).toBe(false);
-  expect(canReplyToConversation(target, stale, ready)).toBe(true);
-  expect(canReplyToConversation(target, conversationSlice(true), ready)).toBe(false);
+it("keeps the draft focused through refresh and blocks stale quotes during exclusion", async () => {
+  const onSend = vi.fn(async () => true);
+  const show = (state: "ready" | "loading" | "saving" | "excluded") => (
+    <ReplyComposer
+      association={runTarget(runId, "task")}
+      slice={conversationSlice(state === "excluded")}
+      canSend
+      failed={false}
+      saving={state === "saving"}
+      loading={state === "loading"}
+      onSend={onSend}
+    />
+  );
+  await using screen = await render(show("ready"));
+  const reply = screen.getByRole("textbox");
+  const send = screen.getByRole("button", { name: "Send" });
+  await userEvent.type(reply, "draft");
+  await expect.element(send).toBeEnabled();
+  await screen.rerender(show("loading"));
+  await expect.element(reply).toHaveFocus();
+  await expect.element(reply).toHaveValue("draft");
+  await expect.element(send).toBeDisabled();
+  await userEvent.keyboard(" reply");
+  await screen.rerender(show("ready"));
+  await expect.element(reply).toHaveFocus();
+  await expect.element(reply).toHaveValue("draft reply");
+  await expect.element(send).toBeEnabled();
+
+  for (const state of ["saving", "loading"] as const) {
+    await screen.rerender(show(state));
+    await expect.element(reply).toHaveFocus();
+    await expect.element(send).toBeDisabled();
+    reply.element().closest("form")!.requestSubmit();
+    expect(onSend).not.toHaveBeenCalled();
+  }
+  await screen.rerender(show("excluded"));
+  await expect.element(reply).not.toBeInTheDocument();
 });
 
 it("pages an omitted body and changes only eligible turns with exact undo", async () => {
