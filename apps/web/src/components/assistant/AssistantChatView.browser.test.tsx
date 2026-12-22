@@ -109,12 +109,11 @@ it.each([
     using _environment = installFakeEnvironment([coordinator], { acceptCommands: true });
     const fetch = globalThis.fetch;
     const runId = coordinator.runs[0]!.id;
-    const { runs, turnItems, anchors, totalRunCount, truncated } = encodeSlice({
+    const { runs, turnItems, anchors, totalRunCount } = encodeSlice({
       runs: coordinator.runs,
       turnItems: coordinator.items,
       anchors: [{ entryId: coordinator.id + "-user-0", runId }],
       totalRunCount: 1,
-      truncated: false,
       contextBoundaryOrdinal: 0,
       eligibleRunIds: [runId],
       currentContextActiveCount: 1,
@@ -131,12 +130,10 @@ it.each([
           turnItems,
           anchors,
           totalRunCount,
-          truncated,
           ...(excluded && {
             eligibleRunIds: [runId],
             currentContextExcludedCount: 1,
             currentContextActiveCount: 0,
-            latestResponse: { id: "old", messageId: "old", text: "excluded" },
           }),
         });
       return fetch(input, init);
@@ -397,7 +394,6 @@ it("filters project children, reveals matching other sessions and opens linked w
           hasMoreEarlier: false,
           bodyTruncated: false,
           hasMissingReferences: false,
-          truncated: false,
           anchors: [{ entryId: coordinator.id + "-user-0", runId: coordinator.runs[0]!.id }],
         }),
       );

@@ -52,7 +52,7 @@ it("links a bug reply to the last assistant item even when newer non-response ev
 it("targets the omitted newest answer with or without an older retained answer", () => {
   const { threadId, visibleTurnItems, runId } = makeStreamingTimelineFixture("Older answer");
   const ref = { threadId, environmentId: EnvironmentId.make("local") };
-  const latestResponse = {
+  const reply = {
     id: TurnItemId.make("large"),
     messageId: MessageId.make("answer"),
     text: "界".repeat(512),
@@ -60,7 +60,7 @@ it("targets the omitted newest answer with or without an older retained answer",
   for (const turnItems of [[], visibleTurnItems.map((row) => row.item)]) {
     const context = relatedReplyContext(ref, workItemContext("w"), {
       turnItems,
-      latestReplyTarget: { ...latestResponse, runId, type: "assistant_message" },
+      latestReplyTarget: { ...reply, runId, type: "assistant_message" },
       runs: [],
       contextBoundaryOrdinal: 0,
       eligibleRunIds: [runId],
@@ -203,7 +203,6 @@ it("prepends older anchors without losing current context counts or the newest r
     currentContextExcludedCount: 0,
     clearedHistoryRunCount: 1,
     totalRunCount: 2,
-    truncated: true,
     hasMoreEarlier: true,
     bodyTruncated: false,
     hasMissingReferences: false,
@@ -267,11 +266,6 @@ it("does not fall back to a historical answer when no current reply is available
       currentContextActiveCount: 0,
       runs: [{ id: runId, ordinal: 1, status: "completed", excludedFromContext: true }],
       contextBoundaryOrdinal: 0,
-      latestResponse: {
-        id: TurnItemId.make("a"),
-        messageId: MessageId.make("m"),
-        text: "Excluded",
-      },
     }).records,
   ).toEqual([bug]);
 });

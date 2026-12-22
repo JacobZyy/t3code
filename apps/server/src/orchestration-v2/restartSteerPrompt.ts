@@ -50,11 +50,7 @@ export const readReplyTopics = Effect.fn("readReplyTopics")(function* (
     const source = id ? yield* store.getTurnItem({ threadId, itemId: id }) : undefined;
     const run = eligible.find((r) => (topicId ? r.topicId === topicId : r.id === source?.runId));
     if (!run) continue;
-    const capsule = run.topicId
-      ? yield* store.getTopicById(threadId, run.topicId)
-      : id
-        ? yield* store.findTopicByEntity(threadId, "anchorItemIds", id)
-        : undefined;
+    const capsule = run.topicId ? yield* store.getTopicById(threadId, run.topicId) : undefined;
     if (!capsule || capsule.status === "excluded") continue;
     let projection = cache.get(capsule.id);
     if (!projection) {

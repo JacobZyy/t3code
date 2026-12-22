@@ -1,3 +1,4 @@
+import { contextPreview } from "./contextPreview.ts";
 import * as Clock from "effect/Clock";
 import { JtaoOverviewService } from "../jtao/JtaoOverviewService.ts";
 import { topicTitlePrompt, topicRetirements } from "./topicCapsules.ts";
@@ -74,7 +75,11 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       for (const command of commands) yield* engine.dispatch(command).pipe(Effect.ignore);
     }
     if (!source || !synced || synced.replayed || !synced.storedEvents.length) return;
-    const message = topicTitlePrompt(source, run, runs, turnItems);
+    const updated = synced.storedEvents.find(
+      ({ event }) => event.type === "topic.upserted" && event.payload.id === source.id,
+    )?.event;
+    if (updated?.type !== "topic.upserted") return;
+    const message = topicTitlePrompt(updated.payload, run, runs, turnItems);
     if (!message) return;
     const result = yield* Effect.gen(function* () {
       const projectId = thread.projectId;
@@ -84,7 +89,7 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       if (!modelSelection || Option.isNone(project)) return;
       const base = { projectId, modelSelection, cwd: project.value.workspaceRoot };
       const { title } = yield* generator.generateThreadTitle({ ...base, message });
-      const refined = title.trim().slice(0, 120);
+      const refined = contextPreview(title, 120);
       if (!refined)
         return yield* Effect.logWarning("Empty topic title", { threadId, topicId: source.id }).pipe(
           Effect.as(undefined),

@@ -437,6 +437,12 @@ it.layer(layerTest)("ThreadSearch", (it) => {
             "assistant",
             "Run it with https://relay.test/v1/hooks/0123456789abcdef/scheduled-task:7f3a9c1e/whk_secretvalue",
           ),
+          message(
+            parent,
+            "pairing",
+            "assistant",
+            "**Pairing** [guide](https://docs.test/) https://user:pass@relay.test/#token=privatevalue",
+          ),
           thread(subagent, project, { subagentOf: parent }),
           message(subagent, "subagent", "assistant", "ThreadSearchService renamed"),
           thread(sideChat, project, { sideChatOf: parent, title: "ThreadSearchService question" }),
@@ -457,6 +463,11 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         ["…89abcdef/scheduled-task:7f3a9c1e/[withheld]"],
       );
       assert.deepEqual((yield* search.search({ query: "whk_secretvalue" })).matches, []);
+      assert.deepEqual((yield* search.search({ query: "privatevalue" })).matches, []);
+      assert.equal(
+        (yield* search.search({ query: "Pairing" })).matches[0]?.snippet,
+        "Pairing guide https://[withheld]@relay.test/#token=[withheld]",
+      );
       // "ab" alone cannot use the index; with a longer token it narrows the hits.
       assert.deepEqual((yield* search.search({ query: "ab" })).matches, []);
       assert.lengthOf((yield* search.search({ query: "renam be" })).matches, 1);

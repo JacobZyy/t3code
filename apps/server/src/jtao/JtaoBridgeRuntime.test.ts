@@ -65,10 +65,7 @@ describe("JtaoBridgeRuntime", () => {
       const layerRuntime = JtaoBridgeRuntime.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            layerPlatform(
-              { JTAO_BRIDGE_TRIAGE_MODE: bin ? "legacy" : undefined, JTAO_BRIDGE_BIN: bin },
-              spawn,
-            ),
+            layerPlatform({ JTAO_BRIDGE_BIN: bin }, spawn),
             Layer.succeed(HostProcess.HomeDirectory, "/home/tester"),
             Layer.succeed(HostProcess.WorkingDirectory, "/projects/t3code/apps/server"),
             Layer.succeed(SpawnExecutableResolution, (candidate) =>
@@ -86,7 +83,6 @@ describe("JtaoBridgeRuntime", () => {
         expect.objectContaining({
           options: expect.objectContaining({
             extendEnv: true,
-            env: { JTAO_BRIDGE_TRIAGE_MODE: bin ? "legacy" : "t3_thread" },
           }),
           command: selected,
           args: ["serve", "--addr", "127.0.0.1:0"],

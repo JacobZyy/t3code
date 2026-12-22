@@ -600,16 +600,15 @@ export function ConversationDetails({
   const gt = useGT();
   const work = useJtaoOverview({ eager: false }).snapshot;
   const bugs = useBugOverview(!!topic?.bugIds.length).snapshot;
-  const conclusions =
-    !topic || topic.summaryDirty
-      ? []
-      : [
-          ...new Set(
-            [...(topic.summary?.split("\n") ?? []), ...(topic.decisions ?? [])].filter(
-              (line) => line.trim() && line.trim() !== topic.title.trim(),
-            ),
+  const conclusions = !topic
+    ? []
+    : [
+        ...new Set(
+          (topic.summary?.split("\n") ?? []).filter(
+            (line) => line.trim() && line.trim() !== topic.title.trim(),
           ),
-        ];
+        ),
+      ];
   const links =
     topic &&
     onLink &&

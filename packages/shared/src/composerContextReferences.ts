@@ -499,11 +499,7 @@ function replyTopicText({ capsule: t, chainItems }: ReplyTopicProjection) {
   const short = (s: string, n: number) => compactReply(s.replace(/\s+/gu, " ").trim(), n);
   const lines = [`topic: ${t.id} ${short(t.title, 80)}`];
   if (t.status === "excluded") return lines.join("\n");
-  if (!t.summaryDirty) {
-    if (t.summary) lines.push("summary: " + short(t.summary, 350));
-    if (t.decisions?.length)
-      lines.push("decisions: " + short(t.decisions.slice(0, 4).join(" | "), 250));
-  }
+  if (t.summary) lines.push("summary: " + short(t.summary, 350));
   if (t.workItemIds.length) lines.push("work_items: " + short(t.workItemIds.join(", "), 100));
   if (t.childThreadIds.length) lines.push("children: " + short(t.childThreadIds.join(", "), 100));
   lines.push("chain_items:");

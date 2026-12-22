@@ -50,7 +50,6 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
     let archived = true;
     let resolved = false;
     const snapshot = () => ({
-      triageMode: "t3_thread",
       projects: [
         {
           id: "p",

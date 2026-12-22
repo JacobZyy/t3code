@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import {
   CommandId,
@@ -8,7 +9,13 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { assignTopic, topicRetirements, governTopic, topicTitlePrompt } from "./topicCapsules.ts";
+import {
+  automaticTitle,
+  assignTopic,
+  topicRetirements,
+  governTopic,
+  topicTitlePrompt,
+} from "./topicCapsules.ts";
 
 const topic = {
   id: TopicId.make("topic:a"),
@@ -21,7 +28,6 @@ const topic = {
   bugIds: [],
   childThreadIds: [],
   anchorItemIds: [],
-  evidenceRefs: [],
 };
 it("routes explicit topics before indirect associations and skips excluded wake targets", () => {
   const other = { ...topic, id: TopicId.make("topic:b"), workItemIds: [] };
@@ -168,4 +174,82 @@ it("replaces only titles derived exclusively from excluded messages", () => {
     expect(excluded.title).toBe(custom);
     expect(governTopic(excluded, runs, items, 0).title).toBe(custom);
   }
+});
+
+it("grounds background notifications in the creator even before the capsule is synced", () => {
+  const other = { ...topic, id: TopicId.make("topic:other"), workItemIds: [] };
+  const creator = {
+    id: RunId.make("creator"),
+    ordinal: 1,
+    topicId: other.id,
+    status: "completed",
+  } as OrchestrationV2Run;
+  const wake = { ...creator, id: RunId.make("wake"), topicId: topic.id, ordinal: 2 };
+  const source = { kind: "background_task" as const, originTopicId: topic.id, workItemId: "work" };
+  const items = [
+    {
+      type: "dynamic_tool",
+      runId: creator.id,
+      toolName: "mcp__jtao__workflow_work_create",
+      output: { work_item_id: "work" },
+    },
+    { type: "notification", runId: wake.id, source },
+  ] as OrchestrationV2TurnItem[];
+  const result = assignTopic(
+    { text: "Done", notification: { source, outcome: "completed", summary: "Done" } },
+    wake,
+    [topic, other],
+    topic.id,
+    [creator],
+    items,
+    1,
+  );
+  expect(result.topic?.id).toBe(other.id);
+  expect(result.topic?.workItemIds).toEqual(["work"]);
+  expect(governTopic(topic, [creator, wake], items, 0).workItemIds).toEqual([]);
+});
+
+it("removes credentials and markup before summarizing or naming topics", () => {
+  const text =
+    "【跨项目上下文交接：A】**Read** [guide](https://a/?token=hidden) __now__ https://user:pass@host/#token=hidden";
+  expect(automaticTitle(text)).toBe("Read guide now https://[withheld]@host/#token=[withheld]");
+  for (const key of ["token", "access_token", "api_key", "secret", "auth"]) {
+    expect(automaticTitle("https://host/?" + key + "=hidden&x=1")).not.toContain("hidden");
+  }
+  expect(automaticTitle("See https://example.com/" + "x".repeat(150))).toBe("See...");
+});
+
+it("splits stale generic matches and refines a continuation only on a substantive exchange", () => {
+  const first = {
+    id: RunId.make("old"),
+    ordinal: 1,
+    topicId: topic.id,
+    status: "completed",
+    requestedAt: DateTime.makeUnsafe(42),
+  } as OrchestrationV2Run;
+  const next = { ...first, id: RunId.make("next"), ordinal: 2 };
+  const old = { ...topic, title: "继续", summary: "帮我看看一下登录问题" };
+  expect(
+    assignTopic({ text: "帮我看看一下商品价格" }, next, [old], old.id, [first], [], 6 * 3600000)
+      .topic?.id,
+  ).not.toBe(old.id);
+  const items = [
+    { runId: first.id, type: "user_message", text: "继续" },
+    { runId: first.id, type: "assistant_message", text: "OK" },
+    { runId: next.id, type: "user_message", text: "Investigate missing inventory records" },
+    { runId: next.id, type: "assistant_message", text: "Found stale data" },
+  ] as OrchestrationV2TurnItem[];
+  expect(topicTitlePrompt(old, first, [first, next], items)).toBeUndefined();
+  expect(topicTitlePrompt(old, next, [first, next], items)).toContain("inventory");
+  expect(
+    topicTitlePrompt({ ...old, titleLocked: true }, next, [first, next], items),
+  ).toBeUndefined();
+  expect(
+    governTopic(
+      { ...old, latestRunOrdinal: 2 },
+      [first, { ...next, excludedFromContext: true }],
+      items,
+      0,
+    ),
+  ).toMatchObject({ latestRunOrdinal: 1, updatedAtMs: 42 });
 });

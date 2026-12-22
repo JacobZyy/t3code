@@ -538,12 +538,11 @@ it.effect("only compiles topics with an active run in the handoff", () => {
     status: "active" as const,
     latestRunOrdinal: 1,
     updatedAtMs: 1,
-    summary: title + " conclusion",
+    summary: title + " **conclusion** https://example.test/?api_key=privatevalue",
     workItemIds: [],
     childThreadIds: [],
     bugIds: [],
     anchorItemIds: [],
-    evidenceRefs: [],
   }));
   const projections = projectionLayer.pipe(
     Layer.provide(NodeCrypto.layerDigest),
@@ -584,6 +583,7 @@ it.effect("only compiles topics with an active run in the handoff", () => {
     });
     const brief = handoff.history?.compiledBrief ?? "";
     assert.include(brief, "kept conclusion");
+    assert.notInclude(brief, "privatevalue");
     for (const topic of topics.slice(1)) assert.notInclude(brief, topic.title);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(projections))));
 });

@@ -9,11 +9,7 @@ import {
   maxOptionalInt,
   preserveThreadContextFields,
 } from "./contextBoundary.ts";
-import {
-  collectRelatedContextRuns,
-  buildContextReplyChainIndex,
-  contextReplyChainRunIds,
-} from "./contextReplyChain.ts";
+import { relatedContextSelection, buildContextReplyChainIndex } from "./contextReplyChain.ts";
 import { parseForgetComposerCommand } from "./composerTrigger.ts";
 
 it("isolates topics across quotes, steers and shared work and flags rolled-back replies", () => {
@@ -47,11 +43,11 @@ it("isolates topics across quotes, steers and shared work and flags rolled-back 
     ],
   } as unknown as OrchestrationV2ThreadProjection;
   const index = buildContextReplyChainIndex(projection, 0);
-  const preview = collectRelatedContextRuns(projection, { topicId });
+  const preview = relatedContextSelection(projection, { topicId }).ids;
   expect(preview).toEqual(["a", "b"]);
-  expect(collectRelatedContextRuns(projection, { runId: RunId.make("b") })).toEqual(preview);
+  expect(relatedContextSelection(projection, { runId: RunId.make("b") }).ids).toEqual(preview);
   expect(index.expand([RunId.make("c")])).toEqual(["c"]);
-  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(["b", "c"]);
+  expect(relatedContextSelection(projection, { workItemId: "w" }).ids).toEqual(["b", "c"]);
   expect(index.missingRunIds.has(RunId.make("c"))).toBe(true);
 });
 
@@ -74,8 +70,8 @@ it("prefers explicit work IDs across envelopes and ignores unrelated IDs", () =>
     runs,
     turnItems: tools.map((tool, i) => ({ type: "dynamic_tool", runId: runs[i]!.id, ...tool })),
   } as unknown as OrchestrationV2ThreadProjection;
-  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(["r0", "r1", "r2"]);
-  expect(collectRelatedContextRuns(projection, { workItemId: "rpc" })).toEqual([]);
+  expect(relatedContextSelection(projection, { workItemId: "w" }).ids).toEqual(["r0", "r1", "r2"]);
+  expect(relatedContextSelection(projection, { workItemId: "rpc" }).ids).toEqual([]);
 });
 
 it("finds cleared creation results, structured references, replies and milestones in projection order", () => {
@@ -125,15 +121,15 @@ it("finds cleared creation results, structured references, replies and milestone
       { type: "dynamic_tool", runId: ids[7], toolName: "unrelated", output: { id: "w" } },
     ],
   } as unknown as OrchestrationV2ThreadProjection;
-  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(ids.slice(0, 3));
-  expect(collectRelatedContextRuns(projection, { bugId: "b" })).toEqual(ids.slice(2, 4));
+  expect(relatedContextSelection(projection, { workItemId: "w" }).ids).toEqual(ids.slice(0, 3));
+  expect(relatedContextSelection(projection, { bugId: "b" }).ids).toEqual(ids.slice(2, 4));
   expect(
-    collectRelatedContextRuns(projection, {
+    relatedContextSelection(projection, {
       workItemIds: ["other", "w"],
       childThreadIds: ["child"],
-    }),
+    }).ids,
   ).toEqual([...ids.slice(0, 3), ...ids.slice(5, 7)]);
-  expect(collectRelatedContextRuns(projection, { workItemId: "w" }, 4)).toEqual([]);
+  expect(relatedContextSelection(projection, { workItemId: "w" }, 4).ids).toEqual([]);
 });
 
 it("walks citations, continuations and notifications in both directions without crossing a clear", () => {
@@ -165,9 +161,11 @@ it("walks citations, continuations and notifications in both directions without 
     ],
     messages: [{ runId: ids[6], delegatedCompletion: { parentRunId: ids[5] } }],
   } as unknown as OrchestrationV2ThreadProjection;
-  for (const seed of [ids[1]!, ids[6]!])
-    expect(contextReplyChainRunIds(projection, [seed], 2)).toEqual(ids.slice(1, 7));
-  expect(contextReplyChainRunIds(projection, [ids[0]!], 2)).toEqual([]);
+  const index = buildContextReplyChainIndex(projection, 2);
+  expect(index.expand([ids[1]!])).toEqual(ids.slice(1, 4));
+  expect(index.expand([ids[4]!])).toEqual([ids[4]]);
+  expect(index.expand([ids[6]!])).toEqual(ids.slice(5, 7));
+  expect(index.expand([ids[0]!])).toEqual([]);
 });
 
 it("indexes isolated turns, partial exclusions, and large reply chains in one pass", () => {
@@ -203,16 +201,10 @@ it("indexes isolated turns, partial exclusions, and large reply chains in one pa
   expect(index.membersByComponentId.get(chainComponentId!)).toEqual(chainIds);
   expect(index.membersOf(chainIds[0]!)).toBe(index.membersOf(chainIds[chainLength - 1]!));
   expect(index.sizeByRunId.get(chainIds[250]!)).toBe(chainLength);
-  expect(index.excludedCountByRunId.get(chainIds[250]!)).toBe(250);
-  expect(index.activeCountByRunId.get(chainIds[250]!)).toBe(250);
 
   // Isolated turns have singleton components with accurate counts.
   expect(index.sizeByRunId.get(isolatedIds[0]!)).toBe(1);
-  expect(index.excludedCountByRunId.get(isolatedIds[0]!)).toBe(1);
-  expect(index.activeCountByRunId.get(isolatedIds[0]!)).toBe(0);
   expect(index.sizeByRunId.get(isolatedIds[1]!)).toBe(1);
-  expect(index.excludedCountByRunId.get(isolatedIds[1]!)).toBe(0);
-  expect(index.activeCountByRunId.get(isolatedIds[1]!)).toBe(1);
 
   // Expanding multiple seeds preserves projection order without duplicating members.
   expect(index.expand([isolatedIds[1]!, chainIds[400]!, chainIds[5]!])).toEqual([

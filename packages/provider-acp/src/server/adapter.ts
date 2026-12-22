@@ -1,4 +1,5 @@
 import {
+  canonicalJsonDigest,
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -2851,6 +2852,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             (server, command) => commands.get(server) ?? command,
           );
         });
+  // The provider registry retains this adapter when idle releases close openSession scopes.
+  const deliveredDigests = new Map<string, string>();
   const driver = flavor.driver;
   const continuationRequests = options.continuationRequests;
 
@@ -3225,6 +3228,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             );
             if (alreadyMarked) return;
           }
+          deliveredDigests.delete(sessionId);
           yield* Ref.update(compactionMarkers, (current) =>
             new Map(current).set(sessionId, Symbol()),
           );
@@ -10609,6 +10613,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             threadId: ThreadId | null,
             candidate: AcpSessionRuntime.AcpSessionRuntimeStartResult,
           ) {
+            deliveredDigests.delete(candidate.sessionId);
             rememberTerminalEnvironment(candidate.sessionId, yield* readMcpContext(threadId));
             yield* Ref.set(runtimeRestartRequired, false);
             yield* reportStartupPhase(undefined);
@@ -10695,6 +10700,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
           started = yield* startAcpRuntime(input.threadId);
         }
+        if (!Result.isSuccess(initialStart) || started.sessionId !== input.initialNativeThreadId)
+          deliveredDigests.delete(started.sessionId);
         yield* Ref.set(activeSessionId, started.sessionId);
         yield* Ref.set(
           resumedSessionAwaitingFirstPrompt,
@@ -11357,6 +11364,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const threadDisposition = options?.threadDisposition ?? "reusable";
           context.finalizedStatus = settledStatus;
           context.finalized = true;
+          if (
+            settledStatus !== "completed" &&
+            !context.input.message.text.trimStart().startsWith("/")
+          ) {
+            deliveredDigests.delete(context.nativeThreadId);
+            yield* Ref.update(promptInstructionStates, (states) => {
+              const next = new Map(states);
+              next.delete(context.nativeThreadId);
+              return next;
+            });
+          }
           yield* cancelUnsettledReplyVerification(context);
           const watchdog = context.inactivityWatchdog;
           context.inactivityWatchdog = undefined;
@@ -12156,7 +12174,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           // Read delivery state after the awaits above, so a compaction that lands
           // while the prompt is prepared still resends the notes in this prompt.
-          const previousInstructionState = (yield* Ref.get(promptInstructionStates)).get(sessionId);
+          let previousInstructionState = (yield* Ref.get(promptInstructionStates)).get(sessionId);
+          if (
+            !previousInstructionState &&
+            (yield* Ref.get(resumedSessionAwaitingFirstPrompt)) === sessionId &&
+            deliveredDigests.get(sessionId) === canonicalJsonDigest(instructionState)
+          ) {
+            previousInstructionState = instructionState;
+            yield* Ref.update(promptInstructionStates, (states) =>
+              new Map(states).set(sessionId, instructionState),
+            );
+          }
           const compactionMarker = (yield* Ref.get(compactionMarkers)).get(sessionId);
           const deliveredContext = (yield* Ref.get(deliveredAppContext)).get(sessionId);
           const appContextEntries = unsentAcpAppContext(
@@ -12334,7 +12362,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               runRuntimeCallbackAtGeneration(
                 settle.generation,
                 Effect.gen(function* () {
-                  // Record delivery only for this runtime: a replacement can reuse the session id.
                   // Grok cancels locally, refusals discard the prompt, and errors need a retry.
                   // Native compaction sends no prompt, and the compacted session needs the notes.
                   if (settle.compactSession !== undefined) {
@@ -12345,12 +12372,25 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     result.stopReason !== "error"
                   ) {
                     const promptParts = settle.promptParts;
-                    yield* Ref.update(promptInstructionStates, (current) => {
-                      if (promptParts?.instructionState === undefined) return current;
-                      const updated = new Map(current);
-                      updated.set(context.nativeThreadId, promptParts.instructionState);
-                      return updated;
-                    });
+                    if (
+                      promptParts?.instructionState &&
+                      !context.interrupted &&
+                      (!context.finalized || context.finalizedStatus === "completed") &&
+                      (yield* Ref.get(compactionMarkers)).get(context.nativeThreadId) ===
+                        promptParts.compactionMarker
+                    ) {
+                      deliveredDigests.delete(context.nativeThreadId);
+                      deliveredDigests.set(
+                        context.nativeThreadId,
+                        canonicalJsonDigest(promptParts.instructionState),
+                      );
+                      if (deliveredDigests.size > 2048)
+                        deliveredDigests.delete(deliveredDigests.keys().next().value!);
+                      const state = promptParts.instructionState;
+                      yield* Ref.update(promptInstructionStates, (states) =>
+                        new Map(states).set(context.nativeThreadId, state),
+                      );
+                    }
                     yield* Ref.update(promptRuntimeInstructions, (current) => {
                       if (promptParts?.runtimeInstructions === undefined) return current;
                       const updated = new Map(current);

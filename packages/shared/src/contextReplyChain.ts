@@ -33,21 +33,11 @@ export interface ContextReplyChainIndex {
   readonly componentIdByRunId: ReadonlyMap<RunId, string>;
   readonly membersByComponentId: ReadonlyMap<string, readonly RunId[]>;
   readonly sizeByRunId: ReadonlyMap<RunId, number>;
-  readonly activeCountByRunId: ReadonlyMap<RunId, number>;
-  readonly excludedCountByRunId: ReadonlyMap<RunId, number>;
   readonly membersOf: (runId: RunId) => readonly RunId[];
   readonly expand: (seeds: readonly RunId[]) => RunId[];
 }
 
 const EMPTY_RUN_IDS: readonly RunId[] = [];
-
-export function contextReplyChainRunIds(
-  projection: ContextReplyChainProjection,
-  seeds: readonly RunId[],
-  boundary = (projection.thread?.contextClearedAfterRunOrdinal ?? -1) + 1,
-): RunId[] {
-  return buildContextReplyChainIndex(projection, boundary).expand(seeds);
-}
 
 // Older MCP results can be a JSON string or a text content block.
 function toolWorkItemId(value: unknown, generic = false, depth = 0): string | undefined {
@@ -100,13 +90,6 @@ export function dynamicWorkItemId(
       : undefined)
   );
 }
-export function collectRelatedContextRuns(
-  projection: ContextReplyChainProjection,
-  query: RelatedContextQuery,
-  boundary = 0,
-) {
-  return relatedContextSelection(projection, query, boundary).ids;
-}
 export function relatedContextSelection(
   projection: ContextReplyChainProjection,
   query: RelatedContextQuery,
@@ -147,13 +130,11 @@ export function buildContextReplyChainIndex(
   const missingRunIds = new Set<RunId>();
   const edges = new Map<RunId, RunId[]>();
   const orderByRunId = new Map<RunId, number>();
-  const excludedByRunId = new Set<RunId>();
   let order = 0;
   for (const run of projection.runs) {
     if (!isContextEligibleRun(run, boundary)) continue;
     edges.set(run.id, []);
     orderByRunId.set(run.id, order++);
-    if (run.excludedFromContext) excludedByRunId.add(run.id);
   }
   const owners = new Map(projection.runs.map((r) => [r.id, r.topicId]));
   const link = (a: RunId, b: RunId | null | undefined) => {
@@ -179,13 +160,8 @@ export function buildContextReplyChainIndex(
     }
   }
   const groups = new Map<string, Set<RunId>>();
-  const legacy = new Map<string, RunId>();
   const group = (key: string, id: RunId) => {
     const members = groups.get(key) ?? new Set<RunId>();
-    if (!owners.get(id)) {
-      link(id, legacy.get(key));
-      legacy.set(key, id);
-    }
     members.add(id);
     groups.set(key, members);
   };
@@ -237,8 +213,6 @@ export function buildContextReplyChainIndex(
 
   const componentIdByRunId = new Map<RunId, string>();
   const mutableMembersByComponentId = new Map<string, RunId[]>();
-  const activeCountByComponentId = new Map<string, number>();
-  const excludedCountByComponentId = new Map<string, number>();
 
   for (const root of edges.keys()) {
     if (componentIdByRunId.has(root)) continue;
@@ -255,33 +229,20 @@ export function buildContextReplyChainIndex(
       }
     }
     mutableMembersByComponentId.set(componentId, []);
-    activeCountByComponentId.set(componentId, 0);
-    excludedCountByComponentId.set(componentId, 0);
   }
 
   // Bucket in projection order once so every component preserves run order in O(V).
   for (const runId of edges.keys()) {
     const componentId = componentIdByRunId.get(runId)!;
     mutableMembersByComponentId.get(componentId)!.push(runId);
-    if (excludedByRunId.has(runId)) {
-      excludedCountByComponentId.set(componentId, excludedCountByComponentId.get(componentId)! + 1);
-    } else {
-      activeCountByComponentId.set(componentId, activeCountByComponentId.get(componentId)! + 1);
-    }
   }
 
   const membersByComponentId: ReadonlyMap<string, readonly RunId[]> = mutableMembersByComponentId;
   const sizeByRunId = new Map<RunId, number>();
-  const activeCountByRunId = new Map<RunId, number>();
-  const excludedCountByRunId = new Map<RunId, number>();
-  for (const [componentId, members] of membersByComponentId) {
+  for (const members of membersByComponentId.values()) {
     const size = members.length;
-    const activeCount = activeCountByComponentId.get(componentId)!;
-    const excludedCount = excludedCountByComponentId.get(componentId)!;
     for (const runId of members) {
       sizeByRunId.set(runId, size);
-      activeCountByRunId.set(runId, activeCount);
-      excludedCountByRunId.set(runId, excludedCount);
     }
   }
 
@@ -324,8 +285,6 @@ export function buildContextReplyChainIndex(
     componentIdByRunId,
     membersByComponentId,
     sizeByRunId,
-    activeCountByRunId,
-    excludedCountByRunId,
     membersOf,
     expand,
   };

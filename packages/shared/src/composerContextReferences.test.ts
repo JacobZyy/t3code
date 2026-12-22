@@ -601,7 +601,6 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
       }) as const,
   );
   const render = (
-    summaryDirty: boolean,
     status: "active" | "excluded",
     summary = "secret",
     opening = "hello",
@@ -630,14 +629,11 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
               latestRunOrdinal: 1,
               updatedAtMs: 1,
               status,
-              summaryDirty,
               summary,
-              decisions: ["one", "two", "three", "four", "five"],
               workItemIds: ["work"],
               childThreadIds: [threadId],
               anchorItemIds: [],
               bugIds: [],
-              evidenceRefs: [],
             },
             chainItems: Array.from({ length: 8 }, (_, ordinal) => ({
               ordinal,
@@ -649,7 +645,7 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
         ],
       ]),
     });
-  const crowded = render(false, "active", "secret", "x".repeat(512), 20);
+  const crowded = render("active", "secret", "x".repeat(512), 20);
   const first = crowded.match(/<context kind="response".*?<\/context>/s)![0];
   expect(first.length).toBeLessThanOrEqual(1200);
   expect(first).toContain('Read it in full: t3_thread_read({"threadId":"main","itemId":"item"})');
@@ -658,21 +654,18 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
   );
   expect(crowded).not.toContain("see above");
   expect(crowded).toContain("topic: topic:a test");
-  const longReply = render(false, "active", "a".repeat(5000), "x".repeat(2000));
+  const longReply = render("active", "a".repeat(5000), "x".repeat(2000));
   expect(longReply).toContain("subagent threadId: reviewer");
   expect(longReply).toContain(
     'Read it in full: t3_thread_read({"threadId":"main","itemId":"item"})',
   );
-  const text = render(false, "active");
+  const text = render("active");
   expect(text.split("<t3_context")[0]).not.toContain("topic:");
   expect(text).toContain("topic_ref: topic:a (see above)");
-  expect(text).toContain("decisions: one | two | three | four\n");
   expect(text).toContain("run#7 item=item [user]: " + "x".repeat(60) + "\n");
   expect(text.match(/run#/g)).toHaveLength(6);
   expect(
-    render(false, "active", "a".repeat(5000)).match(/<context kind="response".*?<\/context>/s)?.[0]
-      .length,
+    render("active", "a".repeat(5000)).match(/<context kind="response".*?<\/context>/s)?.[0].length,
   ).toBeLessThanOrEqual(1200);
-  for (const hidden of [render(true, "active"), render(false, "excluded")])
-    expect(hidden).not.toMatch(/secret|decisions:/);
+  expect(render("excluded")).not.toContain("secret");
 });

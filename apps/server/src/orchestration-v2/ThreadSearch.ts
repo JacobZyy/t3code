@@ -45,13 +45,12 @@ import {
   unaccentedMessageSearchText,
   indexedMessageCondition,
   nonPlaceholderMessageCondition,
-  plainSearchText,
   searchableThreadCondition,
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 import { contextBoundaryOrdinal, isActiveContextRun } from "@t3tools/shared/contextBoundary";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import { contextText, previewBoundary } from "./contextPreview.ts";
 
 // When the user last wrote in the thread aliased `threads`, as the clients
 // rank recency; agent notices and scheduled task prompts in the user role do not count.
@@ -372,8 +371,10 @@ export function buildSearchSnippet(text: string, matchStart: number): string {
   if (end < shown.length && !hasSimpleGraphemesAround(shown, end)) {
     end = snippetGraphemes.segment(shown).containing(end)?.index ?? end;
   }
+  const boundary = previewBoundary(shown, end);
+  if (boundary > matchStart - start) end = boundary;
   const cut = end < shown.length || rawEnd < text.length;
-  return `${start > 0 ? "…" : ""}${shown.slice(0, end)}${cut ? "…" : ""}`;
+  return `${start > 0 ? "…" : ""}${shown.slice(0, end).trimEnd()}${cut ? "…" : ""}`;
 }
 
 // Settled predicates repeat the active shell index expressions so SQLite filters on the index
@@ -880,7 +881,7 @@ export const make = Effect.gen(function* () {
     for (const row of rows) {
       // A thread shows a link as its text, so messages are matched as they read. Webhook URL
       // tokens are withheld before matching, so a snippet cut inside the URL has none.
-      const text = withoutWebhookUrlToken(plainSearchText(row.text));
+      const text = contextText(row.text);
       const match = matchMessage(text);
       if (match === null) continue;
       const hit = { row, text, quality: match.quality, offset: match.offset };

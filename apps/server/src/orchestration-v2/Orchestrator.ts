@@ -1,6 +1,7 @@
 import {
   topicRetirementId,
-  automaticTitle,
+  canRefineTitle,
+  workOwners,
   assignTopic,
   governTopic,
   collectTopicEvidence,
@@ -7057,6 +7058,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               updatedAtMs: DateTime.toEpochMillis(base.occurredAt),
               status: requestedStatus,
               title: requestedTitle || governed.title,
+              titleLocked: requestedTitle ? true : governed.titleLocked,
             }
           : governed;
         if (
@@ -8591,8 +8593,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? yield* projectionStore
                 .getThreadRecords(thread.id, ["runs", "turnItems"], {
                   turnItemTypes: records.some((r) => r.kind === "response")
-                    ? ["user_message", "assistant_message"]
-                    : [],
+                    ? ["user_message", "assistant_message", "dynamic_tool"]
+                    : command.notification?.source.kind === "background_task" ||
+                        records.some((r) => r.kind === "work-item")
+                      ? ["dynamic_tool"]
+                      : [],
                 })
                 .pipe(mapDispatchError(command))
             : { runs: [], turnItems: [] };
@@ -19058,6 +19063,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 status: command.status,
                 updatedAtMs: command.autoRetire ? current.updatedAtMs : DateTime.toEpochMillis(now),
                 title: command.title?.trim() || current.title,
+                titleLocked: command.title?.trim() ? true : current.titleLocked,
               };
         if (!topic || topic.threadId !== threadId || thread.deletedAt !== null)
           return yield* new OrchestratorDispatchError({
@@ -19123,6 +19129,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             topic = {
               ...governTopic(current, runs, turnItems, boundary),
               title: topic.title,
+              titleLocked: topic.titleLocked,
               updatedAtMs: topic.updatedAtMs,
               status: command.status,
             };
@@ -19153,17 +19160,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               .map((r) => r.id),
           );
           const items = turnItems.filter((i) => i.runId && retained.has(i.runId));
-          topic = collectTopicEvidence(source, items);
+          topic = collectTopicEvidence(source, items, workOwners(runs, turnItems));
+          if (source.titleLocked === undefined && !source.pendingStatus)
+            topic = { ...topic, titleLocked: !canRefineTitle(source, items) };
           if (command.distilled) {
-            const first = items.find((i) => i.type === "user_message");
             if (
               command.revision !== (thread.contextRevision ?? 0) ||
-              first?.type !== "user_message" ||
-              first.runId !== run.id ||
-              source.title !== automaticTitle(first.text)
+              topic.titleLocked ||
+              topic.pendingStatus
             )
               break;
-            topic = { ...topic, title: command.topic.title };
+            topic = { ...topic, title: command.topic.title, titleLocked: true };
           }
         }
         yield* send({ ...base, type: "topic.upserted", payload: topic });

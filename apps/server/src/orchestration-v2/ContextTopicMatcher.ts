@@ -39,13 +39,23 @@ function isSingleCjkToken(token: string): boolean {
   return CJK_TOKEN_RE.test(token) && Array.from(token).length === 1;
 }
 
+const commonPhrases =
+  /一下|这个|那个|怎么|看看|处理|问题|继续|帮忙|帮我|我们|现在|之前|可以|请问|需要|然后|还是|还有|这里|那里|什么|一个|一些|今天/gu;
+const stopwords = new Set(
+  "的 了 吗 我 你 请 the a an is are was were this that these those it to of in on for and or with can could would you me we please help check look at now before continue how do i my about just again".split(
+    " ",
+  ),
+);
+
 export function extractKeywords(text: string): Set<string> {
   const words = new Set<string>();
-  for (const token of normalizeText(text).match(KEYWORD_TOKEN_RE) ?? []) {
+  for (const token of normalizeText(text).replace(commonPhrases, " ").match(KEYWORD_TOKEN_RE) ??
+    []) {
     const chars = Array.from(token);
     if (!CJK_TOKEN_RE.test(token) || chars.length === 1) words.add(token);
     else for (let i = 1; i < chars.length; i++) words.add(chars.slice(i - 1, i + 1).join(""));
   }
+  for (const word of words) if (stopwords.has(word)) words.delete(word);
   return words;
 }
 

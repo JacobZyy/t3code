@@ -753,13 +753,11 @@ it.effect("re-budgets full topic context independently of collapsed coverage", (
       status: i < 2 ? ("active" as const) : ("deferred" as const),
       latestRunOrdinal: i + 1,
       updatedAtMs: i,
-      summaryDirty: i === 1,
-      summary: i === 1 ? "stale" : "细节".repeat(150),
+      summary: "细节".repeat(150),
       workItemIds: [],
       childThreadIds: [],
       bugIds: [],
       anchorItemIds: [messages[0]!.itemId, TurnItemId.make("removed")],
-      evidenceRefs: [],
     }));
     const compiledBrief = compileHandoffBrief({
       topics,
@@ -769,7 +767,6 @@ it.effect("re-budgets full topic context independently of collapsed coverage", (
       budget: 64000,
     });
     assert.isAbove(Buffer.byteLength(compiledBrief), 4000);
-    assert.notInclude(compiledBrief, "stale");
     assert.notInclude(compiledBrief, "removed");
     assert.include(compiledBrief, "item:one");
     const priorityRunId = RunId.make("run:focus");

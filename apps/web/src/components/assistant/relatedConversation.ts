@@ -96,7 +96,6 @@ type ReplySlice = Pick<
   | "latestReplyTarget"
   | "eligibleRunIds"
   | "currentContextActiveCount"
-  | "latestResponse"
   | "contextBoundaryOrdinal"
 > & {
   runs: readonly Pick<

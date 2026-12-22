@@ -82,7 +82,7 @@ describe("orchestration V2 wire projection", () => {
     } as unknown as OrchestrationV2ThreadProjection;
     const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
     expect(slice.totalRunCount).toBe(52);
-    expect(slice.truncated).toBe(true);
+    expect(slice.bodyTruncated || slice.hasMoreEarlier).toBe(true);
     expect(slice.runs).toEqual(runs.slice(-50));
     expect(slice.anchors[0]).toEqual({ runId: "run-3", entryId: "item-3" });
     expect(slice.turnItems).toHaveLength(50);
@@ -119,7 +119,7 @@ describe("orchestration V2 wire projection", () => {
       ],
     } as unknown as OrchestrationV2ThreadProjection;
     const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
-    expect(slice.truncated).toBe(true);
+    expect(slice.bodyTruncated || slice.hasMoreEarlier).toBe(true);
     expect(slice.turnItems).toHaveLength(500);
     expect(slice.turnItems.at(-1)?.id).toBe("answer");
     expect(slice.runs).toEqual(runs.slice(1));
@@ -147,10 +147,12 @@ describe("orchestration V2 wire projection", () => {
       ],
     } as unknown as OrchestrationV2ThreadProjection;
     const slice = buildRelatedContextSlice(projection, { workItemId: "job" });
-    expect(slice.truncated).toBe(true);
+    expect(slice.bodyTruncated || slice.hasMoreEarlier).toBe(true);
     expect(slice.anchors).toEqual([{ runId, entryId: messageId }]);
     expect(slice.turnItems.map((item) => item.id)).toEqual([base.id, "user"]);
-    expect(slice.latestResponse).toEqual({
+    expect(slice.latestReplyTarget).toEqual({
+      type: "assistant_message",
+      runId,
       id: "large",
       messageId: "answer",
       text: "界".repeat(512),

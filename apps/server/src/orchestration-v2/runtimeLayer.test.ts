@@ -4864,7 +4864,6 @@ it.effect(
         assert.isUndefined(
           (yield* orchestrator.getThreadProjection(threadId)).runs[1]?.excludedFromContext,
         );
-        assert.isFalse(partial.summaryDirty);
         assert.include(partial.summary ?? "", "继续");
         assert.notInclude(partial.summary ?? "", "sensitive");
         assert.isFalse(first.turnItems.some((i) => partial.anchorItemIds.includes(i.id)));
@@ -5297,7 +5296,6 @@ it("routes replies before chips, callbacks before reset, and free text by contin
     anchorItemIds: [],
     childThreadIds: [],
     bugIds: [],
-    evidenceRefs: [],
   }));
   const previous = { ...run, id: RunId.make("previous"), topicId: other };
   const legacy = { ...previous, topicId: undefined };

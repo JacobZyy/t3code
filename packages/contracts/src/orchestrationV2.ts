@@ -613,12 +613,10 @@ export const OrchestrationV2TopicCapsule = Schema.Struct({
   latestRunOrdinal: Schema.Number,
   updatedAtMs: Schema.Number,
   summary: Schema.optional(Schema.String),
-  decisions: Schema.optional(Schema.Array(Schema.String)),
-  summaryDirty: Schema.optional(Schema.Boolean),
+  titleLocked: Schema.optional(Schema.Boolean),
   workItemIds: Schema.Array(Schema.String),
   bugIds: Schema.Array(Schema.String),
   childThreadIds: Schema.Array(ThreadId),
-  evidenceRefs: Schema.Array(Schema.String),
   anchorItemIds: Schema.Array(TurnItemId),
 });
 export type OrchestrationV2TopicCapsule = typeof OrchestrationV2TopicCapsule.Type;

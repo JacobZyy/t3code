@@ -41,7 +41,7 @@ it("keeps excluded and cleared replies browsable without making them reply targe
   expect(buildRelatedContextSlice(owned, { runId })).toEqual(slice);
   expect(slice.eligibleRunIds).toEqual([runId]);
   expect(slice.latestReplyTarget?.runId).toBe(runId);
-  expect(slice.latestResponse?.text).toBe(runId);
+  expect(slice.latestReplyTarget?.text).toBe(runId);
   const history = buildRelatedContextSlice(projection(1), { runId });
   expect(history.turnItems).toHaveLength(2);
   expect(history.latestReplyTarget).toBeUndefined();

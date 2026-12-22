@@ -61,7 +61,6 @@ import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "./environment.ts";
-import { ASSISTANT_CITATION_MAX_ID_LENGTH } from "./assistantCitations.ts";
 import {
   DpopFailureReason,
   AuthSessionId,
@@ -869,18 +868,10 @@ export const RelatedContextSlice = Schema.Struct({
       type: Schema.Literals(["assistant_message", "user_message"]),
     }),
   ),
-  latestResponse: Schema.optionalKey(
-    Schema.Struct({
-      id: TurnItemId.check(Schema.isMaxLength(ASSISTANT_CITATION_MAX_ID_LENGTH)),
-      messageId: MessageId.check(Schema.isMaxLength(ASSISTANT_CITATION_MAX_ID_LENGTH)),
-      text: Schema.String.check(Schema.isMaxLength(RELATED_RESPONSE_PREVIEW_LENGTH)),
-    }),
-  ),
   runs: Schema.Array(OrchestrationV2Run),
   turnItems: Schema.Array(OrchestrationV2TurnItem),
   anchors: Schema.Array(Schema.Struct({ runId: RunId, entryId: TrimmedNonEmptyString })),
   totalRunCount: Schema.Number,
-  truncated: Schema.Boolean,
 });
 export type RelatedContextSlice = typeof RelatedContextSlice.Type;
 

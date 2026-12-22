@@ -394,7 +394,6 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
               workItemIds: [],
               childThreadIds: [],
               bugIds: [],
-              evidenceRefs: [],
             },
           },
         },

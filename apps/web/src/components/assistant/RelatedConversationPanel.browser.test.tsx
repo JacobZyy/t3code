@@ -36,7 +36,6 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
       bugIds: [],
       childThreadIds: [],
       anchorItemIds: [],
-      evidenceRefs: [],
     };
   }
   const hidden = topic("Hidden", "excluded");
@@ -64,7 +63,7 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
       <ConversationDetails
         threadRef={{ threadId, environmentId: EnvironmentId.make("local") }}
         slice={undefined}
-        topic={{ ...hidden, summary: hidden.title, decisions: ["Decision"], workItemIds: ["W1"] }}
+        topic={{ ...hidden, summary: "Decision", workItemIds: ["W1"] }}
         onLink={onLink}
       />
     </>,
@@ -80,7 +79,6 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
 function conversationSlice(excluded: boolean) {
   return {
     hasMissingReferences: false,
-    truncated: true,
     turnItems: [],
     runs: [],
     latestReplyTarget: {

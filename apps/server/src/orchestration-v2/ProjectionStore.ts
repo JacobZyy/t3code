@@ -807,11 +807,6 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     id: TopicId,
   ) => Effect.Effect<OrchestrationV2TopicCapsule | undefined, ProjectionStoreV2Error>;
-  readonly findTopicByEntity: (
-    threadId: ThreadId,
-    field: "workItemIds" | "bugIds" | "childThreadIds" | "anchorItemIds",
-    id: string,
-  ) => Effect.Effect<OrchestrationV2TopicCapsule | undefined, ProjectionStoreV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
@@ -13329,11 +13324,6 @@ ORDER BY latest_run_ordinal DESC LIMIT 1`.pipe(
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
       listThreadTopics: readOnReader(listThreadTopics),
       getTopicById: (threadId, id) => selectTopic(threadId, sql`topic_id=${id}`),
-      findTopicByEntity: (threadId, field, id) =>
-        selectTopic(
-          threadId,
-          sql`EXISTS (SELECT 1 FROM json_each(payload_json,${"$." + field}) WHERE value=${id})`,
-        ),
       getThreadRecords: (threadId, fields, filter) =>
         getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
       getRuntimeRequest: readOnReader(getRuntimeRequest),

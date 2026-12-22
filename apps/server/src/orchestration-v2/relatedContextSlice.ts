@@ -59,19 +59,6 @@ export function buildRelatedContextSlice(
   const answer = projection.turnItems.findLast(
     (item) => item.type === "assistant_message" && item.runId && active.has(item.runId),
   );
-  let latestResponse: RelatedContextSlice["latestResponse"];
-  if (
-    answer?.type === "assistant_message" &&
-    answer.id.length <= ASSISTANT_CITATION_MAX_ID_LENGTH &&
-    answer.messageId.length <= ASSISTANT_CITATION_MAX_ID_LENGTH
-  ) {
-    latestResponse = {
-      id: answer.id,
-      messageId: answer.messageId,
-      text: preview(answer.text),
-    };
-    remaining -= rowBytes(latestResponse);
-  }
   const target =
     answer ??
     projection.turnItems.findLast(
@@ -87,7 +74,7 @@ export function buildRelatedContextSlice(
           id: target.id,
           runId: target.runId,
           messageId: target.messageId,
-          text: latestResponse?.text ?? preview(target.text),
+          text: preview(target.text),
         }
       : undefined;
   if (latestReplyTarget) remaining -= rowBytes(latestReplyTarget);
@@ -143,7 +130,6 @@ export function buildRelatedContextSlice(
     turnItems,
     anchors,
     totalRunCount: ids.length,
-    truncated: bodyTruncated || hasMoreEarlier,
     bodyTruncated,
     hasMissingReferences,
     hasMoreEarlier,
@@ -154,6 +140,5 @@ export function buildRelatedContextSlice(
     currentContextExcludedCount,
     currentContextActiveCount: eligible.length - currentContextExcludedCount,
     clearedHistoryRunCount: history.filter((run) => run.ordinal < boundary).length,
-    ...(latestResponse && { latestResponse }),
   };
 }

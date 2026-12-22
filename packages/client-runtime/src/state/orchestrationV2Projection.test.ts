@@ -446,7 +446,7 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       };
       const initial = windowOf([runA, runB], []);
       const initialIndex = buildContextReplyChainIndex(initial, contextBoundaryOrdinal(initial));
-      expect(initialIndex.activeCountByRunId.get(runA.id)).toBe(2);
+      expect(initialIndex.sizeByRunId.get(runA.id)).toBe(2);
 
       // Live reply C arrives after the snapshot via run.created: chain count immediately becomes 3.
       const afterLiveReply = applyOrchestrationV2ProjectionEvent(initial, {
@@ -461,8 +461,8 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
         afterLiveReply,
         contextBoundaryOrdinal(afterLiveReply),
       );
-      expect(liveIndex.activeCountByRunId.get(runA.id)).toBe(3);
-      expect(liveIndex.activeCountByRunId.get(runC.id)).toBe(3);
+      expect(liveIndex.sizeByRunId.get(runA.id)).toBe(3);
+      expect(liveIndex.sizeByRunId.get(runC.id)).toBe(3);
 
       // Exclusion updates immediately reflect across the live chain.
       const afterExclude = applyOrchestrationV2ProjectionEvent(afterLiveReply, {
@@ -476,8 +476,8 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
         afterExclude,
         contextBoundaryOrdinal(afterExclude),
       );
-      expect(excludedIndex.activeCountByRunId.get(runC.id)).toBe(1);
-      expect(excludedIndex.excludedCountByRunId.get(runA.id)).toBe(2);
+      expect(excludedIndex.sizeByRunId.get(runC.id)).toBe(3);
+      expect(afterExclude.runs.filter((r) => r.excludedFromContext)).toHaveLength(2);
     });
 
     it("drops loaded history and the previous context boundary on hard clear", () => {

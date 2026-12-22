@@ -120,8 +120,6 @@ const RELATED_SLICE = {
   hasMoreEarlier: false,
   bodyTruncated: true,
   hasMissingReferences: false,
-  truncated: true,
-  latestResponse: { id: "large", messageId: "answer", text: "Opening" },
 };
 const TRANSCRIPT = {
   threadId: v2Projection.thread.id,

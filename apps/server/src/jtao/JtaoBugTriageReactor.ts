@@ -61,7 +61,6 @@ const Card = Schema.Struct({
   linkedThreads: links,
 });
 const Overview = Schema.Struct({
-  triageMode: optionalString,
   cards: Schema.Array(Card),
   projects: Schema.Array(
     Schema.Struct({
@@ -260,7 +259,7 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
       const snapshot = yield* overview();
       const card = snapshot.cards.find((c) => c.id === bugId);
       if (!card) return yield* new InvestigationError({ message: "Bug not found." });
-      if (automatic && (snapshot.triageMode !== "t3_thread" || !eligible(card))) return;
+      if (automatic && !eligible(card)) return;
       const existing = yield* liveThread(card);
       const { id: threadId, projectId } = existing ?? (yield* create(card, snapshot));
       const context = input.extraContext?.trim();
@@ -320,7 +319,6 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
   const inspect = Effect.fn("JtaoBugTriageReactor.inspect")(function* (
     snapshot: typeof Overview.Type,
   ) {
-    if (snapshot.triageMode !== "t3_thread") return;
     for (const card of snapshot.cards) {
       if (!eligible(card) || pending.has(card.id) || (yield* liveThread(card))) continue;
       pending.add(card.id);

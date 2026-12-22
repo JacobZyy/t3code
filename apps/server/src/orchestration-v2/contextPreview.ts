@@ -1,0 +1,37 @@
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { plainSearchText } from "./messageSearchIndex.ts";
+import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+
+function redactContextCredentials(text: string) {
+  return withoutWebhookUrlToken(text)
+    .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
+    .replace(/(\b(?:token|access_token|api_key|secret|auth)=)[^\s&#"'<>]+/giu, `$1${WITHHELD}`);
+}
+
+export function contextText(text: string) {
+  return redactContextCredentials(
+    plainSearchText(
+      replaceComposerContextReferences(text, () => "").replace(/【跨项目上下文交接[^】]*】/gu, ""),
+    ),
+  )
+    .replace(/\*\*/gu, "")
+    .replace(/__([^_\n]+)__(?![.\w])/gu, "$1");
+}
+
+export function previewBoundary(text: string, end: number) {
+  if (end >= text.length || /\s/u.test(text[end]!)) return end;
+  const prefix = text.slice(0, end);
+  const last = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n")) + 1;
+  if (/https?:\/\//iu.test(prefix.slice(last))) return last;
+  const boundary = Math.max(
+    last - 1,
+    ...["。", "！", "？", "；", "，"].map((mark) => prefix.lastIndexOf(mark)),
+  );
+  return boundary < end / 3 ? prefix.replace(/[\uD800-\uDBFF]$/u, "").length : boundary + 1;
+}
+
+export function contextPreview(text: string, limit = 240) {
+  const clean = contextText(text).replace(/\s+/gu, " ").trim();
+  if (clean.length <= limit) return clean;
+  return clean.slice(0, previewBoundary(clean, limit - 3)).trimEnd() + "...";
+}

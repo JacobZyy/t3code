@@ -10,6 +10,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { contextPreview as compactText, contextText } from "./contextPreview.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -126,16 +127,6 @@ export class ContextHandoffServiceV2 extends Context.Service<
   ContextHandoffServiceV2,
   ContextHandoffServiceV2Shape
 >()("t3/orchestration-v2/ContextHandoffService/ContextHandoffServiceV2") {}
-
-function compactText(text: string, maxLength = 240): string {
-  const compacted = text.replace(/\s+/g, " ").trim();
-  if (compacted.length <= maxLength) {
-    return compacted;
-  }
-  const end = maxLength - 3;
-  const last = compacted.charCodeAt(end - 1);
-  return `${compacted.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}...`;
-}
 
 export function visibleDeltaRunOrdinals(
   projection: { readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal">> },
@@ -327,7 +318,7 @@ export function makeSideChatContext(input: {
     SIDE_CHAT_CONTEXT_MAX_CHARS - [framing, "", header, truncated, "", footer].join("\n").length;
   for (let index = input.digest.length - 1; index >= 0; index--) {
     const item = input.digest[index]!;
-    const line = typeof item === "string" ? item : summarizeDeltaItem(item);
+    const line = typeof item === "string" ? contextText(item) : summarizeDeltaItem(item);
     if (line === null) continue;
     if (line.length + 1 > remaining) {
       omitted = true;
@@ -352,9 +343,9 @@ function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>):
   const sections = items.flatMap((item) => {
     switch (item.type) {
       case "user_message":
-        return [{ label: "User", body: item.text }];
+        return [{ label: "User", body: contextText(item.text) }];
       case "assistant_message":
-        return [{ label: "Assistant", body: item.text }];
+        return [{ label: "Assistant", body: contextText(item.text) }];
       default:
         return [];
     }
@@ -457,8 +448,7 @@ export function compileHandoffBrief(input: {
     const anchors = t.anchorItemIds.filter((id) => input.anchors.has(id)).slice(-3);
     const refs = [...anchors, ...t.workItemIds.slice(-2), ...t.childThreadIds.slice(-2)];
     if (refs.length) lines.push(`M1 ${t.id} refs: ${refs.join(", ")}`);
-    if (!t.summaryDirty && t.summary)
-      lines.push(`M1 ${t.id} summary: ${compactText(t.summary, 350)}`);
+    if (t.summary) lines.push(`M1 ${t.id} summary: ${compactText(t.summary, 350)}`);
   }
   lines.push("M2 Find missing context with t3_thread_search, then t3_thread_read by itemId.");
   return fitHandoffBrief(lines.join("\n"), input.budget);
@@ -789,7 +779,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         strategy: input.strategy,
         status: "ready",
         summaryMessageId: null,
-        summaryText: renderHistory(selected.messages, selected.context),
+        summaryText: contextText(renderHistory(selected.messages, selected.context)),
         history: {
           ...(compiledBrief ? { compiledBrief } : {}),
           ...(priorityRunId ? { priorityRunId } : {}),
