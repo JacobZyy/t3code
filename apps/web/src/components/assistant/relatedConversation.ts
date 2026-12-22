@@ -1,5 +1,7 @@
-import { isActiveContextRun } from "@t3tools/shared/contextBoundary";
+import { isActiveContextRun, isContextEligibleRun } from "@t3tools/shared/contextBoundary";
 import type {
+  OrchestrationV2Run,
+  OrchestrationV2TopicCapsule,
   RunId,
   TopicContextRecord,
   TopicId,
@@ -20,6 +22,37 @@ export type Association = WorkItemContextRecord | BugContextRecord | TopicContex
 export type RelatedConversationTarget =
   | Association
   | { kind: "run"; runId: RunId; label: string; contextId: string };
+export function indexTopicRuns(
+  runs: readonly Pick<OrchestrationV2Run, "id" | "topicId" | "ordinal" | "status">[],
+) {
+  const topics = new Map<TopicId, { id: TopicId; count: number }>();
+  const byRun = new Map<RunId, { id: TopicId; count: number }>();
+  for (const run of runs) {
+    if (!run.topicId || !isContextEligibleRun(run, 0)) continue;
+    const topic = topics.get(run.topicId) ?? { id: run.topicId, count: 0 };
+    topic.count++;
+    topics.set(run.topicId, topic);
+    byRun.set(run.id, topic);
+  }
+  return byRun;
+}
+
+export function topicContextChange(
+  association: RelatedConversationTarget,
+  excluded: boolean,
+  previous?: OrchestrationV2TopicCapsule["statusBeforeExclude"],
+) {
+  if (association.kind !== "topic") return;
+  return {
+    topicId: association.topicId,
+    status: excluded ? ("excluded" as const) : (previous ?? ("active" as const)),
+  };
+}
+
+export function chainSearch(run: RunId, topic?: TopicId, messageId?: string) {
+  return topic ? { topic, topicRun: run, ...(messageId && { topicMessage: messageId }) } : { run };
+}
+
 export function runTarget(runId: RunId, label: string): RelatedConversationTarget {
   return { kind: "run", runId, label, contextId: "run-" + runId };
 }
@@ -96,7 +129,7 @@ export function relatedReplyContext(
   association: RelatedConversationTarget,
   slice: ReplySlice,
 ) {
-  const latest = activeReplyTarget(slice);
+  const latest = association.kind === "topic" ? undefined : activeReplyTarget(slice);
   const opening =
     latest && captureAssistantMessageOpening(null, latest.text.trim() || latest.messageId);
   const replyTo =

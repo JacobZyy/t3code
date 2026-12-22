@@ -52,6 +52,7 @@ import { ActiveTopicStrip, useThreadTopics } from "./ActiveTopicStrip";
 import { Conversation } from "./RelatedConversationPanel";
 import {
   associationSearch,
+  chainSearch,
   runTarget,
   topicContext,
   bugContext,
@@ -266,8 +267,11 @@ function CoordinatorChatView({
               entryFocus={focus}
               onViewReplyChain={
                 supportsTopics
-                  ? (run) =>
-                      void navigate({ to: "/assistant", search: { project: selectedKey!, run } })
+                  ? (run, topicId, messageId) =>
+                      void navigate({
+                        to: "/assistant",
+                        search: { project: selectedKey!, ...chainSearch(run, topicId, messageId) },
+                      })
                   : undefined
               }
               headerSubBar={
@@ -338,6 +342,8 @@ function CoordinatorChatView({
               association={association}
               threadRef={live}
               topic={topic}
+              anchorMessageId={search.topicMessage}
+              anchorRunId={search.topicRun ? RunId.make(search.topicRun) : undefined}
               split
               locate={locate}
               onClose={() => close(false)}
@@ -346,7 +352,7 @@ function CoordinatorChatView({
                 if (
                   !handle ||
                   (record && !handle.attachAssociation(record)) ||
-                  (response && !handle.replyToResponse(response))
+                  (record?.kind !== "topic" && response && !handle.replyToResponse(response))
                 )
                   return false;
                 if (main.current?.getClientRects().length === 0) {

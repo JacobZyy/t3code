@@ -9592,7 +9592,9 @@
   "847cce5a21ba50d7": "Détails du bug",
   "41c719d78b8389ec": "Aucune conversation associée pour le moment",
   "79cc7683f4091968": "Impossible de charger la conversation",
+  "34470829e3080757": "Ce sujet est exclu. Sélectionnez un message dans la discussion principale pour le citer.",
   "375e821ff675bb71": "Ce fil est exclu. Sélectionnez un message dans la discussion principale pour le citer.",
+  "1d8a168e3b69251e": ["Restaurer le sujet (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Rétablir le fil (", ["count"], ")"],
   "5003ab968d3b4ac4": "Continuer dans la discussion principale",
   "44689b86a39f7b6b": "Ouvrir dans l’assistant",
@@ -9616,6 +9618,7 @@
     " · Effacés: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Exclure le sujet (", ["count"], ")"],
   "78e885e456721829": ["Exclure le fil (", ["count"], ")"],
   "7e74202c4b84a7a3": "Charger les messages précédents",
   "c1e424b1544bf550": "Détails",

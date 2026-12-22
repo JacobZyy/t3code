@@ -29,7 +29,7 @@ export type ContextReplyChainProjection = Pick<OrchestrationV2ThreadProjection, 
 
 export interface ContextReplyChainIndex {
   readonly missingRunIds: ReadonlySet<RunId>;
-  readonly runByGroup: ReadonlyMap<string, RunId>;
+  readonly runsByGroup: ReadonlyMap<string, ReadonlySet<RunId>>;
   readonly componentIdByRunId: ReadonlyMap<RunId, string>;
   readonly membersByComponentId: ReadonlyMap<string, readonly RunId[]>;
   readonly sizeByRunId: ReadonlyMap<RunId, number>;
@@ -112,24 +112,31 @@ export function relatedContextSelection(
   query: RelatedContextQuery,
   boundary = 0,
 ) {
-  let missing = false;
+  const seed = query.runId ? projection.runs.find((r) => r.id === query.runId) : undefined;
+  const topicId = query.topicId ?? seed?.topicId;
+  if (topicId) {
+    const ids = projection.runs
+      .filter((r) => r.topicId === topicId && isContextEligibleRun(r, boundary))
+      .map((r) => r.id);
+    return { ids, hasMissingReferences: ids.length === 0 };
+  }
   const index = buildContextReplyChainIndex(projection, boundary);
-  const seeds: RunId[] = [];
+  let missing = false;
+  const direct = new Set<RunId>();
   const add = (key: string) => {
-    const id = index.runByGroup.get(key);
-    if (id) seeds.push(id);
-    else missing = true;
+    const members = index.runsByGroup.get(key);
+    if (!members) missing = true;
+    else for (const id of members) direct.add(id);
   };
   if (query.runId) {
-    seeds.push(query.runId);
     if (!index.componentIdByRunId.has(query.runId)) missing = true;
+    for (const id of index.membersOf(query.runId)) direct.add(id);
   }
-  if (query.topicId) add("topic:" + query.topicId);
   if (query.workItemId) add("work:" + query.workItemId);
   for (const id of query.workItemIds ?? []) add("work:" + id);
   if (query.bugId) add("bug:" + query.bugId);
   for (const id of query.childThreadIds ?? []) add("child:" + id);
-  const ids = index.expand(seeds);
+  const ids = projection.runs.filter((r) => direct.has(r.id)).map((r) => r.id);
   return { ids, hasMissingReferences: missing || ids.some((id) => index.missingRunIds.has(id)) };
 }
 
@@ -148,9 +155,11 @@ export function buildContextReplyChainIndex(
     orderByRunId.set(run.id, order++);
     if (run.excludedFromContext) excludedByRunId.add(run.id);
   }
+  const owners = new Map(projection.runs.map((r) => [r.id, r.topicId]));
   const link = (a: RunId, b: RunId | null | undefined) => {
     if (b && edges.has(a) && !edges.has(b)) missingRunIds.add(a);
     if (!b || a === b || !edges.has(a) || !edges.has(b)) return;
+    if (owners.get(a) !== owners.get(b)) return;
     edges.get(a)?.push(b);
     edges.get(b)?.push(a);
   };
@@ -169,19 +178,22 @@ export function buildContextReplyChainIndex(
       link(run.id, target);
     }
   }
-  const groups = new Map<string, RunId>();
+  const groups = new Map<string, Set<RunId>>();
+  const legacy = new Map<string, RunId>();
   const group = (key: string, id: RunId) => {
-    link(id, groups.get(key));
-    groups.set(key, id);
+    const members = groups.get(key) ?? new Set<RunId>();
+    if (!owners.get(id)) {
+      link(id, legacy.get(key));
+      legacy.set(key, id);
+    }
+    members.add(id);
+    groups.set(key, members);
   };
-  for (const run of projection.runs)
-    if (run.topicId && edges.has(run.id)) group("topic:" + run.topicId, run.id);
   const linkCitations = (
     id: RunId,
     context: OrchestrationV2ThreadProjection["messages"][number]["context"],
   ) => {
     for (const record of context?.records ?? []) {
-      if (record.kind === "topic" && "topicId" in record) group("topic:" + record.topicId, id);
       if (record.kind === "thread" && "threadId" in record) group("child:" + record.threadId, id);
       if (record.kind === "work-item" && "workItemId" in record)
         group("work:" + record.workItemId, id);
@@ -213,8 +225,6 @@ export function buildContextReplyChainIndex(
     if (item.type === "notification") {
       link(id, item.sourceRunId);
       const source = item.source;
-      if (source.kind === "background_task" && source.originTopicId)
-        group("topic:" + source.originTopicId, id);
       const key =
         source.kind === "background_task" && source.workItemId
           ? "work:" + source.workItemId
@@ -310,7 +320,7 @@ export function buildContextReplyChainIndex(
 
   return {
     missingRunIds,
-    runByGroup: groups,
+    runsByGroup: groups,
     componentIdByRunId,
     membersByComponentId,
     sizeByRunId,

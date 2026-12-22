@@ -1525,7 +1525,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       yield* rewind("non-git-rewind-first");
       assert.equal(
         (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === moved)?.status,
-        "excluded",
+        undefined,
       );
       assert.equal(rollbackThread.mock.calls[0]![0].target.type, "thread_start");
       assert.deepEqual(
@@ -4707,6 +4707,7 @@ it.effect(
           originTopicId?: TopicId,
           reply?: TurnItemId,
           freshContext = false,
+          attachedTopic?: TopicId,
         ) {
           const afterSequence = yield* sink.latestSequence({ threadId });
           yield* orchestrator.dispatch({
@@ -4714,6 +4715,20 @@ it.effect(
             freshContext,
             createdBy: originTopicId ? "agent" : "user",
             creationSource: originTopicId ? "server" : "web",
+            ...(attachedTopic && {
+              context: {
+                version: 1 as const,
+                records: [
+                  {
+                    version: 1 as const,
+                    kind: "topic" as const,
+                    contextId: ComposerContextId.make("topicref"),
+                    label: "tests",
+                    topicId: attachedTopic,
+                  },
+                ],
+              },
+            }),
             ...(reply && {
               context: {
                 version: 1 as const,
@@ -4846,8 +4861,9 @@ it.effect(
         const partial = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(partial.status, "active");
         assert.equal(partial.title, "继续");
-        assert.isTrue(partial.summaryDirty);
-        assert.isUndefined(partial.summary);
+        assert.isFalse(partial.summaryDirty);
+        assert.include(partial.summary ?? "", "继续");
+        assert.notInclude(partial.summary ?? "", "sensitive");
         assert.isFalse(first.turnItems.some((i) => partial.anchorItemIds.includes(i.id)));
         yield* exclude("full", true, true);
         const full = (yield* orchestrator.listThreadTopics(threadId))[0]!;
@@ -4890,55 +4906,23 @@ it.effect(
             (r) => !r.excludedFromContext,
           ),
         );
-        const split = TopicId.make("topic:split");
-        const refine = (key: string, destination: TopicId) =>
-          orchestrator.dispatch({
-            type: "thread.topic.upsert",
-            threadId,
-            commandId: CommandId.make(key),
-            syncRunId: b.id,
-            distilled: true,
-            revision: restored.thread.contextRevision ?? 0,
-            topic: {
-              ...topic,
-              id: destination,
-              title: "Other",
-              decisions: ["must not inherit"],
-              summary: "tests",
-              anchorItemIds: [],
-            },
-          });
         const restored = yield* orchestrator.getThreadProjection(threadId);
-        yield* orchestrator.dispatch({
-          type: "thread.topic.set-status",
-          threadId,
-          commandId: CommandId.make("activate"),
-          topicId: id,
-          status: "active",
-        });
-        yield* refine("confirm-source", id);
-        yield* refine("split", split);
-        assert.equal(
-          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.summary,
-          "tests",
+        yield* orchestrator.dispatch(
+          topicSyncCommand(
+            a,
+            { ...topic, title: "Review tests" },
+            restored.thread.contextRevision ?? 0,
+            true,
+          ),
         );
-        const separated = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(separated.runs[1]?.topicId, split);
-        assert.equal(separated.thread.activeTopicId, split);
-        assert.deepEqual(
-          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === split)?.decisions,
-          [],
-        );
-        yield* refine("move-again", late);
-        assert.isFalse(
-          (yield* orchestrator.listThreadTopics(threadId)).some((t) => t.id === split),
-        );
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId,
-          late,
-        );
+        assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.title, "Review tests");
+        assert.equal(restored.runs[1]?.topicId, id);
         const switched = yield* send("换个话题，聊聊发布");
         assert.notEqual(switched.thread.activeTopicId, id);
+        assert.equal(
+          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.status,
+          "active",
+        );
         const callback = yield* send("task done", id);
         assert.equal(callback.runs.at(-1)?.topicId, id);
         assert.equal(callback.thread.activeTopicId, switched.thread.activeTopicId);
@@ -5004,7 +4988,7 @@ it.effect(
         });
         const cleared = yield* orchestrator.getThreadProjection(threadId);
         assert.isUndefined(cleared.thread.activeTopicId);
-        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 4);
+        assert.equal(buildRelatedContextSlice(cleared, { topicId: id }).clearedHistoryRunCount, 5);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "excluded");
         yield* orchestrator.dispatch({
           type: "thread.clear",
@@ -5054,6 +5038,16 @@ it.effect(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicId,
         );
         for (const message of ["busy", "queued fresh", "Continue"]) {
+          if (message !== "busy")
+            yield* sink.stream({ threadId, afterSequence }).pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.payload.userMessageId === message &&
+                  event.payload.status !== "queued",
+              ),
+              Stream.runHead,
+            );
           yield* worker.drain();
           yield* sink.stream({ threadId, afterSequence }).pipe(
             Stream.filter(
@@ -5073,6 +5067,73 @@ it.effect(
         );
         assert.isDefined(final.runs.at(-2)?.topicId);
         assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-2)?.topicId);
+        yield* send(
+          "[tests](t3-context://v1/topic/topicref) explain",
+          undefined,
+          undefined,
+          false,
+          final.thread.activeTopicId,
+        );
+        assert.include(deliveredTurns.at(-1)!.message.text, "summary:");
+        assert.include(deliveredTurns.at(-1)!.message.text, "chain_items:");
+        yield* dispatch("exclude me", false);
+        const topicId = final.runs.at(-1)!.topicId!;
+        const result = yield* threads.setTopicStatus({
+          threadId,
+          topicId,
+          status: "excluded",
+          title: "  Clean title  ",
+          commandId: CommandId.make("queue-exclusion"),
+        });
+        assert.isTrue(
+          result.storedEvents.some(
+            ({ event }) =>
+              event.type === "topic.upserted" &&
+              event.payload.pendingStatus?.status === "excluded" &&
+              event.payload.status === "active",
+          ),
+        );
+        assert.isFalse(
+          result.storedEvents.some(({ event }) => event.type === "run.context-exclusion-updated"),
+        );
+        yield* worker.drain();
+        yield* sink.stream({ threadId, afterSequence: result.sequence }).pipe(
+          Stream.filter(({ event }) => event.type === "thread.context-revision-updated"),
+          Stream.runHead,
+        );
+        const excluded = (yield* orchestrator.listThreadTopics(threadId)).find(
+          (t) => t.id === topicId,
+        )!;
+        assert.equal(excluded.status, "excluded");
+        assert.equal(excluded.title, "Clean title");
+        assert.isUndefined(excluded.pendingStatus);
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.excludedFromContext,
+        );
+        yield* dispatch("restore it", false);
+        const restore = yield* threads.setTopicStatus({
+          threadId,
+          topicId,
+          status: "active",
+          commandId: CommandId.make("queue-restore"),
+        });
+        assert.isTrue(
+          restore.storedEvents.some(
+            ({ event }) =>
+              event.type === "topic.upserted" && event.payload.pendingStatus?.status === "active",
+          ),
+        );
+        yield* worker.drain();
+        yield* sink.stream({ threadId, afterSequence: restore.sequence }).pipe(
+          Stream.filter(({ event }) => event.type === "thread.context-revision-updated"),
+          Stream.runHead,
+        );
+        const resumed = (yield* orchestrator.listThreadTopics(threadId)).find(
+          (t) => t.id === topicId,
+        )!;
+        assert.equal(resumed.status, "active");
+        assert.equal(resumed.title, "Clean title");
+        assert.isUndefined(resumed.pendingStatus);
       }).pipe(Effect.provide(harnessLayer));
     }),
 );

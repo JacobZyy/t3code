@@ -134,7 +134,12 @@ type Association = typeof AssociationSchema.Type;
 function mergeAssociations(existing: Association[] = [], added: Association[] = []) {
   if (!added.length) return existing;
   const records = new Map(existing.map((record) => [record.contextId, record]));
-  for (const record of added) records.set(record.contextId, record);
+  for (const record of added) {
+    if (record.kind === "topic") {
+      for (const [id, previous] of records) if (previous.kind === "topic") records.delete(id);
+    }
+    records.set(record.contextId, record);
+  }
   return [...records.values()];
 }
 const isAssociation = Schema.is(AssociationSchema);
@@ -3516,6 +3521,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextDraft: ComposerThreadDraftState = {
               ...existing,
               prompt,
+              ...(associations?.some((a) => a.kind === "topic") && { replyTo: null }),
               associations: mergeAssociations(existing.associations, associations),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
@@ -4358,7 +4364,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           if (!threadKey) return;
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
-            const nextDraft = { ...existing, replyTo: response };
+            const nextDraft = {
+              ...existing,
+              replyTo: response,
+              ...(response && {
+                associations: existing.associations?.filter((a) => a.kind !== "topic") ?? [],
+              }),
+            };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
             else nextDraftsByThreadKey[threadKey] = nextDraft;

@@ -9566,7 +9566,9 @@
   "847cce5a21ba50d7": "Detalhes do bug",
   "41c719d78b8389ec": "Ainda não há conversa relacionada",
   "79cc7683f4091968": "Não foi possível carregar a conversa",
+  "34470829e3080757": "Este tópico está excluído. Selecione uma mensagem no chat principal para citá-la.",
   "375e821ff675bb71": "Esta sequência de respostas está excluída. Selecione uma mensagem no chat principal para citá-la.",
+  "1d8a168e3b69251e": ["Restaurar tópico (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Restaurar sequência (", ["count"], ")"],
   "5003ab968d3b4ac4": "Continuar no chat principal",
   "44689b86a39f7b6b": "Abrir no assistente",
@@ -9590,6 +9592,7 @@
     " · Limpos: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Excluir tópico (", ["count"], ")"],
   "78e885e456721829": ["Excluir sequência (", ["count"], ")"],
   "7e74202c4b84a7a3": "Carregar mensagens anteriores",
   "c1e424b1544bf550": "Detalhes",

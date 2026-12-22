@@ -166,13 +166,29 @@ it("keeps the most specific drawer and cites a user-only chain even when bodies 
   const topic = topicContext(topicId, "Test");
   const context = relatedReplyContext(ref, topic, slice);
   expect(validContext(context)).toBe(true);
-  expect(context.records).toEqual([
-    topic,
-    expect.objectContaining({ authorRole: "user", targetRunId: runId }),
+  expect(context.records).toEqual([topic]);
+  const legacy = relatedReplyContext(ref, runTarget(runId, "Chain"), slice);
+  expect(legacy.records).toEqual([
+    expect.objectContaining({ kind: "response", authorRole: "user", targetRunId: runId }),
   ]);
-  expect(relatedReplyContext(ref, runTarget(runId, "Chain"), slice).records).toEqual(
-    context.records.slice(1),
-  );
+  const response = legacy.records.find((r) => r.kind === "response")!;
+  const store = useComposerDraftStore.getState();
+  store.setReplyTo(ref, response);
+  store.addAssociation(ref, topicContext(TopicId.make("topic:other"), "Other"));
+  store.addAssociation(ref, topic);
+  const draft = store.getComposerDraft(ref)!;
+  expect(
+    buildMessageContext({
+      terminalContexts: [],
+      reviewComments: [],
+      previewAnnotations: [],
+      associations: draft.associations,
+      replyTo: draft.replyTo,
+    })?.records,
+  ).toEqual([topic]);
+  store.setReplyTo(ref, response);
+  expect(store.getComposerDraft(ref)?.associations).toEqual([]);
+  store.setReplyTo(ref, null);
 });
 
 it("prepends older anchors without losing current context counts or the newest reply target", () => {

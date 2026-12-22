@@ -56,7 +56,7 @@ export const TimelineAvatarPlacementContext = createContext<TimelineAvatarPlacem
 
 export interface TimelineRowSharedState {
   excludedRunIds?: ReadonlySet<RunId> | undefined;
-  onViewReplyChain?: ((runId: RunId) => void) | undefined;
+  onViewReplyChain?: ((runId: RunId, messageId?: string) => void) | undefined;
   historyOnlyRunIds?: ReadonlySet<RunId> | undefined;
   onSetRunsExcluded?:
     | ((
@@ -65,7 +65,9 @@ export interface TimelineRowSharedState {
         options?: { readonly expandReplyChain?: boolean },
       ) => void)
     | undefined;
-  replyChainIndex?: ContextReplyChainIndex | undefined;
+  replyChainIndex?:
+    | (ContextReplyChainIndex & { topicByRun?: ReadonlyMap<RunId, { count: number }> | undefined })
+    | undefined;
   hasOlderHistory?: boolean | undefined;
   historyFold?: { id: string; collapsed: boolean; toggle: () => void } | undefined;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;

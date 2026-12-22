@@ -123,7 +123,12 @@ it.effect("sets topic status on the calling assistant and rejects ordinary threa
       server
         .callTool({
           name: "t3_topic_set_status",
-          arguments: { topicId: "topic:api", status, ...(target && { threadId: target }) },
+          arguments: {
+            topicId: "topic:api",
+            title: "  API  ",
+            status,
+            ...(target && { threadId: target }),
+          },
         })
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, {
@@ -133,8 +138,16 @@ it.effect("sets topic status on the calling assistant and rejects ordinary threa
           Effect.provideService(McpSchema.McpServerClient, client),
         );
     for (const status of ["completed", "excluded", "active"]) {
-      expect((yield* call(status)).structuredContent).toMatchObject({ sequence: 1 });
-      expect(calls.at(-1)).toMatchObject({ status, threadId: assistant, topicId: "topic:api" });
+      expect((yield* call(status)).structuredContent).toMatchObject({
+        sequence: 1,
+        result: "applied",
+      });
+      expect(calls.at(-1)).toMatchObject({
+        status,
+        title: "API",
+        threadId: assistant,
+        topicId: "topic:api",
+      });
     }
     expect(declaredFailure(yield* call("excluded", threadId))).toMatchObject({
       code: "invalid_request",

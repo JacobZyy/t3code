@@ -557,10 +557,7 @@ const layerBase: Layer.Layer<
               yield* keepRecordedAnswer(input),
               keepStoredContextUsage,
             );
-            if (
-              event.type === "topic.upserted" &&
-              (event.payload.summaryDirty || event.payload.summary === event.payload.title)
-            )
+            if (event.type === "topic.upserted" && event.payload.summaryDirty)
               return { ...event, payload: { ...event.payload, summary: undefined } };
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(

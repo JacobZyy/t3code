@@ -1,5 +1,6 @@
 import {
   topicRetirementId,
+  automaticTitle,
   assignTopic,
   governTopic,
   collectTopicEvidence,
@@ -6996,6 +6997,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     requestedStatus?: import("@t3tools/contracts").OrchestrationV2TopicStatus,
+    requestedTitle?: string,
   ) {
     const { base, send, updated, projection, detach, reject } = yield* prepareContextChange(
       command,
@@ -7014,6 +7016,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.expandReplyChain === true
         ? (() => {
             const expandedIds = new Set(chainIndex.expand(command.runIds));
+            const topics = new Set(seedSelected.flatMap((r) => (r.topicId ? [r.topicId] : [])));
+            for (const r of runs) if (r.topicId && topics.has(r.topicId)) expandedIds.add(r.id);
             return runs.filter((r) => expandedIds.has(r.id) && isContextEligibleRun(r, boundary));
           })()
         : seedSelected;
@@ -7041,7 +7045,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(mapDispatchError(command))) {
         if (!affected.has(topic.id)) continue;
         const governed = governTopic(topic, nextRuns, projection.turnItems, boundary);
-        const payload = requestedStatus ? { ...governed, status: requestedStatus } : governed;
+        const payload = requestedStatus
+          ? { ...governed, status: requestedStatus, title: requestedTitle ?? governed.title }
+          : governed;
         if (
           !command.excluded &&
           payload.status === "active" &&
@@ -19035,7 +19041,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let topic =
           command.type === "thread.topic.upsert"
             ? command.topic
-            : current && { ...current, status: command.status };
+            : current && {
+                ...current,
+                pendingStatus: undefined,
+                status: command.status,
+                title: command.title?.trim() || current.title,
+              };
         if (!topic || topic.threadId !== threadId || thread.deletedAt !== null)
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
@@ -19045,10 +19056,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (command.type === "thread.topic.set-status" && command.autoRetire) {
           // The user may have replied or excluded the topic since the reactor read it.
           if (
-            command.status !== "completed" ||
-            current?.status !== "deferred" ||
+            (command.status !== "completed" && command.status !== "deferred") ||
+            !current ||
+            current.pendingStatus ||
+            (current.status !== "active" &&
+              !(current.status === "deferred" && command.status === "completed")) ||
             thread.activeTopicId === id ||
-            command.commandId !== topicRetirementId(current)
+            command.commandId !== topicRetirementId(current, command.status)
           )
             break;
         } else if (command.type === "thread.topic.set-status") {
@@ -19061,8 +19075,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cause: "Cannot activate a topic outside the current context.",
             });
           const excluded = command.status === "excluded";
-          if (excluded || current?.status === "excluded") {
-            if (members.some((r) => (r.excludedFromContext ?? false) !== excluded)) {
+          if (current && (excluded || current.status === "excluded")) {
+            const needsChange = members.some((r) => (r.excludedFromContext ?? false) !== excluded);
+            if (needsChange && runs.some(isActiveRun)) {
+              yield* send({
+                ...base,
+                type: "topic.upserted",
+                payload: {
+                  ...current,
+                  pendingStatus: {
+                    commandId: command.commandId,
+                    status: command.status,
+                    title: command.title?.trim(),
+                  },
+                },
+              });
+              break;
+            }
+            if (needsChange) {
               yield* dispatchThreadContextSetRunsExcluded(
                 {
                   type: "thread.context.set-runs-excluded",
@@ -19074,14 +19104,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 events,
                 effects,
                 command.status,
+                command.title?.trim() ??
+                  (!excluded && current.title !== "Topic" ? current.title : undefined),
               );
               break;
             }
-            if (current)
-              topic = {
-                ...governTopic(current, runs, turnItems, boundary),
-                status: command.status,
-              };
+            topic = {
+              ...governTopic(current, runs, turnItems, boundary),
+              title: command.title?.trim() ?? current.title,
+              status: command.status,
+            };
           }
         }
         let activate = topic.status === "active";
@@ -19099,86 +19131,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const source = topics.find((t) => t.id === run.topicId);
           if (!source || source.status === "excluded") break;
           activate = false;
+          if (source.id !== id) break;
+          const retained = new Set(
+            runs
+              .filter(
+                (r) =>
+                  r.topicId === id && isContextEligibleRun(r, boundary) && !r.excludedFromContext,
+              )
+              .map((r) => r.id),
+          );
+          const items = turnItems.filter((i) => i.runId && retained.has(i.runId));
+          topic = collectTopicEvidence(source, items);
           if (command.distilled) {
-            const threadLatestUserRunOrdinal = runs.reduce(
-              (max, r) =>
-                r.topicRouting === "silent" || r.status === "rolled_back"
-                  ? max
-                  : Math.max(max, r.ordinal),
-              0,
-            );
+            const first = items.find((i) => i.type === "user_message");
             if (
-              run.ordinal !== threadLatestUserRunOrdinal ||
-              thread.activeTopicId !== source.id ||
-              run.topicRouting !== "automatic" ||
               command.revision !== (thread.contextRevision ?? 0) ||
-              current?.status === "excluded" ||
-              (current && current.latestRunOrdinal < boundary) ||
-              (current?.summaryDirty && current.id !== source.id)
+              first?.type !== "user_message" ||
+              first.runId !== run.id ||
+              source.title !== automaticTitle(first.text)
             )
               break;
-            if (id !== source.id) {
-              const rest = runs.filter((r) => r.id !== run.id);
-              const latest = rest.reduce(
-                (n, r) => (r.topicId === source.id ? Math.max(n, r.ordinal) : n),
-                0,
-              );
-              if (latest > 0) {
-                const remaining = governTopic(
-                  { ...source, latestRunOrdinal: latest },
-                  rest,
-                  turnItems,
-                  boundary,
-                );
-                yield* send({
-                  ...base,
-                  type: "topic.upserted",
-                  payload:
-                    remaining.status === "excluded"
-                      ? remaining
-                      : {
-                          ...remaining,
-                          summary: source.summary,
-                          decisions: source.decisions,
-                          summaryDirty: source.summaryDirty,
-                        },
-                });
-              }
-              yield* send({
-                ...base,
-                type: "run.topic-assigned",
-                runId: run.id,
-                payload: {
-                  runId: run.id,
-                  topicId: id,
-                  ...(!latest && { removedTopicId: source.id }),
-                },
-              });
-              activate = true;
-            }
-            topic = {
-              ...(current ?? {
-                ...topic,
-                decisions: [],
-                workItemIds: [],
-                childThreadIds: [],
-                bugIds: [],
-                anchorItemIds: [],
-                evidenceRefs: [],
-              }),
-              updatedAtMs: Math.max(topic.updatedAtMs, current?.updatedAtMs ?? 0),
-              summary: topic.summary,
-              summaryDirty: false,
-              status: "active",
-              latestRunOrdinal: Math.max(current?.latestRunOrdinal ?? 0, run.ordinal),
-            };
-          } else topic = source;
-          topic = collectTopicEvidence(
-            topic,
-            turnItems.filter((i) => i.runId === run.id),
-          );
-        } else if (current?.summaryDirty)
-          topic = { ...topic, summaryDirty: true, summary: undefined };
+            topic = { ...topic, title: command.topic.title };
+          }
+        }
         yield* send({ ...base, type: "topic.upserted", payload: topic });
         const activeTopicId = activate
           ? id
@@ -19667,6 +19642,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    // A busy child is temporary. Do not consume the retirement receipt until it settles.
+    if (command.type === "thread.topic.set-status" && command.autoRetire) {
+      const topic = yield* projectionStore
+        .getTopicById(command.threadId, command.topicId)
+        .pipe(mapDispatchError(command));
+      for (const child of topic?.childThreadIds ?? []) {
+        const shell = yield* projectionStore.getThreadShell(child).pipe(mapDispatchError(command));
+        if (shell?.activeRunId)
+          return {
+            sequence: yield* eventSink
+              .latestSequence({ threadId: command.threadId })
+              .pipe(mapDispatchError(command)),
+            storedEvents: [],
+          };
+      }
+    }
     // Admit a continuation under the child's dispatch lock, after replay and before queue release.
     if (command.type === "message.dispatch" && command.childConstraints) {
       const child = yield* projectionStore
@@ -19758,6 +19749,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.group.set" ||
           // Concurrent clients may already have cleared context or set the requested exclusion state.
           command.type === "thread.topic.upsert" ||
+          (command.type === "thread.topic.set-status" && command.autoRetire === true) ||
           command.type === "thread.context.clear" ||
           command.type === "thread.context.set-runs-excluded" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
@@ -20262,6 +20254,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // The keyed semaphores are neither reentrant nor deadlock-aware.
       const terminal = delegatedTaskTerminalStatus(run.status) !== null;
       if (terminal) checkedSteers.delete(threadId);
+      if (terminal && isAssistantCoordinatorThreadId(threadId)) {
+        yield* threadDispatch
+          .withLock(
+            threadId,
+            Effect.gen(function* () {
+              const topics = yield* projectionStore.listThreadTopics(threadId);
+              for (const topic of topics) {
+                const pending = topic.pendingStatus;
+                if (!pending) continue;
+                const shell = yield* projectionStore.getThreadShell(threadId);
+                if (!shell || shell.activeRunId !== null || shell.deletedAt !== null) break;
+                yield* dispatchWithReceiptEffect({
+                  type: "thread.topic.set-status",
+                  threadId,
+                  topicId: topic.id,
+                  status: pending.status,
+                  title: pending.title,
+                  commandId: CommandId.make("topic-apply:" + pending.commandId),
+                });
+              }
+            }),
+          )
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to apply queued topic status", { threadId, cause }),
+            ),
+          );
+      }
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {

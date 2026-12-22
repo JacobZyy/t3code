@@ -1,8 +1,9 @@
 import * as Clock from "effect/Clock";
 import { JtaoOverviewService } from "../jtao/JtaoOverviewService.ts";
-import { newTopicId, topicRetirements } from "./topicCapsules.ts";
+import { topicTitlePrompt, topicRetirements } from "./topicCapsules.ts";
 import {
   CommandId,
+  canonicalJsonDigest,
   isAssistantCoordinatorThreadId,
   type OrchestrationV2Run,
   type OrchestrationV2TopicCapsule,
@@ -14,7 +15,6 @@ import * as Stream from "effect/Stream";
 import { forkParked } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
-import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import { ProjectStoreV2 } from "./ProjectStore.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
 
@@ -32,7 +32,9 @@ export function topicSyncCommand(
     syncMessageId: run.userMessageId,
     distilled,
     revision,
-    commandId: CommandId.make("topic-sync:" + newTopicId(run) + ":" + run.status + ":" + distilled),
+    commandId: CommandId.make(
+      "topic-sync:" + canonicalJsonDigest([run.id, run.userMessageId, run.status, distilled]),
+    ),
   };
 }
 
@@ -58,28 +60,22 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
     const source = topics.find((t) => t.id === run.topicId);
     const sync = (topic: OrchestrationV2TopicCapsule, distilled: boolean) =>
       engine.dispatch(topicSyncCommand(run, topic, thread.contextRevision ?? 0, distilled));
-    if (source && source.status !== "excluded" && !run.excludedFromContext)
-      yield* sync(source, false);
+    const synced =
+      source && source.status !== "excluded" && !run.excludedFromContext
+        ? yield* sync(source, false)
+        : undefined;
     if (run.status === "completed") {
       const commands = topicRetirements(
-        source?.status === "deferred" ? yield* engine.listThreadTopics(threadId) : topics,
+        yield* engine.listThreadTopics(threadId),
         thread.activeTopicId,
         yield* overview.latest,
         yield* Clock.currentTimeMillis,
       );
       for (const command of commands) yield* engine.dispatch(command).pipe(Effect.ignore);
     }
-    if (!source || source.status === "excluded" || run.excludedFromContext) return;
-    if (
-      run.freshContext ||
-      run.topicRouting !== "automatic" ||
-      source.id !== thread.activeTopicId ||
-      run.ordinal !== source.latestRunOrdinal
-    )
-      return;
-    const user = turnItems.find((i) => i.type === "user_message" && i.runId === run.id);
-    if (user?.type !== "user_message" || user.text.trim().length < 24) return;
-    const answer = turnItems.findLast((i) => i.type === "assistant_message" && i.runId === run.id);
+    if (!source || !synced || synced.replayed || !synced.storedEvents.length) return;
+    const message = topicTitlePrompt(source, run, runs, turnItems);
+    if (!message) return;
     const result = yield* Effect.gen(function* () {
       const projectId = thread.projectId;
       const { settings } = resolveProjectSettings(yield* settingsService.getSettings, projectId);
@@ -87,59 +83,22 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       const project = yield* projects.get(projectId);
       if (!modelSelection || Option.isNone(project)) return;
       const base = { projectId, modelSelection, cwd: project.value.workspaceRoot };
-      const freshIds = runs.filter((r) => r.freshContext).map((r) => r.id);
-      const prompts = freshIds.length
-        ? (yield* engine.getThreadRecords(threadId, ["turnItems"], {
-            turnItemRunIds: freshIds,
-            turnItemTypes: ["user_message"],
-          })).turnItems
-        : [];
-      const boundary = contextBoundaryOrdinal({ thread, runs, turnItems: prompts });
-      const candidates = topics
-        .filter((t) => t.latestRunOrdinal >= boundary && t.status !== "excluded" && !t.summaryDirty)
-        .slice(0, 12);
-      const prompt = user.text.slice(0, 800);
-      const match = yield* generator.matchContextTopic({
-        ...base,
-        topic: prompt,
-        candidates: candidates.map((t) => ({
-          runId: t.id,
-          user: t.title,
-          assistant: t.summary ?? "",
-        })),
-      });
-      const target = candidates.find((t) => t.id === match.matches[0]?.runId);
-      const message = [
-        target?.summary,
-        prompt,
-        answer?.type === "assistant_message" ? answer.text.slice(0, 800) : "",
-      ].join("\n");
       const { title } = yield* generator.generateThreadTitle({ ...base, message });
-      if (!title.trim()) return;
-      const id = newTopicId(run);
-      const topic =
-        target ??
-        (source.id === id
-          ? source
-          : {
-              ...source,
-              id,
-              title,
-              decisions: [],
-              workItemIds: [],
-              childThreadIds: [],
-              bugIds: [],
-              anchorItemIds: [],
-              evidenceRefs: [],
-            });
-      return {
-        ...topic,
-        summary: title.trim() === topic.title.trim() ? undefined : title,
-        updatedAtMs: source.updatedAtMs,
-      };
+      const refined = title.trim().slice(0, 120);
+      if (!refined)
+        return yield* Effect.logWarning("Empty topic title", { threadId, topicId: source.id }).pipe(
+          Effect.as(undefined),
+        );
+      return { ...source, title: refined };
     }).pipe(
-      Effect.timeout("8 seconds"),
-      Effect.orElseSucceed(() => undefined),
+      Effect.timeout("25 seconds"),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Topic title generation failed", {
+          threadId,
+          topicId: source.id,
+          cause,
+        }).pipe(Effect.as(undefined)),
+      ),
     );
     if (result) yield* sync(result, true);
   });
@@ -149,7 +108,11 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
         event.type === "run.updated" &&
         isAssistantCoordinatorThreadId(event.threadId) &&
         (event.payload.status === "completed" || event.payload.status === "interrupted")
-          ? handle(event.payload).pipe(Effect.ignoreCause, Effect.forkChild, Effect.asVoid)
+          ? handle(event.payload).pipe(
+              Effect.catchCause((cause) => Effect.logWarning("Topic sync failed", { cause })),
+              Effect.forkChild,
+              Effect.asVoid,
+            )
           : Effect.void,
       ),
       Effect.ignoreCause,

@@ -9384,7 +9384,9 @@
   "847cce5a21ba50d7": "Bug details",
   "41c719d78b8389ec": "No related conversation yet",
   "79cc7683f4091968": "Could not load the conversation",
+  "34470829e3080757": "This topic is excluded. Select a message in the main chat to quote it.",
   "375e821ff675bb71": "This chain is excluded. Select a message in the main chat to quote it.",
+  "1d8a168e3b69251e": ["Restore topic (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Restore chain (", ["count"], ")"],
   "5003ab968d3b4ac4": "Continue in main chat",
   "44689b86a39f7b6b": "Open in Assistant",
@@ -9408,6 +9410,7 @@
     " · Cleared: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Exclude topic (", ["count"], ")"],
   "78e885e456721829": ["Exclude chain (", ["count"], ")"],
   "7e74202c4b84a7a3": "Load earlier messages",
   "c1e424b1544bf550": "Details",

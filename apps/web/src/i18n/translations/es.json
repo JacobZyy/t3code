@@ -9534,7 +9534,9 @@
   "847cce5a21ba50d7": "Detalles del error",
   "41c719d78b8389ec": "Aún no hay conversaciones relacionadas",
   "79cc7683f4091968": "No se pudo cargar la conversación",
+  "34470829e3080757": "Este tema está excluido. Selecciona un mensaje en el chat principal para citarlo.",
   "375e821ff675bb71": "Este hilo está excluido. Selecciona un mensaje en el chat principal para citarlo.",
+  "1d8a168e3b69251e": ["Restaurar tema (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Restaurar hilo (", ["count"], ")"],
   "5003ab968d3b4ac4": "Continuar en el chat principal",
   "44689b86a39f7b6b": "Abrir en el asistente",
@@ -9558,6 +9560,7 @@
     " · Borrados: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Excluir tema (", ["count"], ")"],
   "78e885e456721829": ["Excluir hilo (", ["count"], ")"],
   "7e74202c4b84a7a3": "Cargar mensajes anteriores",
   "c1e424b1544bf550": "Detalles",

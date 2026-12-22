@@ -9610,7 +9610,9 @@
   "847cce5a21ba50d7": "Fehlerdetails",
   "41c719d78b8389ec": "Noch keine zugehörige Unterhaltung",
   "79cc7683f4091968": "Unterhaltung konnte nicht geladen werden",
+  "34470829e3080757": "Dieses Thema ist ausgeschlossen. Wähle im Hauptchat eine Nachricht aus, um sie zu zitieren.",
   "375e821ff675bb71": "Diese Antwortkette ist ausgeschlossen. Wähle im Hauptchat eine Nachricht aus, um sie zu zitieren.",
+  "1d8a168e3b69251e": ["Thema wiederherstellen (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Antwortkette wiederherstellen (", ["count"], ")"],
   "5003ab968d3b4ac4": "Im Hauptchat fortfahren",
   "44689b86a39f7b6b": "Im Assistenten öffnen",
@@ -9634,6 +9636,7 @@
     " · Gelöscht: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Thema ausschließen (", ["count"], ")"],
   "78e885e456721829": ["Antwortkette ausschließen (", ["count"], ")"],
   "7e74202c4b84a7a3": "Frühere Nachrichten laden",
   "c1e424b1544bf550": "Einzelheiten",

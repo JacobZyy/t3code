@@ -516,15 +516,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           code: "invalid_request",
           message: "Topics require an assistant coordinator thread.",
         });
-      const { sequence } = yield* threads
+      const { sequence, storedEvents } = yield* threads
         .setTopicStatus({
           threadId: projection.thread.id,
           commandId: yield* newCommandId(),
           topicId: input.topicId,
+          title: input.title,
           status: input.status,
         })
         .pipe(Effect.mapError(dispatchFailure));
-      return { sequence };
+      const queued = storedEvents.some(
+        ({ event }) => event.type === "topic.upserted" && event.payload.pendingStatus,
+      );
+      return { sequence, result: queued ? ("queued" as const) : ("applied" as const) };
     }),
   ),
   t3_thread_organize: writesThread((input) =>

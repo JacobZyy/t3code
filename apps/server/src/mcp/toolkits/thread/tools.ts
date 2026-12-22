@@ -19,6 +19,7 @@ import {
   ThreadGroup,
   ThreadId,
   TopicId,
+  TopicTitle,
   OrchestrationV2TopicStatus,
   RunId,
   NonNegativeInt,
@@ -82,13 +83,18 @@ const commandTool = {
 };
 const TopicSetStatusTool = Tool.make("t3_topic_set_status", {
   ...commandTool,
+  success: Schema.Struct({
+    sequence: NonNegativeInt,
+    result: Schema.Literals(["queued", "applied"]),
+  }),
   description:
-    "Change an assistant topic's status. Omit threadId for this thread. Excluding removes its runs from context, and reactivating restores eligible runs.",
+    "Change an assistant topic's status and optionally rename it (up to 120 characters). Omit threadId for this thread. Excluding removes its runs from context, and reactivating restores eligible runs. Context changes queue until the current run ends.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     topicId: TopicId,
     status: OrchestrationV2TopicStatus,
+    title: Schema.optional(TopicTitle),
   }),
 })
   .annotate(Tool.Title, "Change topic status")

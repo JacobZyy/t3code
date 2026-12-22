@@ -1,7 +1,8 @@
-import type { RunId } from "@t3tools/contracts";
+import type { RunId, TopicId } from "@t3tools/contracts";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Conversation } from "./assistant/RelatedConversationPanel";
-import { runTarget } from "./assistant/relatedConversation";
+import { useThreadTopics } from "./assistant/ActiveTopicStrip";
+import { indexTopicRuns, runTarget, topicContext } from "./assistant/relatedConversation";
 import { clearScreen, screenBoundary } from "./chat/timelineScreenClear";
 import {
   canClearThreadContext,
@@ -513,7 +514,7 @@ const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 type ChatViewProps = {
   headerSubBar?: import("react").ReactNode;
   topicMenu?: import("~/hooks/useThreadActionMenu").ThreadTopicMenu | undefined;
-  onViewReplyChain?: ((runId: RunId) => void) | undefined;
+  onViewReplyChain?: ((runId: RunId, topicId?: TopicId, messageId?: string) => void) | undefined;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   onDiffPanelOpen?: () => void;
@@ -623,7 +624,11 @@ export default function ChatView(props: ChatViewProps) {
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
-  const [preview, setPreview] = useState<{ key: string; runId: RunId }>();
+  const [preview, setPreview] = useState<{
+    key: string;
+    runId: RunId;
+    messageId?: string | undefined;
+  }>();
   const [localFocus, setLocalFocus] = useState<{
     threadKey: string;
     focus: import("./chat/MessagesTimeline").EntryFocus;
@@ -3011,16 +3016,24 @@ export default function ChatView(props: ChatViewProps) {
   const excludedRunIds = new Set(
     contextRuns.filter((run) => run.excludedFromContext).map((run) => run.id),
   );
+  const topicByRun = supportsTopics && projectionRuns ? indexTopicRuns(projectionRuns) : undefined;
+  const previewTopicId =
+    preview?.key === routeThreadKey && preview ? topicByRun?.get(preview.runId)?.id : undefined;
+  const previewTopics = useThreadTopics(previewTopicId ? routeThreadRef : null);
+  const previewTopic = previewTopics.find((topic) => topic.id === previewTopicId);
   const replyChainIndex =
-    contextExclusion && projectionRuns && projectionTurnItems
-      ? buildContextReplyChainIndex(
-          {
-            runs: projectionRuns,
-            turnItems: projectionTurnItems,
-            ...(projectionMessages === undefined ? {} : { messages: projectionMessages }),
-          },
-          boundary,
-        )
+    (contextExclusion || supportsTopics) && projectionRuns && projectionTurnItems
+      ? {
+          topicByRun,
+          ...buildContextReplyChainIndex(
+            {
+              runs: projectionRuns,
+              turnItems: projectionTurnItems,
+              ...(projectionMessages === undefined ? {} : { messages: projectionMessages }),
+            },
+            boundary,
+          ),
+        }
       : undefined;
   const clearContextThread = serverProjection?.thread ?? activeThreadShell;
   const canClearContextNow = canClearThreadContext({
@@ -4226,14 +4239,26 @@ export default function ChatView(props: ChatViewProps) {
                 <Conversation
                   key={preview.runId}
                   onOpenThread={onOpenRelatedThreadStable}
-                  onContinue={(_, response) => {
-                    if (!response || !replyToResponseStable(response)) return false;
+                  onContinue={(record, response) => {
+                    if (
+                      record
+                        ? !composerRef.current?.attachAssociation(record)
+                        : !response || !replyToResponseStable(response)
+                    )
+                      return false;
                     setPreview(undefined);
                     scheduleComposerFocusStable();
                     return true;
                   }}
                   threadRef={routeThreadRef}
-                  association={runTarget(preview.runId, gt`Reply chain`)}
+                  anchorRunId={preview.runId}
+                  anchorMessageId={preview.messageId}
+                  topic={previewTopic}
+                  association={
+                    previewTopicId
+                      ? topicContext(previewTopicId, previewTopic?.title ?? gt`Topic`)
+                      : runTarget(preview.runId, gt`Reply chain`)
+                  }
                   split
                   locate={(id, runId) => {
                     setPreview(undefined);
@@ -4300,8 +4325,11 @@ export default function ChatView(props: ChatViewProps) {
                   entryFocus={resolveEntryFocus(routeThreadKey, props.entryFocus, localFocus)}
                   onViewReplyChain={
                     supportsTopics
-                      ? (props.onViewReplyChain ??
-                        ((runId) => setPreview({ key: routeThreadKey, runId })))
+                      ? (runId, messageId) => {
+                          if (props.onViewReplyChain)
+                            props.onViewReplyChain(runId, topicByRun?.get(runId)?.id, messageId);
+                          else setPreview({ key: routeThreadKey, runId, messageId });
+                        }
                       : undefined
                   }
                   onFocusRow={scrollToMessage}

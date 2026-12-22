@@ -20,7 +20,11 @@ import { deriveActiveWorkStartedAt, derivePhase } from "~/session-logic";
 import type { ChatFileAttachment } from "~/types";
 
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
-import { MessagesTimeline, type MessagesTimelineHistoryControls } from "./MessagesTimeline";
+import {
+  MessagesTimeline,
+  type EntryFocus,
+  type MessagesTimelineHistoryControls,
+} from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import type { TimelineRowSharedState, TimelineRow, TurnItemSource } from "./timelineRowContext";
 import { useTimelineFollow } from "./useTimelineFollow";
@@ -40,6 +44,7 @@ export function ReadOnlyThreadTimeline(props: {
   readonly onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   readonly onOpenThread?: TimelineRowSharedState["onOpenThread"];
   readonly onScrollToMessage?: TimelineRowSharedState["onScrollToMessage"];
+  readonly entryFocus?: EntryFocus | undefined;
   readonly threadKey: string;
   readonly projection: OrchestrationV2ThreadProjection;
   readonly excludedRunIds?: TimelineRowSharedState["excludedRunIds"];
@@ -102,6 +107,8 @@ export function ReadOnlyThreadTimeline(props: {
       <div className="relative min-h-0 flex-1">
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
+            entryFocus={props.entryFocus}
+            onFocusRow={follow.scrollToMessage}
             onLocateEntry={props.onLocateEntry}
             excludedRunIds={props.excludedRunIds}
             onSetRunsExcluded={props.contextBusy ? undefined : props.onSetRunsExcluded}

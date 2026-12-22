@@ -16,13 +16,14 @@ import {
 } from "./contextReplyChain.ts";
 import { parseForgetComposerCommand } from "./composerTrigger.ts";
 
-it("expands topic and dynamic work links identically and flags rolled-back replies", () => {
+it("isolates topics across quotes, steers and shared work and flags rolled-back replies", () => {
   const topicId = TopicId.make("topic:test");
   const runs = ["a", "b", "c", "d"].map((id, i) => ({
     id: RunId.make(id),
     ordinal: i + 1,
     status: i === 3 ? "rolled_back" : "completed",
-    topicId: i < 2 ? topicId : undefined,
+    topicId: i < 2 ? topicId : TopicId.make("topic:other"),
+    steerWhenReadyRunId: i === 2 ? "a" : undefined,
   }));
   const projection = {
     runs,
@@ -36,14 +37,21 @@ it("expands topic and dynamic work links identically and flags rolled-back repli
       {
         type: "user_message",
         runId: "c",
-        context: { records: [{ kind: "response", itemId: "old", targetRunId: "d" }] },
+        context: {
+          records: [
+            { kind: "response", itemId: "quote", targetRunId: "b" },
+            { kind: "response", itemId: "old", targetRunId: "d" },
+          ],
+        },
       },
     ],
   } as unknown as OrchestrationV2ThreadProjection;
   const index = buildContextReplyChainIndex(projection, 0);
   const preview = collectRelatedContextRuns(projection, { topicId });
-  expect(preview).toEqual(["a", "b", "c"]);
-  expect(index.expand([RunId.make("a")])).toEqual(preview);
+  expect(preview).toEqual(["a", "b"]);
+  expect(collectRelatedContextRuns(projection, { runId: RunId.make("b") })).toEqual(preview);
+  expect(index.expand([RunId.make("c")])).toEqual(["c"]);
+  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(["b", "c"]);
   expect(index.missingRunIds.has(RunId.make("c"))).toBe(true);
 });
 
@@ -117,14 +125,14 @@ it("finds cleared creation results, structured references, replies and milestone
       { type: "dynamic_tool", runId: ids[7], toolName: "unrelated", output: { id: "w" } },
     ],
   } as unknown as OrchestrationV2ThreadProjection;
-  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(ids.slice(0, 6));
-  expect(collectRelatedContextRuns(projection, { bugId: "b" })).toEqual(ids.slice(0, 6));
+  expect(collectRelatedContextRuns(projection, { workItemId: "w" })).toEqual(ids.slice(0, 3));
+  expect(collectRelatedContextRuns(projection, { bugId: "b" })).toEqual(ids.slice(2, 4));
   expect(
     collectRelatedContextRuns(projection, {
       workItemIds: ["other", "w"],
       childThreadIds: ["child"],
     }),
-  ).toEqual(ids.slice(0, 7));
+  ).toEqual([...ids.slice(0, 3), ...ids.slice(5, 7)]);
   expect(collectRelatedContextRuns(projection, { workItemId: "w" }, 4)).toEqual([]);
 });
 

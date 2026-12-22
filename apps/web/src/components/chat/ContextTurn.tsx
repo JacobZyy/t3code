@@ -22,17 +22,27 @@ export function useContextTurn(row: Extract<TimelineRow, { kind: "message" | "as
   const actions =
     id && historyOnlyRunIds?.has(id) ? (
       <Badge size="sm" variant="secondary">{gt`History only`}</Badge>
-    ) : id && (excluded || ((onSetRunsExcluded || onViewReplyChain) && inCurrentContext)) ? (
-      <ContextTurnActions id={id} excluded={excluded} inCurrentContext={inCurrentContext} />
+    ) : id &&
+      (excluded ||
+        ((onSetRunsExcluded || onViewReplyChain) && inCurrentContext) ||
+        (onViewReplyChain && replyChainIndex?.topicByRun?.has(id))) ? (
+      <ContextTurnActions
+        messageId={row.message.id}
+        id={id}
+        excluded={excluded}
+        inCurrentContext={inCurrentContext}
+      />
     ) : null;
   return { excluded, actions };
 }
 
 function ContextTurnActions({
   id,
+  messageId,
   excluded,
   inCurrentContext,
 }: {
+  messageId: string;
   id: RunId;
   excluded: boolean;
   inCurrentContext: boolean;
@@ -41,10 +51,11 @@ function ContextTurnActions({
     use(TimelineRowCtx);
   const { isWorking } = use(TimelineRowActivityCtx);
   const gt = useGT();
-  const count = replyChainIndex?.sizeByRunId.get(id) ?? 0;
-  const showChainAction = inCurrentContext && (hasOlderHistory || count > 1);
+  const topic = replyChainIndex?.topicByRun?.get(id);
+  const count = topic?.count ?? replyChainIndex?.sizeByRunId.get(id) ?? 0;
+  const showChainAction = !!topic || (inCurrentContext && (hasOlderHistory || count > 1));
   const singleLabel = excluded ? gt`Restore to context` : gt`Exclude from context`;
-  const chainLabel = hasOlderHistory ? gt`View chain` : gt`View chain (${{ count }})`;
+  const chainLabel = hasOlderHistory && !topic ? gt`View chain` : gt`View chain (${{ count }})`;
   const SingleIcon = excluded ? MessageSquarePlusIcon : MessageSquareOffIcon;
   return (
     <div className="flex max-w-full flex-wrap items-center gap-0.5 border-s border-border ps-1">
@@ -53,7 +64,7 @@ function ContextTurnActions({
           <Badge size="sm" variant="secondary">{gt`Excluded from context`}</Badge>
         </span>
       )}
-      {onSetRunsExcluded && (
+      {onSetRunsExcluded && (inCurrentContext || excluded) && (
         <SharedTooltipTrigger
           label={singleLabel}
           render={
@@ -71,7 +82,12 @@ function ContextTurnActions({
         </SharedTooltipTrigger>
       )}
       {onViewReplyChain && showChainAction && (
-        <Button type="button" size="xs" variant="ghost-muted" onClick={() => onViewReplyChain(id)}>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => (topic ? onViewReplyChain(id, messageId) : onViewReplyChain(id))}
+        >
           <Link2Icon className="size-3" />
           {chainLabel}
         </Button>

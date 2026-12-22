@@ -26,12 +26,15 @@ const liveStates = new Set<unknown>([
   "pending",
   "paused",
 ]);
-const idleMs = 72 * 3600_000;
+const hour = 3600_000;
 
-export function topicRetirementId(topic: Topic) {
+export function topicRetirementId(topic: Topic, status: "completed" | "deferred") {
   return CommandId.make(
     "topic-retire:" +
       canonicalJsonDigest([
+        status,
+        topic.status,
+        topic.childThreadIds,
         topic.threadId,
         topic.id,
         topic.updatedAtMs,
@@ -54,31 +57,45 @@ export function topicRetirements(
     const statuses = [state, item.runStatus, item.workItemStatus];
     if (statuses.some((s) => liveStates.has(s))) {
       pending.add(item.id);
+      if (item.originSessionId) pending.add(item.originSessionId);
     } else if ((state === "pushed" || state === "done") && !statuses.includes("failed")) {
       finished.add(item.id);
     }
   }
-  return topics
-    .filter((topic) => {
-      if (topic.status !== "deferred" || topic.id === activeId) return false;
-      const ids = topic.workItemIds;
-      if (ids.some((id) => pending.has(id))) return false;
-      return (
-        now - topic.updatedAtMs >= idleMs || (ids.length > 0 && ids.every((id) => finished.has(id)))
-      );
-    })
-    .map((topic) => ({
-      type: "thread.topic.set-status" as const,
-      threadId: topic.threadId,
-      topicId: topic.id,
-      status: "completed" as const,
-      commandId: topicRetirementId(topic),
-      autoRetire: true as const,
-    }));
+  return topics.flatMap((topic) => {
+    if (
+      topic.id === activeId ||
+      topic.pendingStatus ||
+      (topic.status !== "active" && topic.status !== "deferred")
+    )
+      return [];
+    const ids = topic.workItemIds;
+    if (ids.some((id) => pending.has(id)) || topic.childThreadIds.some((id) => pending.has(id)))
+      return [];
+    const done = ids.length > 0 && ids.every((id) => finished.has(id));
+    const idle = now - topic.updatedAtMs;
+    let status: "completed" | "deferred";
+    if (topic.status === "deferred") {
+      if (!done && idle < 72 * hour) return [];
+      status = "completed";
+    } else if (done && idle >= 2 * hour) status = "completed";
+    else if (idle >= 24 * hour) status = "deferred";
+    else return [];
+    return [
+      {
+        type: "thread.topic.set-status",
+        threadId: topic.threadId,
+        topicId: topic.id,
+        status,
+        commandId: topicRetirementId(topic, status),
+        autoRetire: true,
+      } as const,
+    ];
+  });
 }
 
 type Message = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
-function automaticTitle(text: string) {
+export function automaticTitle(text: string) {
   return (
     replaceComposerContextReferences(text, () => "")
       .trim()
@@ -106,7 +123,7 @@ function switchesTopic(text: string, active: Topic, now: number) {
   return !Array.from(extractKeywords(prompt)).some((token) => previous.has(token));
 }
 
-export const newTopicId = (run: Run) =>
+const newTopicId = (run: Run) =>
   TopicId.make(
     "topic:" +
       NodeCrypto.createHash("sha256")
@@ -219,7 +236,12 @@ export function assignTopic(
     topic,
     items.filter((i) => i.runId === run.id),
   );
-  return { topic: enriched, silent, explicit };
+  return {
+    topic:
+      target?.summary && !target.summaryDirty ? { ...enriched, summary: target.summary } : enriched,
+    silent,
+    explicit,
+  };
 }
 
 export function collectTopicEvidence(topic: Topic, items: readonly Item[]): Topic {
@@ -251,12 +273,51 @@ export function collectTopicEvidence(topic: Topic, items: readonly Item[]): Topi
   }
   return {
     ...topic,
+    summary: topicSummary(topic, items, [...work, ...bugs, ...children]),
+    summaryDirty: false,
     workItemIds: [...work],
     bugIds: [...bugs],
     childThreadIds: [...children],
     anchorItemIds: [...anchors].slice(-64),
     evidenceRefs: [...refs].slice(-64),
   };
+}
+
+function topicSummary(topic: Topic, items: readonly Item[], links: string[]) {
+  const goal = items.find((i) => i.type === "user_message" && i.text.trim());
+  const answer = items.findLast((i) => i.type === "assistant_message" && i.text.trim());
+  const compact = (text: string, n: number) =>
+    replaceComposerContextReferences(text, () => "")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .slice(0, n)
+      .replace(/[\uD800-\uDBFF]$/u, "");
+  const takeaway = answer?.type === "assistant_message" ? compact(answer.text, 165) : "";
+  return [
+    compact(goal?.type === "user_message" ? goal.text : "", 120) || compact(topic.title, 120),
+    takeaway || compact(links.slice(-3).join(", "), 165),
+  ]
+    .filter(Boolean)
+    .join(": ");
+}
+
+export function topicTitlePrompt(
+  topic: Topic,
+  run: Run,
+  runs: readonly Run[],
+  items: readonly Item[],
+) {
+  if (topic.pendingStatus || runs.some((r) => r.topicId === topic.id && r.ordinal < run.ordinal))
+    return;
+  const user = items.find((i) => i.type === "user_message" && i.runId === run.id);
+  if (user?.type !== "user_message" || topic.title !== automaticTitle(user.text)) return;
+  const answer = items.findLast((i) => i.type === "assistant_message" && i.runId === run.id);
+  return [
+    user.text.slice(0, 800),
+    answer?.type === "assistant_message" ? answer.text.slice(0, 800) : "",
+  ]
+    .join("\n")
+    .trim();
 }
 
 export function governTopic(
@@ -277,7 +338,7 @@ export function governTopic(
       title: first?.type === "user_message" ? automaticTitle(first.text) : "Topic",
       status: included.size ? status : "excluded",
       statusBeforeExclude: included.size ? undefined : status,
-      summaryDirty: true,
+      pendingStatus: undefined,
       summary: undefined,
       decisions: undefined,
       anchorItemIds: [],

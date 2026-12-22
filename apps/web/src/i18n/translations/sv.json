@@ -9482,7 +9482,9 @@
   "847cce5a21ba50d7": "Felinformation",
   "41c719d78b8389ec": "Ingen relaterad konversation ännu",
   "79cc7683f4091968": "Det gick inte att läsa in konversationen",
+  "34470829e3080757": "Det här ämnet är uteslutet. Välj ett meddelande i huvudchatten för att citera det.",
   "375e821ff675bb71": "Den här svarstråden är utesluten. Välj ett meddelande i huvudchatten för att citera det.",
+  "1d8a168e3b69251e": ["Återställ ämne (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Återställ tråd (", ["count"], ")"],
   "5003ab968d3b4ac4": "Fortsätt i huvudchatten",
   "44689b86a39f7b6b": "Öppna i assistenten",
@@ -9506,6 +9508,7 @@
     " · Rensade: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Uteslut ämne (", ["count"], ")"],
   "78e885e456721829": ["Uteslut tråd (", ["count"], ")"],
   "7e74202c4b84a7a3": "Läs in tidigare meddelanden",
   "c1e424b1544bf550": "Detaljer",

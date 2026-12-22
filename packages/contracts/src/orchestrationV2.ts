@@ -596,11 +596,19 @@ export const OrchestrationV2TopicStatus = Schema.Literals([
   "excluded",
 ]);
 export type OrchestrationV2TopicStatus = typeof OrchestrationV2TopicStatus.Type;
+export const TopicTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 export const OrchestrationV2TopicCapsule = Schema.Struct({
   id: TopicId,
   threadId: ThreadId,
   title: TrimmedNonEmptyString,
   status: OrchestrationV2TopicStatus,
+  pendingStatus: Schema.optional(
+    Schema.Struct({
+      commandId: CommandId,
+      status: OrchestrationV2TopicStatus,
+      title: Schema.optional(TopicTitle),
+    }),
+  ),
   statusBeforeExclude: Schema.optional(Schema.Literals(["active", "deferred", "completed"])),
   latestRunOrdinal: Schema.Number,
   updatedAtMs: Schema.Number,
@@ -3742,6 +3750,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.topic.set-status"),
+    title: Schema.optional(TopicTitle),
     commandId: CommandId,
     threadId: ThreadId,
     topicId: TopicId,

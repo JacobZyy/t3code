@@ -10510,7 +10510,9 @@
   "847cce5a21ba50d7": "Szczegóły błędu",
   "41c719d78b8389ec": "Nie ma jeszcze powiązanej rozmowy",
   "79cc7683f4091968": "Nie udało się wczytać rozmowy",
+  "34470829e3080757": "Ten temat jest wykluczony. Aby zacytować wiadomość, wybierz ją na głównym czacie.",
   "375e821ff675bb71": "Ten wątek jest wykluczony. Aby zacytować wiadomość, wybierz ją na głównym czacie.",
+  "1d8a168e3b69251e": ["Przywróć temat (", ["count"], ")"],
   "0be53a3a98cdc6ba": ["Przywróć wątek (", ["count"], ")"],
   "5003ab968d3b4ac4": "Kontynuuj w głównym czacie",
   "44689b86a39f7b6b": "Otwórz w asystencie",
@@ -10536,6 +10538,7 @@
     " · Wyczyszczone: ",
     ["cleared"]
   ],
+  "4d0a900486488ed5": ["Wyklucz temat (", ["count"], ")"],
   "78e885e456721829": ["Wyklucz wątek (", ["count"], ")"],
   "7e74202c4b84a7a3": "Wczytaj wcześniejsze wiadomości",
   "c1e424b1544bf550": "Szczegóły",

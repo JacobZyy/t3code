@@ -62,6 +62,7 @@ import {
   type RelatedConversationTarget,
   mergeConversationPages,
   relatedReplyContext,
+  topicContextChange,
 } from "./relatedConversation";
 
 function isNarrowAssistant() {
@@ -131,6 +132,8 @@ export function RelatedConversationPanel({
 
 export function Conversation({
   topic,
+  anchorMessageId,
+  anchorRunId,
   onContinue,
   onClose,
   onOpenThread,
@@ -148,6 +151,8 @@ export function Conversation({
   ) => boolean;
   onClose?: () => void;
   onOpenThread?: TimelineRowSharedState["onOpenThread"];
+  anchorMessageId?: string | undefined;
+  anchorRunId?: RunId | undefined;
   topic?: OrchestrationV2TopicCapsule | undefined;
   onLink?: LinkHandler;
   locate: Locate;
@@ -254,9 +259,12 @@ export function Conversation({
     setLoading(false);
   });
   useRelatedLoader(association.contextId, requestKey, load);
+  const selectedRun = association.kind === "run" ? association.runId : anchorRunId;
   const anchor =
-    (association.kind === "run" && slice?.anchors.find((a) => a.runId === association.runId)) ||
-    slice?.anchors.at(-1);
+    anchorRunId && anchorMessageId
+      ? { entryId: anchorMessageId, runId: anchorRunId }
+      : (selectedRun && slice?.anchors.find((a) => a.runId === selectedRun)) ||
+        slice?.anchors.at(-1);
   const review = useForgetTopic(threadRef, threadKey(threadRef));
   const statusCommand = useOrchestrationCommand(threadEnvironment.setThreadTopicStatus);
   const [saving, setSaving] = useState(false);
@@ -278,12 +286,22 @@ export function Conversation({
   }
   const change = (runIds: readonly RunId[], excluded: boolean, expandReplyChain = false) =>
     save(() => review.setExcluded(runIds, excluded, { expandReplyChain }));
+  const isTopic = association.kind === "topic";
+  const setStatus = (target: {
+    topicId: OrchestrationV2TopicCapsule["id"];
+    status: OrchestrationV2TopicCapsule["status"];
+  }) => void save(() => statusCommand({ environmentId, input: { threadId, ...target } }));
+  const changeConversation = (ids: readonly RunId[], excluded: boolean, expand: boolean) => {
+    const target = topicContextChange(association, excluded, topic?.statusBeforeExclude);
+    if (target) setStatus(target);
+    else void change(ids, excluded, expand);
+  };
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
   };
   const record = association.kind === "run" ? undefined : association;
   const reply = (response: ResponseContextRecord) =>
-    canSend && !failed && !saving && !loading && onContinue(record, response);
+    canSend && !failed && !saving && !loading && onContinue(isTopic ? undefined : record, response);
   const header = (
     <>
       <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -295,17 +313,7 @@ export function Conversation({
           <TopicStatus
             topic={topic}
             busy={busy || !slice}
-            onChange={
-              canGovern
-                ? (status) =>
-                    void save(() =>
-                      statusCommand({
-                        environmentId,
-                        input: { threadId, topicId: topic.id, status },
-                      }),
-                    )
-                : undefined
-            }
+            onChange={canGovern ? (status) => setStatus({ topicId: topic.id, status }) : undefined}
           />
         )}
         {slice && (
@@ -315,7 +323,8 @@ export function Conversation({
             split={split}
             locate={locate}
             busy={busy || loading}
-            change={canGovern ? change : undefined}
+            isTopic={isTopic}
+            change={canGovern ? changeConversation : undefined}
             loading={loading}
             loadEarlier={loadEarlier}
           />
@@ -353,6 +362,11 @@ export function Conversation({
         <p className="m-auto text-sm text-muted-foreground">{gt`No related conversation yet`}</p>
       ) : (
         <ReadOnlyThreadTimeline
+          entryFocus={
+            anchorMessageId && anchorRunId
+              ? { id: anchorMessageId, runId: anchorRunId, key: anchorMessageId }
+              : undefined
+          }
           threadKey={"related-" + threadKey(threadRef) + association.contextId}
           threadRef={threadRef}
           assistantBubbleMode={
@@ -404,7 +418,11 @@ export function Conversation({
         <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">
             {restore && canGovern ? (
-              gt`This chain is excluded. Select a message in the main chat to quote it.`
+              isTopic ? (
+                gt`This topic is excluded. Select a message in the main chat to quote it.`
+              ) : (
+                gt`This chain is excluded. Select a message in the main chat to quote it.`
+              )
             ) : (
               <TurnCount count={slice.totalRunCount} />
             )}
@@ -414,8 +432,12 @@ export function Conversation({
               size="sm"
               variant="secondary"
               disabled={busy || loading}
-              onClick={() => void change(slice.eligibleRunIds, false, true)}
-            >{gt`Restore chain (${{ count: slice.currentContextExcludedCount }})`}</Button>
+              onClick={() => changeConversation(slice.eligibleRunIds, false, true)}
+            >
+              {isTopic
+                ? gt`Restore topic (${{ count: slice.currentContextExcludedCount }})`
+                : gt`Restore chain (${{ count: slice.currentContextExcludedCount }})`}
+            </Button>
           ) : canSend && (record || activeReplyTarget(slice)) ? (
             <Button
               size="sm"
@@ -444,6 +466,7 @@ function TurnCount({ count }: { count: number }) {
   );
 }
 export function ConversationToolbar({
+  isTopic = false,
   slice,
   anchor,
   split,
@@ -458,6 +481,7 @@ export function ConversationToolbar({
   split: boolean;
   locate: Locate;
   busy: boolean;
+  isTopic?: boolean;
   change: ((ids: readonly RunId[], excluded: boolean, expand: boolean) => void) | undefined;
   loading: boolean;
   loadEarlier: () => void;
@@ -500,9 +524,13 @@ export function ConversationToolbar({
                   disabled={busy}
                   onClick={() => change(slice.eligibleRunIds, !restore, true)}
                 >
-                  {restore
-                    ? gt`Restore chain (${{ count: changeCount }})`
-                    : gt`Exclude chain (${{ count: changeCount }})`}
+                  {isTopic
+                    ? restore
+                      ? gt`Restore topic (${{ count: changeCount }})`
+                      : gt`Exclude topic (${{ count: changeCount }})`
+                    : restore
+                      ? gt`Restore chain (${{ count: changeCount }})`
+                      : gt`Exclude chain (${{ count: changeCount }})`}
                 </MenuItem>
               )}
               {slice.hasMoreEarlier && !slice.turnItems.length && (

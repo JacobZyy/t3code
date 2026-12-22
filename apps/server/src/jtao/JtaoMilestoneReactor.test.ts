@@ -84,7 +84,7 @@ it("retires only idle or fully delivered deferred topics without live work", () 
   expect(topicRetirements([topic], undefined, null, idle - 1)).toEqual([]);
   expect(topicRetirements([topic], undefined, null, idle)).toMatchObject([{ status: "completed" }]);
   expect(topicRetirements([topic], topic.id, delivered, idle)).toEqual([]);
-  for (const status of ["active", "completed", "excluded"] as const)
+  for (const status of ["completed", "excluded"] as const)
     expect(topicRetirements([{ ...topic, status }], undefined, delivered, idle)).toEqual([]);
   for (const state of ["running", "queued", "blocked", "active"])
     expect(topicRetirements([topic], undefined, frame(local, item("b", state)), idle)).toEqual([]);
