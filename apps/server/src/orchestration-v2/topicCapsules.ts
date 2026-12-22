@@ -183,7 +183,9 @@ export function assignTopic(
   }
   const explicit = !!target && !silent;
   const active = byId(activeId);
-  if (silent && continuation && !target) {
+  const sourcelessWake =
+    source?.kind === "background_task" && !source.originTopicId && !source.workItemId;
+  if (silent && !target && (continuation || sourcelessWake)) {
     if (active?.status !== "active") return { topic: undefined, silent, explicit };
     target = active;
   }

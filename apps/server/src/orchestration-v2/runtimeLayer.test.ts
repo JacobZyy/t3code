@@ -5077,6 +5077,34 @@ it.effect(
     }),
 );
 
+it("never creates a topic for a sourceless background task wake", () => {
+  const threadId = ThreadId.make("thread:assistant:wake");
+  const run = { id: RunId.make("wake"), threadId, ordinal: 2 } as OrchestrationV2Run;
+  const wake = {
+    text: "Background task completed.",
+    notification: {
+      source: { kind: "background_task" },
+      outcome: "updated",
+      summary: "Background activity updated",
+    },
+  } as const;
+  assert.isUndefined(assignTopic(wake, run, [], undefined, [], [], 1).topic);
+
+  const active = assignTopic(
+    { text: "Review tests" },
+    { ...run, id: RunId.make("initial"), ordinal: 1 },
+    [],
+    undefined,
+    [],
+    [],
+    0,
+  ).topic!;
+  const result = assignTopic(wake, run, [active], active.id, [], [], 1);
+  assert.isTrue(result.silent);
+  assert.equal(result.topic?.id, active.id);
+  assert.equal(result.topic?.title, active.title);
+});
+
 it("routes replies before chips, callbacks before reset, and free text by continuity", () => {
   const threadId = ThreadId.make("thread:assistant:priority");
   const run = { id: RunId.make("new"), threadId, ordinal: 3 } as OrchestrationV2Run;
