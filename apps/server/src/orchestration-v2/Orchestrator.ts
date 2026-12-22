@@ -3611,6 +3611,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
       const topicEvents: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
       let selectedThread = projection.thread;
+      if (startingRun.topicId) {
+        const owner = yield* projectionStore.getTopicById(threadId, startingRun.topicId);
+        if (owner?.status === "excluded" || owner?.pendingStatus?.status === "excluded")
+          startingRun = { ...startingRun, excludedFromContext: true };
+      }
       if (
         !startingRun.topicId &&
         startingRun.topicRouting !== "silent" &&
@@ -7011,11 +7016,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const seedSelected = runs.filter((r) => seedIds.has(r.id) && isContextEligibleRun(r, boundary));
     if (!seedIds.size || seedSelected.length !== seedIds.size)
       return yield* reject("Select runs from the current context.");
-    const chainIndex = buildContextReplyChainIndex(projection, boundary);
     const selected =
       command.expandReplyChain === true
         ? (() => {
-            const expandedIds = new Set(chainIndex.expand(command.runIds));
+            const expandedIds = new Set(
+              buildContextReplyChainIndex(projection, boundary).expand(command.runIds),
+            );
             const topics = new Set(seedSelected.flatMap((r) => (r.topicId ? [r.topicId] : [])));
             for (const r of runs) if (r.topicId && topics.has(r.topicId)) expandedIds.add(r.id);
             return runs.filter((r) => expandedIds.has(r.id) && isContextEligibleRun(r, boundary));
@@ -7046,7 +7052,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (!affected.has(topic.id)) continue;
         const governed = governTopic(topic, nextRuns, projection.turnItems, boundary);
         const payload = requestedStatus
-          ? { ...governed, status: requestedStatus, title: requestedTitle ?? governed.title }
+          ? {
+              ...governed,
+              updatedAtMs: DateTime.toEpochMillis(base.occurredAt),
+              status: requestedStatus,
+              title: requestedTitle || governed.title,
+            }
           : governed;
         if (
           !command.excluded &&
@@ -19045,6 +19056,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...current,
                 pendingStatus: undefined,
                 status: command.status,
+                updatedAtMs: command.autoRetire ? current.updatedAtMs : DateTime.toEpochMillis(now),
                 title: command.title?.trim() || current.title,
               };
         if (!topic || topic.threadId !== threadId || thread.deletedAt !== null)
@@ -19104,14 +19116,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 events,
                 effects,
                 command.status,
-                command.title?.trim() ??
-                  (!excluded && current.title !== "Topic" ? current.title : undefined),
+                command.title?.trim(),
               );
               break;
             }
             topic = {
               ...governTopic(current, runs, turnItems, boundary),
-              title: command.title?.trim() ?? current.title,
+              title: topic.title,
+              updatedAtMs: topic.updatedAtMs,
               status: command.status,
             };
           }
@@ -20244,6 +20256,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
   });
+  const flushPendingTopics = (threadId: ThreadId) =>
+    threadDispatch
+      .withLock(
+        threadId,
+        Effect.gen(function* () {
+          const topics = yield* projectionStore.listThreadTopics(threadId);
+          for (const topic of topics) {
+            const pending = topic.pendingStatus;
+            if (!pending) continue;
+            const shell = yield* projectionStore.getThreadShell(threadId);
+            if (!shell || shell.activeRunId !== null || shell.deletedAt !== null) break;
+            yield* dispatchWithReceiptEffect({
+              type: "thread.topic.set-status",
+              threadId,
+              topicId: topic.id,
+              status: pending.status,
+              title: pending.title,
+              commandId: CommandId.make("topic-apply:" + pending.commandId),
+            });
+          }
+        }),
+      )
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to apply queued topic status", { threadId, cause }),
+        ),
+      );
+
   const handleRunUpdate = Effect.fn("Orchestrator.handleRunUpdate")(
     function* (stored: OrchestrationV2StoredEvent, afterCaptureFailure = false) {
       if (stored.event.type !== "run.updated") return;
@@ -20254,34 +20294,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // The keyed semaphores are neither reentrant nor deadlock-aware.
       const terminal = delegatedTaskTerminalStatus(run.status) !== null;
       if (terminal) checkedSteers.delete(threadId);
-      if (terminal && isAssistantCoordinatorThreadId(threadId)) {
-        yield* threadDispatch
-          .withLock(
-            threadId,
-            Effect.gen(function* () {
-              const topics = yield* projectionStore.listThreadTopics(threadId);
-              for (const topic of topics) {
-                const pending = topic.pendingStatus;
-                if (!pending) continue;
-                const shell = yield* projectionStore.getThreadShell(threadId);
-                if (!shell || shell.activeRunId !== null || shell.deletedAt !== null) break;
-                yield* dispatchWithReceiptEffect({
-                  type: "thread.topic.set-status",
-                  threadId,
-                  topicId: topic.id,
-                  status: pending.status,
-                  title: pending.title,
-                  commandId: CommandId.make("topic-apply:" + pending.commandId),
-                });
-              }
-            }),
-          )
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to apply queued topic status", { threadId, cause }),
-            ),
-          );
-      }
+      if (terminal && isAssistantCoordinatorThreadId(threadId)) yield* flushPendingTopics(threadId);
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {
@@ -20538,6 +20551,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const recoverDelegatedTasks = Effect.gen(function* () {
+    // Startup reconciliation bypasses terminal reactions and may also find already idle threads.
+    yield* projectionStore.getRecoveryThreadIds("pending-topics").pipe(
+      Effect.flatMap((ids) => Effect.forEach(ids, flushPendingTopics, { discard: true })),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to recover pending topic statuses", { cause }),
+      ),
+    );
     // Settle unread steers first. Stop can discard one without another run update to notify the parent.
     yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
       Effect.flatMap((threadIds) =>

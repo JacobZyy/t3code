@@ -125,9 +125,7 @@ it("pages an omitted body and changes only eligible turns with exact undo", asyn
         busy={false}
         loading={false}
         loadEarlier={() => loadEarlier(latest.nextBeforeRunOrdinal)}
-        change={(ids, value, expandReplyChain) =>
-          void setExcluded(ids, value, { expandReplyChain })
-        }
+        change={(ids, value, options) => void setExcluded(ids, value, options)}
       />
     );
   }
@@ -141,7 +139,7 @@ it("pages an omitted body and changes only eligible turns with exact undo", asyn
   await page.getByRole("menuitem", { name: "Exclude chain (1)" }).click();
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
-      input: { threadId, runIds: [runId], excluded: true, expandReplyChain: true },
+      input: { threadId, runIds: [runId], excluded: true, expandReplyChain: false },
     }),
   );
   await screen.rerender(<Harness excluded />);
@@ -149,7 +147,7 @@ it("pages an omitted body and changes only eligible turns with exact undo", asyn
   await page.getByRole("menuitem", { name: "Restore chain (1)" }).click();
   expect(dispatch).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      input: { threadId, runIds: [runId], excluded: false, expandReplyChain: true },
+      input: { threadId, runIds: [runId], excluded: false, expandReplyChain: false },
     }),
   );
   toast.mock.calls.at(-1)![0].actionProps.onClick();

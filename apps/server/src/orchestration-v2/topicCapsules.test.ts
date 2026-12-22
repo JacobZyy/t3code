@@ -1,12 +1,14 @@
 import { expect, it } from "vite-plus/test";
 import {
+  CommandId,
+  ComposerContextId,
   TopicId,
   ThreadId,
   RunId,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { topicRetirements, governTopic, topicTitlePrompt } from "./topicCapsules.ts";
+import { assignTopic, topicRetirements, governTopic, topicTitlePrompt } from "./topicCapsules.ts";
 
 const topic = {
   id: TopicId.make("topic:a"),
@@ -21,6 +23,72 @@ const topic = {
   anchorItemIds: [],
   evidenceRefs: [],
 };
+it("routes explicit topics before indirect associations and skips excluded wake targets", () => {
+  const other = { ...topic, id: TopicId.make("topic:b"), workItemIds: [] };
+  const run = {
+    id: RunId.make("next"),
+    threadId: topic.threadId,
+    ordinal: 2,
+  } as OrchestrationV2Run;
+  const result = assignTopic(
+    {
+      text: "Continue",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "work-item",
+            workItemId: "work",
+            label: "Work",
+            contextId: ComposerContextId.make("w"),
+          },
+          {
+            version: 1,
+            kind: "topic",
+            topicId: other.id,
+            label: "Tests",
+            title: "Tests",
+            contextId: ComposerContextId.make("t"),
+          },
+        ],
+      },
+    },
+    run,
+    [topic, other],
+    topic.id,
+    [],
+    [],
+    1,
+  );
+  expect(result.topic?.id).toBe(other.id);
+  for (const owner of [
+    { ...topic, status: "excluded" as const },
+    {
+      ...topic,
+      pendingStatus: { status: "excluded" as const, commandId: CommandId.make("exclude") },
+    },
+  ]) {
+    const wake = assignTopic(
+      {
+        text: "Done",
+        notification: {
+          source: { kind: "background_task", originTopicId: topic.id, workItemId: "work" },
+          outcome: "completed",
+          summary: "Done",
+        },
+      },
+      run,
+      [owner],
+      topic.id,
+      [],
+      [],
+      1,
+    );
+    expect(wake.topic).toBeUndefined();
+  }
+});
+
 it("retires only idle non-current strands with no live work", () => {
   const hour = 3600000;
   const done = {
@@ -58,7 +126,10 @@ it("summarizes only retained messages within the preview budget", () => {
     { runId, type: "user_message", text: "Fix API" },
     { runId, type: "assistant_message", text: "Shipped " + "x".repeat(400) },
   ] as OrchestrationV2TurnItem[];
-  const result = governTopic(topic, runs, items, 0);
+  const result = governTopic({ ...topic, title: "Topic" }, runs, items, 0);
+  const excluded = governTopic(topic, [{ ...runs[0]!, excludedFromContext: true }], items, 0);
+  expect(excluded.title).toBe("raw");
+  expect(governTopic(excluded, runs, items, 0).title).toBe("raw");
   expect(topicTitlePrompt(result, runs[0]!, runs, items)).toContain("Fix API\nShipped");
   expect(topicTitlePrompt({ ...result, title: "Renamed" }, runs[0]!, runs, items)).toBeUndefined();
   expect(topicTitlePrompt(result, { ...runs[0]!, ordinal: 2 }, runs, items)).toBeUndefined();

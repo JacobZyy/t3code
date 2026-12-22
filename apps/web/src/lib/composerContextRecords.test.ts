@@ -3,6 +3,7 @@ import {
   MessageId,
   OrchestrationMessageContext,
   ThreadId,
+  TopicId,
   type PreviewAnnotationContextRecord,
   type PreviewAnnotationPayload,
 } from "@t3tools/contracts";
@@ -21,6 +22,22 @@ import {
   uploadedAttachmentContextRecord,
 } from "./composerContextRecords";
 import { m } from "~/i18n/messages";
+
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { topicContext } from "../components/assistant/relatedConversation";
+
+it("sends a Continue banner without a response or inline chip", () => {
+  const context = buildMessageContext({
+    terminalContexts: [],
+    reviewComments: [],
+    previewAnnotations: [],
+    associations: [topicContext(TopicId.make("topic:tests"), "Tests")],
+    replyTo: null,
+  });
+  const prompt = projectComposerContextForProvider({ text: "Continue", records: context!.records });
+  expect(prompt).toContain('<context kind="topic"');
+  expect(prompt).toContain("topic:tests");
+});
 
 const decodeMessageContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
 

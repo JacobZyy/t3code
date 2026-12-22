@@ -550,7 +550,8 @@ export function projectComposerContextForProvider(input: {
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  if (!occurrences.length && !input.records.some((r) => r.kind === "topic"))
+    return expandAssistantCitationsForProvider(input.text);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -591,6 +592,19 @@ export function projectComposerContextForProvider(input: {
       seenTopics,
     );
     entries.push(entry);
+  }
+  // Continue banners carry a topic record without an inline chip.
+  for (const record of recordsById.values()) {
+    if (record?.kind !== "topic" || !("topicId" in record) || seen.has(record.contextId)) continue;
+    entries.push(
+      formatEnvelopeEntry(
+        "topic",
+        record.contextId,
+        record,
+        input.replyTopics?.get("topic:" + record.topicId),
+        seenTopics,
+      ),
+    );
   }
   if (entries.length === 0) return body;
   return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;

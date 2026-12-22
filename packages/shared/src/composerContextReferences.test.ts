@@ -560,6 +560,22 @@ describe("threadLinkContextReferences", () => {
   });
 });
 
+it("projects a topic banner once with or without an inline chip", () => {
+  const record = {
+    version: 1,
+    kind: "topic",
+    contextId: ctx("ref"),
+    topicId: TopicId.make("topic:a"),
+    label: "Tests",
+    title: "Tests",
+  } as const;
+  for (const text of ["Continue", "[Tests](t3-context://v1/topic/ref) Continue"]) {
+    const prompt = projectComposerContextForProvider({ text, records: [record] });
+    expect(prompt).toContain('<t3_context version="1">');
+    expect(prompt.match(/<context kind="topic"/g)).toHaveLength(1);
+  }
+});
+
 it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe summaries", () => {
   const threadId = ThreadId.make("main"),
     itemId = TurnItemId.make("item");

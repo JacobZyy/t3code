@@ -165,9 +165,14 @@ export function assignTopic(
       if (target) break;
     }
   }
-  if (!target)
+  if (!target) {
     for (const record of records) {
       if (record.kind === "topic" && "topicId" in record) target = byId(record.topicId);
+      if (target) break;
+    }
+  }
+  if (!target)
+    for (const record of records) {
       if (record.kind === "work-item" && "workItemId" in record)
         target = topics.find((t) => t.workItemIds.includes(record.workItemId));
       if (record.kind === "bug" && "bugId" in record)
@@ -216,6 +221,8 @@ export function assignTopic(
     !switchesTopic(command.text, active, now)
   )
     target = active;
+  if (silent && (target?.status === "excluded" || target?.pendingStatus?.status === "excluded"))
+    return { topic: undefined, silent, explicit };
   const topic: Topic = {
     ...(target ?? {
       id: newTopicId(run),
@@ -335,7 +342,12 @@ export function governTopic(
   return collectTopicEvidence(
     {
       ...topic,
-      title: first?.type === "user_message" ? automaticTitle(first.text) : "Topic",
+      title:
+        members.length > 0 && topic.title.trim() && topic.title.trim() !== "Topic"
+          ? topic.title
+          : first?.type === "user_message"
+            ? automaticTitle(first.text)
+            : "Topic",
       status: included.size ? status : "excluded",
       statusBeforeExclude: included.size ? undefined : status,
       pendingStatus: undefined,

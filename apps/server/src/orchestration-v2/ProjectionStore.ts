@@ -235,6 +235,7 @@ export type ProjectionRecoveryKind =
   | "restart-continuations"
   | "subagent-results"
   | "delegated-completions"
+  | "pending-topics"
   | "unread-steers";
 
 export type ProjectionLimitRecoveryCandidate = Pick<
@@ -6834,6 +6835,11 @@ ON CONFLICT(thread_id,topic_id) DO UPDATE SET status=excluded.status,latest_run_
                     WHERE active.thread_id = queued.thread_id
                       AND active.status IN ('preparing', 'starting', 'running', 'waiting')
                   )
+              `;
+            case "pending-topics":
+              return sql`
+                SELECT DISTINCT thread_id FROM orchestration_v2_projection_topics
+                WHERE json_type(payload_json, '$.pendingStatus') = 'object'
               `;
             case "unread-steers":
               return sql`

@@ -71,6 +71,7 @@ function isNarrowAssistant() {
   return width < 46 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 }
 
+type ExclusionOptions = { expandReplyChain: false; undoToast?: boolean };
 type Locate = (id: string, runId?: RunId) => void;
 export function RelatedConversationPanel({
   project,
@@ -284,17 +285,24 @@ export function Conversation({
       reload((n) => n + 1);
     }
   }
-  const change = (runIds: readonly RunId[], excluded: boolean, expandReplyChain = false) =>
-    save(() => review.setExcluded(runIds, excluded, { expandReplyChain }));
+  const change = (
+    runIds: readonly RunId[],
+    excluded: boolean,
+    options: ExclusionOptions = { expandReplyChain: false },
+  ) => save(() => review.setExcluded(runIds, excluded, options));
   const isTopic = association.kind === "topic";
   const setStatus = (target: {
     topicId: OrchestrationV2TopicCapsule["id"];
     status: OrchestrationV2TopicCapsule["status"];
   }) => void save(() => statusCommand({ environmentId, input: { threadId, ...target } }));
-  const changeConversation = (ids: readonly RunId[], excluded: boolean, expand: boolean) => {
+  const changeConversation = (
+    ids: readonly RunId[],
+    excluded: boolean,
+    options: ExclusionOptions,
+  ) => {
     const target = topicContextChange(association, excluded, topic?.statusBeforeExclude);
     if (target) setStatus(target);
-    else void change(ids, excluded, expand);
+    else void change(ids, excluded, options);
   };
   const loadEarlier = () => {
     if (!loading && slice?.hasMoreEarlier) setPages((n) => n + 1);
@@ -432,7 +440,12 @@ export function Conversation({
               size="sm"
               variant="secondary"
               disabled={busy || loading}
-              onClick={() => changeConversation(slice.eligibleRunIds, false, true)}
+              onClick={() =>
+                changeConversation(slice.eligibleRunIds, false, {
+                  expandReplyChain: false,
+                  undoToast: true,
+                })
+              }
             >
               {isTopic
                 ? gt`Restore topic (${{ count: slice.currentContextExcludedCount }})`
@@ -482,7 +495,9 @@ export function ConversationToolbar({
   locate: Locate;
   busy: boolean;
   isTopic?: boolean;
-  change: ((ids: readonly RunId[], excluded: boolean, expand: boolean) => void) | undefined;
+  change:
+    | ((ids: readonly RunId[], excluded: boolean, options: ExclusionOptions) => void)
+    | undefined;
   loading: boolean;
   loadEarlier: () => void;
 }) {
@@ -522,7 +537,12 @@ export function ConversationToolbar({
               {change && !!changeCount && (
                 <MenuItem
                   disabled={busy}
-                  onClick={() => change(slice.eligibleRunIds, !restore, true)}
+                  onClick={() =>
+                    change(slice.eligibleRunIds, !restore, {
+                      expandReplyChain: false,
+                      undoToast: true,
+                    })
+                  }
                 >
                   {isTopic
                     ? restore

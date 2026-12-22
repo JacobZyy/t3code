@@ -1,6 +1,6 @@
 import { topicSyncCommand } from "./TopicCapsuleReactor.ts";
 import * as Schema from "effect/Schema";
-import { assignTopic, topicRetirements } from "./topicCapsules.ts";
+import { assignTopic, topicRetirementId, topicRetirements } from "./topicCapsules.ts";
 import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
 import { TopicId, OrchestrationV2Command } from "@t3tools/contracts";
 import { FetchHttpClient } from "effect/http";
@@ -4860,7 +4860,10 @@ it.effect(
         yield* exclude("partial", true);
         const partial = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(partial.status, "active");
-        assert.equal(partial.title, "继续");
+        assert.equal(partial.title, topic.title);
+        assert.isUndefined(
+          (yield* orchestrator.getThreadProjection(threadId)).runs[1]?.excludedFromContext,
+        );
         assert.isFalse(partial.summaryDirty);
         assert.include(partial.summary ?? "", "继续");
         assert.notInclude(partial.summary ?? "", "sensitive");
@@ -4868,7 +4871,7 @@ it.effect(
         yield* exclude("full", true, true);
         const full = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(full.status, "excluded");
-        assert.equal(full.title, "Topic");
+        assert.equal(full.title, topic.title);
         assert.equal(full.statusBeforeExclude, "active");
         yield* exclude("restore", false, true);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
@@ -4881,13 +4884,15 @@ it.effect(
             topicId: id,
             status,
           });
+        yield* TestClock.adjust("1 second");
         yield* setStatus("deferred");
         const deferred = yield* orchestrator.listThreadTopics(threadId);
+        assert.isAbove(deferred[0]!.updatedAtMs, topic.updatedAtMs);
         const [retire] = topicRetirements(
           deferred,
           undefined,
           null,
-          topic.updatedAtMs + 72 * 3600_000,
+          deferred[0]!.updatedAtMs + 72 * 3600_000,
         );
         assert.isDefined(retire);
         yield* orchestrator.dispatch(retire!);
@@ -4900,7 +4905,17 @@ it.effect(
           ),
         );
         assert.deepEqual((yield* orchestrator.listThreadTopics(threadId))[0]?.anchorItemIds, []);
+        yield* TestClock.adjust("1 second");
         yield* setStatus("active");
+        const reactivated = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+        assert.isAbove(reactivated.updatedAtMs, deferred[0]!.updatedAtMs);
+        assert.notEqual(
+          topicRetirementId(reactivated, "deferred"),
+          topicRetirementId(topic, "deferred"),
+        );
+        assert.isEmpty(
+          topicRetirements([reactivated], undefined, null, topic.updatedAtMs + 24 * 3600_000),
+        );
         assert.isTrue(
           (yield* orchestrator.getThreadProjection(threadId)).runs.every(
             (r) => !r.excludedFromContext,
@@ -4954,12 +4969,12 @@ it.effect(
         yield* exclude("exclude-original", true);
         assert.equal(
           (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.title,
-          "继续",
+          "Review tests",
         );
         const follow = yield* send("follow up");
         assert.include(
           deliveredTurns.at(-1)!.message.text,
-          '<t3_active_topic id="' + id + '" title="继续"',
+          '<t3_active_topic id="' + id + '" title="Review tests"',
         );
         const brief = follow.contextHandoffs.find((h) => h.targetRunId === follow.runs.at(-1)?.id)
           ?.history?.compiledBrief;
@@ -5067,16 +5082,11 @@ it.effect(
         );
         assert.isDefined(final.runs.at(-2)?.topicId);
         assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-2)?.topicId);
-        yield* send(
-          "[tests](t3-context://v1/topic/topicref) explain",
-          undefined,
-          undefined,
-          false,
-          final.thread.activeTopicId,
-        );
+        yield* send("Continue from topic", undefined, undefined, false, final.thread.activeTopicId);
         assert.include(deliveredTurns.at(-1)!.message.text, "summary:");
         assert.include(deliveredTurns.at(-1)!.message.text, "chain_items:");
         yield* dispatch("exclude me", false);
+        yield* dispatch("queued before exclusion", true, false);
         const topicId = final.runs.at(-1)!.topicId!;
         const result = yield* threads.setTopicStatus({
           threadId,
@@ -5101,6 +5111,19 @@ it.effect(
           Stream.filter(({ event }) => event.type === "thread.context-revision-updated"),
           Stream.runHead,
         );
+        yield* sink.stream({ threadId, afterSequence: result.sequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === "queued before exclusion" &&
+              event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+        yield* worker.drain();
+        const promoted = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        assert.equal(promoted.topicId, topicId);
+        assert.isTrue(promoted.excludedFromContext);
         const excluded = (yield* orchestrator.listThreadTopics(threadId)).find(
           (t) => t.id === topicId,
         )!;
@@ -5134,8 +5157,98 @@ it.effect(
         assert.equal(resumed.status, "active");
         assert.equal(resumed.title, "Clean title");
         assert.isUndefined(resumed.pendingStatus);
+        yield* orchestrator.dispatch({
+          type: "thread.topic.upsert",
+          threadId,
+          commandId: CommandId.make("stranded"),
+          topic: {
+            ...resumed,
+            pendingStatus: { status: "excluded", commandId: CommandId.make("before-restart") },
+          },
+        });
+        yield* orchestrator.recoverDelegatedTasks;
+        const recovered = (yield* orchestrator.listThreadTopics(threadId)).find(
+          (t) => t.id === topicId,
+        )!;
+        assert.equal(recovered.status, "excluded");
+        assert.isUndefined(recovered.pendingStatus);
       }).pipe(Effect.provide(harnessLayer));
     }),
+);
+
+it.effect("flushes pending exclusion after recovery cancels a coordinator run", () =>
+  Effect.gen(function* () {
+    const cwd = yield* checkpointWorkspace("topic-recovery");
+    const { harnessLayer } = contextReplayHarness(cwd, false);
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("thread:assistant:recovery");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("create-recovery"),
+        threadId,
+        projectId: ProjectId.make("recovery"),
+        initialMessage: {
+          messageId: MessageId.make("review"),
+          text: "Review tests",
+          attachments: [],
+        },
+        title: "Recovery",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+      });
+      yield* worker.drain();
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      assert.equal(run.status, "running");
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("accepted"),
+            type: "provider-turn.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: ProviderTurnId.make("accepted"),
+              providerThreadId: run.providerThreadId!,
+              nodeId: run.rootNodeId!,
+              runAttemptId: run.activeAttemptId,
+              nativeTurnRef: null,
+              ordinal: run.ordinal,
+              status: "running",
+              startedAt: now,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.topic.set-status",
+        threadId,
+        topicId: run.topicId!,
+        commandId: CommandId.make("pending-at-restart"),
+        status: "excluded",
+      });
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      yield* recovery.recover;
+      yield* orchestrator.recoverDelegatedTasks;
+      const topic = (yield* orchestrator.listThreadTopics(threadId))[0]!;
+      assert.equal(topic.status, "excluded");
+      assert.isUndefined(topic.pendingStatus);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).runs[0]?.status,
+        "cancelled",
+      );
+    }).pipe(Effect.provide(harnessLayer));
+  }),
 );
 
 it("never creates a topic for a sourceless background task wake", () => {
