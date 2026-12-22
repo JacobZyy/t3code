@@ -40,9 +40,9 @@ function isSingleCjkToken(token: string): boolean {
 }
 
 const commonPhrases =
-  /一下|这个|那个|怎么|看看|处理|问题|继续|帮忙|帮我|我们|现在|之前|可以|请问|需要|然后|还是|还有|这里|那里|什么|一个|一些|今天/gu;
+  /一下|这个|那个|怎么|看看|处理|问题|继续|帮忙|帮我|我们|现在|之前|可以|请问|需要|然后|还是|还有|这里|那里|什么|一个|一些|今天|项目|仓库|代码|最新|新增|修改|更新|优化|排查|调研|方案|需求|分支|提交|测试/gu;
 const stopwords = new Set(
-  "的 了 吗 我 你 请 the a an is are was were this that these those it to of in on for and or with can could would you me we please help check look at now before continue how do i my about just again".split(
+  "的 了 吗 我 你 请 codex claude the a an is are was were this that these those it to of in on for and or with can could would you me we please help check look at now before continue how do i my about just again".split(
     " ",
   ),
 );

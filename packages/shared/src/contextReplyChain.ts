@@ -86,7 +86,7 @@ export function dynamicWorkItemId(
     toolWorkItemId(item.input) ??
     toolWorkItemId(item.output) ??
     (/(?:^|__|[./:])workflow_work_create$/.test(item.toolName ?? "")
-      ? toolWorkItemId(item.output, true)
+      ? (toolWorkItemId(item.input, true) ?? toolWorkItemId(item.output, true))
       : undefined)
   );
 }

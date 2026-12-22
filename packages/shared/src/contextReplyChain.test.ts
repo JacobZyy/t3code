@@ -62,6 +62,7 @@ it("prefers explicit work IDs across envelopes and ignores unrelated IDs", () =>
       toolName: "workflow_work_create",
       output: { id: "rpc", result: { content: [{ text: '{"data":{"work_item_id":"w"}}' }] } },
     },
+    { toolName: "workflow_work_create", input: { id: "w" }, output: "file:///tmp/result.json" },
     { toolName: "workflow_status", input: { id: "w" }, output: { id: "w" } },
     { toolName: "scheduler_solo_start", output: { result: { id: "w" } } },
   ];
@@ -70,7 +71,12 @@ it("prefers explicit work IDs across envelopes and ignores unrelated IDs", () =>
     runs,
     turnItems: tools.map((tool, i) => ({ type: "dynamic_tool", runId: runs[i]!.id, ...tool })),
   } as unknown as OrchestrationV2ThreadProjection;
-  expect(relatedContextSelection(projection, { workItemId: "w" }).ids).toEqual(["r0", "r1", "r2"]);
+  expect(relatedContextSelection(projection, { workItemId: "w" }).ids).toEqual([
+    "r0",
+    "r1",
+    "r2",
+    "r3",
+  ]);
   expect(relatedContextSelection(projection, { workItemId: "rpc" }).ids).toEqual([]);
 });
 

@@ -5,14 +5,17 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 function redactContextCredentials(text: string) {
   return withoutWebhookUrlToken(text)
     .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
-    .replace(/(\b(?:token|access_token|api_key|secret|auth)=)[^\s&#"'<>]+/giu, `$1${WITHHELD}`);
+    .replace(
+      /(\b(?:token|access_token|api_key|secret|auth)=)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu,
+      `$1${WITHHELD}`,
+    );
 }
 
 export function contextText(text: string) {
   return redactContextCredentials(
     plainSearchText(
       replaceComposerContextReferences(text, () => "").replace(/【跨项目上下文交接[^】]*】/gu, ""),
-    ),
+    ).replace(/(?:\[([^[\]\n]*))?\]\((?:https?|t3-thread):\/\/[^\s)]*\s*$/iu, "$1"),
   )
     .replace(/\*\*/gu, "")
     .replace(/__([^_\n]+)__(?![.\w])/gu, "$1");

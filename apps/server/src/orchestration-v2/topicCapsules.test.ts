@@ -191,7 +191,8 @@ it("grounds background notifications in the creator even before the capsule is s
       type: "dynamic_tool",
       runId: creator.id,
       toolName: "mcp__jtao__workflow_work_create",
-      output: { work_item_id: "work" },
+      input: { id: "work" },
+      output: "file:///tmp/result.json",
     },
     { type: "notification", runId: wake.id, source },
   ] as OrchestrationV2TurnItem[];
@@ -216,6 +217,10 @@ it("removes credentials and markup before summarizing or naming topics", () => {
   for (const key of ["token", "access_token", "api_key", "secret", "auth"]) {
     expect(automaticTitle("https://host/?" + key + "=hidden&x=1")).not.toContain("hidden");
   }
+  expect(automaticTitle("See [Windy](https://ww")).toBe("See Windy");
+  expect(automaticTitle("See ](t3-thread://v2/thread")).toBe("See");
+  expect(automaticTitle("See [Windy](https://ww  \n")).toBe("See Windy");
+  expect(automaticTitle("Contact a@host.test")).toBe("Contact a@host.test");
   expect(automaticTitle("See https://example.com/" + "x".repeat(150))).toBe("See...");
 });
 
@@ -232,6 +237,12 @@ it("splits stale generic matches and refines a continuation only on a substantiv
   expect(
     assignTopic({ text: "帮我看看一下商品价格" }, next, [old], old.id, [first], [], 6 * 3600000)
       .topic?.id,
+  ).not.toBe(old.id);
+  const dev = "Codex Claude 项目仓库代码最新新增修改更新优化排查调研方案需求分支提交测试";
+  const stale = { ...old, summary: dev + "商品库存" };
+  expect(
+    assignTopic({ text: dev + "商品价格" }, next, [stale], old.id, [first], [], 6 * 3600000).topic
+      ?.id,
   ).not.toBe(old.id);
   const items = [
     { runId: first.id, type: "user_message", text: "继续" },

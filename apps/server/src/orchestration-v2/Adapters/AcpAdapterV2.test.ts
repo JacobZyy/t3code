@@ -549,32 +549,53 @@ describe("acpToolCallDiffPatch", () => {
 });
 
 describe("AcpAdapterV2", () => {
-  it.effect("keeps static instructions across idle ACP session/resume", () =>
-    Effect.gen(function* () {
-      const acp = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const initial = yield* openAcpHarness({ flavor: { preferResumeSession: true } });
-          yield* initial.thread.turn("First task");
-          assert.include(
-            promptText(initial.controller().prompts().at(-1)),
-            "<t3_code_instructions>",
-          );
-          return initial;
-        }),
-      );
-      assert.equal(acp.closedRuntimes(), 1);
-      const reopened = yield* AdapterHarness.open(acp.adapter, {
-        threadId: acp.threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-reopened"),
-        modelSelection: acp.modelSelection,
-        runtimeMode: acp.runtimePolicy.runtimeMode,
-        interactionMode: acp.runtimePolicy.interactionMode,
-        initialNativeThreadId: SESSION_ID,
-      });
-      const thread = yield* reopened.ensureThread();
-      yield* thread.turn("Next task");
-      assert.notInclude(promptText(acp.controller().prompts().at(-1)), "<t3_code_instructions>");
-    }).pipe(Effect.provide(layerTest)),
+  it.effect.each([
+    { followUp: "/tmp/repo/src/a.ts please review", resend: true },
+    { followUp: "/repro-skill", resend: false },
+    { followUp: "", resend: false },
+  ])(
+    "tracks static instructions across idle ACP session/resume after $followUp",
+    ({ followUp, resend }) =>
+      Effect.gen(function* () {
+        const acp = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const initial = yield* openAcpHarness({
+              flavor: { preferResumeSession: true },
+              runtime: {
+                onPrompt: (payload) =>
+                  followUp && promptText(payload).includes(followUp)
+                    ? Effect.succeed({ stopReason: "refusal" as const })
+                    : Effect.succeed(END_TURN),
+              },
+            });
+            yield* initial.thread.turn("First task");
+            assert.include(
+              promptText(initial.controller().prompts().at(-1)),
+              "<t3_code_instructions>",
+            );
+            if (followUp) {
+              const { terminal } = yield* initial.thread.turn(followUp);
+              assert.equal(terminal.status, "failed");
+            }
+            return initial;
+          }),
+        );
+        assert.equal(acp.closedRuntimes(), 1);
+        const reopened = yield* AdapterHarness.open(acp.adapter, {
+          threadId: acp.threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-reopened"),
+          modelSelection: acp.modelSelection,
+          runtimeMode: acp.runtimePolicy.runtimeMode,
+          interactionMode: acp.runtimePolicy.interactionMode,
+          initialNativeThreadId: SESSION_ID,
+        });
+        const thread = yield* reopened.ensureThread();
+        yield* thread.turn("Next task");
+        assert.equal(
+          promptText(acp.controller().prompts().at(-1)).includes("<t3_code_instructions>"),
+          resend,
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("reports per-turn usage unavailable on a continuation turn that never prompts", () =>

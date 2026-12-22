@@ -443,6 +443,12 @@ it.layer(layerTest)("ThreadSearch", (it) => {
             "assistant",
             "**Pairing** [guide](https://docs.test/) https://user:pass@relay.test/#token=privatevalue",
           ),
+          message(
+            parent,
+            "quoted",
+            "assistant",
+            `Quoted https://host/#token='synthetic' https://host/?access_token="quotedsecret"`,
+          ),
           thread(subagent, project, { subagentOf: parent }),
           message(subagent, "subagent", "assistant", "ThreadSearchService renamed"),
           thread(sideChat, project, { sideChatOf: parent, title: "ThreadSearchService question" }),
@@ -464,6 +470,8 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       );
       assert.deepEqual((yield* search.search({ query: "whk_secretvalue" })).matches, []);
       assert.deepEqual((yield* search.search({ query: "privatevalue" })).matches, []);
+      assert.deepEqual((yield* search.search({ query: "synthetic" })).matches, []);
+      assert.deepEqual((yield* search.search({ query: "quotedsecret" })).matches, []);
       assert.equal(
         (yield* search.search({ query: "Pairing" })).matches[0]?.snippet,
         "Pairing guide https://[withheld]@relay.test/#token=[withheld]",
