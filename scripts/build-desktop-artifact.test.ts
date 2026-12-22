@@ -29,6 +29,7 @@ import {
   packWindowsServerAsar,
   pruneOnnxBindings,
   renderMacPasskeyEntitlements,
+  resolveDesktopProductName,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -195,7 +196,7 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
   const stageDistDir = path.join(tempDir, "dist");
   const resourcesDir = path.join(
     stageDistDir,
-    input.resourcesPath ?? "mac-arm64/T3 Code.app/Contents/Resources",
+    input.resourcesPath ?? "mac-arm64/JTao Code.app/Contents/Resources",
   );
   yield* fs.makeDirectory(resourcesDir, { recursive: true });
   yield* Effect.promise(() =>
@@ -479,6 +480,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
+      assert.equal(release.productName, "JTao Code");
+      assert.equal(
+        resolveDesktopProductName("0.0.38-nightly.20261026.3740"),
+        "JTao Code (Nightly)",
+      );
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
       assert.deepStrictEqual(release.publish, [

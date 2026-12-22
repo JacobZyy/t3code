@@ -266,7 +266,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
   expectProjectCard(parent.element(), "render", coordinator.title);
   expect(sidebar.getByTestId("sidebar-row-outline").elements()).toHaveLength(2);
-  await expect.element(sidebar.getByRole("link", { name: "T3 Code home" })).toBeVisible();
+  await expect.element(sidebar.getByRole("link", { name: "JTao Code home" })).toBeVisible();
   await expect.element(sidebar.getByRole("button", { name: "Resize Sidebar" })).toBeVisible();
   expect(
     sidebar.element().closest("[data-slot=sidebar]")?.getAttribute("data-collapsible-mode"),
@@ -286,7 +286,7 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   expect(router.state.location.search).toEqual({ project: frontendKey });
   const sidebarToggle = screen.getByRole("button", { name: "Toggle main sidebar" });
   const footerButton = settings.element();
-  const brand = sidebar.getByRole("link", { name: "T3 Code home" }).element();
+  const brand = sidebar.getByRole("link", { name: "JTao Code home" }).element();
   await sidebarToggle.click();
   expect(footerButton).not.toBeVisible();
   expect(brand).not.toBeVisible();
