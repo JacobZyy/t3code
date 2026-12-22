@@ -148,16 +148,28 @@ it.each([
       router: false,
       locale: false,
     });
-    await expect.element(screen.getByRole("textbox", { name: "Reply in main chat" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Continue in main chat" }))
+      .toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Locate in main chat" }).first())
       .toBeVisible();
     await expect
       .element(screen.getByText(/In context:|Exclude chain|Restore chain/))
       .not.toBeInTheDocument();
+    if (route === "bug") {
+      await page.viewport(540, 900);
+      await screen.getByRole("button", { name: "Reply to this message" }).last().click();
+      await expect
+        .element(screen.getByRole("button", { name: "Continue in main chat" }))
+        .not.toBeInTheDocument();
+      await expect.element(screen.getByTestId("composer-editor")).toHaveFocus();
+      await expect.element(screen.getByText("Replying to a user message")).toBeVisible();
+    }
     if (excluded) {
-      await screen.getByRole("textbox", { name: "Reply in main chat" }).fill("Follow up");
-      await page.getByRole("button", { name: "Send", exact: true }).last().click();
+      await screen.getByRole("button", { name: "Continue in main chat" }).click();
+      await expect.element(screen.getByTestId("composer-editor")).toHaveFocus();
+      await userEvent.keyboard("Follow up{Enter}");
       await vi.waitFor(() =>
         expect(dispatchedCommands()).toContainEqual(
           expect.objectContaining({
@@ -475,7 +487,7 @@ it("filters project children, reveals matching other sessions and opens linked w
   await filter.fill("wi-42");
   await expect.element(button(/Thread review/)).not.toBeInTheDocument();
   await workItem.click();
-  const reply = page.getByRole("textbox", { name: "Reply in main chat" });
+  const reply = page.getByRole("button", { name: "Continue in main chat" });
   await expect.element(reply).toBeVisible();
   expect(router.state.location.pathname).toBe("/assistant");
   expect(router.state.location.search).toEqual({
@@ -483,8 +495,9 @@ it("filters project children, reveals matching other sessions and opens linked w
     workItem: item.id,
     project,
   });
-  await reply.fill("Update the docs");
-  await page.getByRole("button", { name: "Send", exact: true }).last().click();
+  await reply.click();
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("Update the docs{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
@@ -499,6 +512,9 @@ it("filters project children, reveals matching other sessions and opens linked w
       }),
     ),
   );
+  await expect
+    .element(page.getByRole("button", { name: "Remove context" }))
+    .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Locate in main chat" }).first().click();
   await vi.waitFor(() =>
     expect(

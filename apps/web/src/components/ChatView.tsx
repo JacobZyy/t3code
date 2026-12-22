@@ -1,5 +1,5 @@
 import type { RunId } from "@t3tools/contracts";
-import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Conversation } from "./assistant/RelatedConversationPanel";
 import { runTarget } from "./assistant/relatedConversation";
 import { clearScreen, screenBoundary } from "./chat/timelineScreenClear";
@@ -4219,12 +4219,19 @@ export default function ChatView(props: ChatViewProps) {
             }}
           >
             <DialogPopup>
-              <DialogHeader>
+              <div className="sr-only">
                 <DialogTitle>{gt`Reply chain`}</DialogTitle>
-              </DialogHeader>
+              </div>
               <div className="flex h-[65dvh] min-h-0 flex-col">
                 <Conversation
                   key={preview.runId}
+                  onOpenThread={onOpenRelatedThreadStable}
+                  onContinue={(_, response) => {
+                    if (!response || !replyToResponseStable(response)) return false;
+                    setPreview(undefined);
+                    scheduleComposerFocusStable();
+                    return true;
+                  }}
                   threadRef={routeThreadRef}
                   association={runTarget(preview.runId, gt`Reply chain`)}
                   split

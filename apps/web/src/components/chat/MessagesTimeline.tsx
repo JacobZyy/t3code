@@ -33,7 +33,7 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
-import { Button } from "../ui/button";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -284,6 +284,7 @@ export interface EntryFocus {
 interface MessagesTimelineProps {
   entryFocus?: EntryFocus | undefined;
   onFocusRow?: (id: string) => void;
+  threadRef?: ScopedThreadRef | undefined;
   onLocateEntry?: ((id: string, runId?: RunId) => void) | undefined;
   pendingApprovals?: ReadonlyArray<PendingApproval>;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
@@ -446,6 +447,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onRespondToApproval,
   entryFocus,
   onFocusRow,
+  threadRef,
   onLocateEntry,
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
@@ -609,7 +611,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedWorkGroupIds(paintedExpandedWorkGroupIds);
     setExpandedAttemptIds(paintedExpandedAttemptIds);
   }
-  const citationThreadRef = parseScopedThreadKey(routeThreadKey);
+  const citationThreadRef = threadRef ?? parseScopedThreadKey(routeThreadKey);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
@@ -1737,6 +1739,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     canOperateThread,
     onRespondToApproval,
     citationRequest: readyCitationRequest,
+    onLocateEntry,
     onReplyToResponse,
     assistantBubbleMode,
     runMetaByRun,
@@ -2061,13 +2064,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <div ref={observeLaneWidth} className="chat-content-lane" data-timeline-root="true">
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <TimelineRowContent row={item} />
-            {onLocateEntry && (item.kind === "message" || item.kind === "event") && (
-              <Button
-                variant="ghost-muted"
-                size="xs"
-                onClick={() => onLocateEntry(item.id, item.projectedItem?.item.runId ?? undefined)}
-              >{gt`Locate in main chat`}</Button>
-            )}
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -2075,7 +2071,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const listExtraData = {
     flash,
-    onLocateEntry,
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,

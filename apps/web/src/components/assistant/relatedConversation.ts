@@ -15,11 +15,10 @@ import {
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 
-export type Association = WorkItemContextRecord | BugContextRecord;
+export type Association = WorkItemContextRecord | BugContextRecord | TopicContextRecord;
 
 export type RelatedConversationTarget =
   | Association
-  | TopicContextRecord
   | { kind: "run"; runId: RunId; label: string; contextId: string };
 export function runTarget(runId: RunId, label: string): RelatedConversationTarget {
   return { kind: "run", runId, label, contextId: "run-" + runId };
@@ -195,6 +194,7 @@ export function mergeConversationPages(pages: readonly RelatedContextSlice[]): R
     runs: chronological.flatMap((p) => p.runs),
     turnItems: chronological.flatMap((p) => p.turnItems),
     anchors: chronological.flatMap((p) => p.anchors),
+    hasMissingReferences: pages.some((p) => p.hasMissingReferences),
     bodyTruncated: pages.some((p) => p.bodyTruncated),
     hasMoreEarlier: oldest.hasMoreEarlier,
     ...(oldest.nextBeforeRunOrdinal !== undefined && {

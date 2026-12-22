@@ -15,7 +15,7 @@ import { type ReactNode, use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon } from "lucide-react";
-import { MessageReplyButton } from "./MessageReplyButton";
+import { MessageReplyButton, MessageLocateButton } from "./MessageReplyButton";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
@@ -180,13 +180,16 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         {inlineReply || inlineActions ? (
           <div className={cn("flex items-center", !excluded && ASSISTANT_ACTIONS_REVEAL)}>
             {inlineReply ? (
-              <MessageReplyButton
-                authorRole="assistant"
-                itemId={inlineReply}
-                messageId={row.message.id}
-                text={text}
-                runId={row.message.runId}
-              />
+              <>
+                <MessageLocateButton id={row.message.id} runId={row.message.runId} />
+                <MessageReplyButton
+                  authorRole="assistant"
+                  itemId={inlineReply}
+                  messageId={row.message.id}
+                  text={text}
+                  runId={row.message.runId}
+                />
+              </>
             ) : null}
             {inlineActions}
           </div>
@@ -245,13 +248,16 @@ export function SentMessageTimelineRow({
           </AssistantCitationSource>,
         )}
         <div className={cn("flex", ASSISTANT_ACTIONS_REVEAL)}>
-          <MessageReplyButton
-            authorRole="assistant"
-            messageId={MessageId.make(row.id)}
-            itemId={TurnItemId.make(row.id)}
-            text={row.text}
-            runId={row.runId}
-          />
+          <>
+            <MessageLocateButton id={MessageId.make(row.id)} runId={row.runId} />
+            <MessageReplyButton
+              authorRole="assistant"
+              messageId={MessageId.make(row.id)}
+              itemId={TurnItemId.make(row.id)}
+              text={row.text}
+              runId={row.runId}
+            />
+          </>
         </div>
       </AssistantAvatarRow>
     </div>
@@ -376,13 +382,16 @@ function AssistantMessageMeta({
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
-        <MessageReplyButton
-          authorRole="assistant"
-          messageId={message.id}
-          itemId={projectedItem.sourceItemId}
-          runId={message.runId}
-          text={message.text}
-        />
+        <>
+          <MessageLocateButton id={message.id} runId={message.runId} />
+          <MessageReplyButton
+            authorRole="assistant"
+            messageId={message.id}
+            itemId={projectedItem.sourceItemId}
+            runId={message.runId}
+            text={message.text}
+          />
+        </>
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
@@ -455,13 +464,16 @@ export function ProposedPlanTimelineRow({
         }}
       />
       <div className={cn("flex", ASSISTANT_ACTIONS_REVEAL)}>
-        <MessageReplyButton
-          authorRole="assistant"
-          messageId={MessageId.make(row.id)}
-          itemId={TurnItemId.make(row.id)}
-          text={row.proposedPlan.planMarkdown}
-          runId={row.proposedPlan.runId}
-        />
+        <>
+          <MessageLocateButton id={MessageId.make(row.id)} runId={row.proposedPlan.runId} />
+          <MessageReplyButton
+            authorRole="assistant"
+            messageId={MessageId.make(row.id)}
+            itemId={TurnItemId.make(row.id)}
+            text={row.proposedPlan.planMarkdown}
+            runId={row.proposedPlan.runId}
+          />
+        </>
       </div>
     </div>
   );

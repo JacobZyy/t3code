@@ -13,6 +13,7 @@ import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   WorkItemContextRecord,
   BugContextRecord,
+  TopicContextRecord,
   ResponseContextRecord,
   ElementContextDetails,
   DEFAULT_MODEL,
@@ -124,7 +125,11 @@ const isThreadContextRecord = Schema.is(ThreadContextRecord);
 const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 const isSnapShotSource = Schema.is(SnapShotSource);
 const isPreviewAnnotationPayload = Schema.is(PreviewAnnotationPayloadSchema);
-const AssociationSchema = Schema.Union([WorkItemContextRecord, BugContextRecord]);
+const AssociationSchema = Schema.Union([
+  WorkItemContextRecord,
+  BugContextRecord,
+  TopicContextRecord,
+]);
 type Association = typeof AssociationSchema.Type;
 function mergeAssociations(existing: Association[] = [], added: Association[] = []) {
   if (!added.length) return existing;
@@ -550,6 +555,7 @@ export function composerDraftHasUserContent(
     draft.reviewComments.length > 0 ||
     draft.threadContexts.length > 0 ||
     draft.environmentContexts.length > 0 ||
+    !!draft.associations?.length ||
     draft.replyTo !== null
   );
 }
@@ -708,6 +714,8 @@ interface ComposerDraftStoreState {
   finalizePromotedDraftThread: (threadRef: ComposerThreadTarget) => void;
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
+  addAssociation: (target: ComposerThreadTarget, record: Association) => void;
+  removeAssociation: (target: ComposerThreadTarget, id: string) => void;
   setPrompt: (
     threadRef: ComposerThreadTarget,
     prompt: string,
@@ -996,6 +1004,7 @@ function createEmptyThreadDraft(): ComposerThreadDraftState {
     reviewComments: EMPTY_REVIEW_COMMENTS,
     threadContexts: EMPTY_THREAD_CONTEXTS,
     environmentContexts: EMPTY_ENVIRONMENT_CONTEXTS,
+    associations: [],
     replyTo: null,
     modelSelectionByProvider: EMPTY_MODEL_SELECTION_BY_PROVIDER,
     activeProvider: null,
@@ -1110,6 +1119,7 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     draft.reviewComments.length === 0 &&
     draft.threadContexts.length === 0 &&
     draft.environmentContexts.length === 0 &&
+    !draft.associations?.length &&
     draft.replyTo === null &&
     Object.keys(draft.modelSelectionByProvider).length === 0 &&
     draft.activeProvider === null &&
@@ -2400,6 +2410,7 @@ function normalizePersistedDraftsByThreadId(
       reviewComments.length === 0 &&
       threadContexts.length === 0 &&
       environmentContexts.length === 0 &&
+      !associations?.length &&
       replyTo === null &&
       !hasModelData &&
       !runtimeMode &&
@@ -2455,6 +2466,7 @@ function persistedComposerDraftHasUserContent(draft: PersistedComposerThreadDraf
     (draft.reviewComments?.length ?? 0) > 0 ||
     (draft.threadContexts?.length ?? 0) > 0 ||
     (draft.environmentContexts?.length ?? 0) > 0 ||
+    !!draft.associations?.length ||
     draft.replyTo !== undefined
   );
 }
@@ -2556,6 +2568,7 @@ export function partializeComposerDraftStoreState(
       draft.reviewComments.length === 0 &&
       draft.threadContexts.length === 0 &&
       draft.environmentContexts.length === 0 &&
+      !draft.associations?.length &&
       draft.replyTo === null &&
       !hasModelData &&
       draft.runtimeMode === null &&
@@ -3468,6 +3481,26 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        addAssociation: (target, record) => {
+          const store = get();
+          store.setPrompt(target, store.getComposerDraft(target)?.prompt ?? "", [record]);
+        },
+        removeAssociation: (target, id) => {
+          const key = resolveComposerDraftKey(get(), target);
+          if (!key) return;
+          set((state) => {
+            const draft = state.draftsByThreadKey[key];
+            if (!draft?.associations) return state;
+            const next = {
+              ...draft,
+              associations: draft.associations.filter((a) => a.contextId !== id),
+            };
+            const draftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(next)) delete draftsByThreadKey[key];
+            else draftsByThreadKey[key] = next;
+            return { draftsByThreadKey };
+          });
+        },
         setPrompt: (threadRef, prompt, associations) => {
           const current = get();
           const threadKey = resolveComposerDraftKey(current, threadRef);
@@ -3483,9 +3516,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextDraft: ComposerThreadDraftState = {
               ...existing,
               prompt,
-              associations: prompt.trim()
-                ? mergeAssociations(existing.associations, associations)
-                : [],
+              associations: mergeAssociations(existing.associations, associations),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {

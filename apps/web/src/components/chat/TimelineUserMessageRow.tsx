@@ -1,4 +1,4 @@
-import { MessageReplyButton } from "./MessageReplyButton";
+import { MessageReplyButton, MessageLocateButton } from "./MessageReplyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { useContextTurn } from "./ContextTurn";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
@@ -379,13 +379,16 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
                           : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/context:opacity-100"
                       }
                     >
-                      <MessageReplyButton
-                        authorRole="user"
-                        messageId={row.message.id}
-                        itemId={row.projectedItem?.sourceItemId}
-                        runId={row.message.runId}
-                        text={row.message.text}
-                      />
+                      <>
+                        <MessageLocateButton id={row.message.id} runId={row.message.runId} />
+                        <MessageReplyButton
+                          authorRole="user"
+                          messageId={row.message.id}
+                          itemId={row.projectedItem?.sourceItemId}
+                          runId={row.message.runId}
+                          text={row.message.text}
+                        />
+                      </>
                       {turn.actions}
                     </div>
                   )}
@@ -470,13 +473,16 @@ function AutomationMessageRow({
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
   const replyButton = (
-    <MessageReplyButton
-      authorRole="user"
-      messageId={row.message.id}
-      itemId={row.projectedItem?.sourceItemId}
-      runId={row.message.runId}
-      text={text}
-    />
+    <>
+      <MessageLocateButton id={row.message.id} runId={row.message.runId} />
+      <MessageReplyButton
+        authorRole="user"
+        messageId={row.message.id}
+        itemId={row.projectedItem?.sourceItemId}
+        runId={row.message.runId}
+        text={text}
+      />
+    </>
   );
 
   return (
@@ -1061,17 +1067,20 @@ function UserTimelineRow({
   // bubble. The persistent excluded badge needs the full footer width.
   const floatActions = row.groupedWithNext === true && !coarsePointer && !turn.excluded;
   const replyButton = (
-    <MessageReplyButton
-      authorRole="user"
-      messageId={row.message.id}
-      itemId={row.projectedItem?.sourceItemId}
-      runId={row.message.runId}
-      text={
-        userMessage.questionReply?.items
-          .map((item) => [item.question, item.answer].join(" "))
-          .join(" ") || plainText
-      }
-    />
+    <>
+      <MessageLocateButton id={row.message.id} runId={row.message.runId} />
+      <MessageReplyButton
+        authorRole="user"
+        messageId={row.message.id}
+        itemId={row.projectedItem?.sourceItemId}
+        runId={row.message.runId}
+        text={
+          userMessage.questionReply?.items
+            .map((item) => [item.question, item.answer].join(" "))
+            .join(" ") || plainText
+        }
+      />
+    </>
   );
   const messageActions = (
     <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">

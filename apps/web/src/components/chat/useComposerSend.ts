@@ -860,8 +860,9 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotationContextReference(directAnnotation.annotation),
         ])
       : promptAtSend;
-    const replyTo =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+    const draftAtSend = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const replyTo = draftAtSend?.replyTo ?? null;
+    const associations = draftAtSend?.associations;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
@@ -914,6 +915,7 @@ export function useComposerSend(input: ComposerSendInput) {
         composerEnvironmentContexts.length,
     });
     const feedbackCommand =
+      !associations?.length &&
       ctxSelectedProvider === "codex" &&
       composerImages.length === 0 &&
       composerFiles.length === 0 &&
@@ -978,6 +980,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const composerHoldsOnlyText =
+      !associations?.length &&
       composerImages.length === 0 &&
       composerFiles.length === 0 &&
       sendableComposerTerminalContexts.length === 0 &&
@@ -1034,8 +1037,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
-      associations: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
-        ?.associations,
+      associations,
       prompt: promptForSend,
       images: composerImages,
       files: composerFiles,
@@ -1378,7 +1380,12 @@ export function useComposerSend(input: ComposerSendInput) {
             sameIds(attachmentIds, attachmentIdsBeforeAnnotation));
         // The reply is not in the prompt, so cancelling or changing it is checked on its own.
         const liveReply = liveDraft?.replyTo ?? null;
-        return !promptUnchanged || !attachmentsUnchanged || liveReply !== replyTo;
+        return (
+          !promptUnchanged ||
+          !attachmentsUnchanged ||
+          liveReply !== replyTo ||
+          liveDraft?.associations !== associations
+        );
       };
       const draftBeforeDecline = useComposerDraftStore
         .getState()

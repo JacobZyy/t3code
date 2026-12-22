@@ -1,3 +1,4 @@
+import type { Association } from "../assistant/relatedConversation";
 import { copySnapshot } from "./copySnapshot";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
@@ -375,6 +376,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 
 export interface ChatComposerHandle {
   focusAtEnd: () => void;
+  focusAfterHandoff: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
   /**
@@ -414,6 +416,7 @@ export interface ChatComposerHandle {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  attachAssociation: (record: Association) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -3026,6 +3029,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
+  const focusAfterHandoff = useStableCallback(() => {
+    if (isComposerCollapsedMobile) expandMobileComposerStable();
+    else focusComposer();
+  });
 
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
@@ -3256,7 +3263,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // which is why an answer could not go through, stays beside it.
   const replyTo = composerDraft?.replyTo ?? null;
   // A send waits for compressing images, so they count as attached.
+  const associations = composerDraft?.associations ?? [];
   const holdsNoAttachedContext =
+    associations.length === 0 &&
     composerImages.length + composerFiles.length + allPreparingComposerImages.length === 0 &&
     composerSendState.sendableTerminalContexts.length === 0 &&
     composerPreviewAnnotations.length === 0 &&
@@ -3314,11 +3323,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const associationItems: ComposerBannerStackItem[] = associations.map((record) => ({
+    id: record.contextId,
+    variant: "default",
+    icon: <ReplyIcon />,
+    title: record.label,
+    dismissLabel: gt`Remove context`,
+    onDismiss: () =>
+      useComposerDraftStore.getState().removeAssociation(composerDraftTarget, record.contextId),
+  }));
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...associationItems, ...replyBannerItems]
       : [
           ...props.bannerItems,
+          ...associationItems,
           ...replyBannerItems,
           {
             id: "managed-runtime-mode",
@@ -4095,6 +4114,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
+      focusAfterHandoff,
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
       },
@@ -4167,11 +4187,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           "cursor",
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
         ),
+      attachAssociation: (record) => {
+        if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
+        useComposerDraftStore.getState().addAssociation(composerDraftTarget, record);
+        focusAfterHandoff();
+        return true;
+      },
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
         setComposerDraftReplyTo(composerDraftTarget, response);
-        focusComposer();
+        focusAfterHandoff();
         return true;
       },
       openModelPicker: openModelPickerStable,
@@ -4399,6 +4425,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerThreadContexts,
       composerEnvironmentContexts,
       focusComposer,
+      focusAfterHandoff,
       environmentId,
       primaryEnvironmentId,
       isLiteralPendingAnswer,

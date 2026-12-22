@@ -1,3 +1,6 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
+import { useBugOverview } from "../jtao/bugStore";
+import { useJtaoOverview } from "../jtao/jtaoStore";
 import * as Schema from "effect/Schema";
 import { projectEnvironment } from "~/state/projects";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -174,19 +177,37 @@ function CoordinatorChatView({
   const topic = topics.find((t) => t.id === search.topic);
   const openTopic = (t: (typeof topics)[number]) =>
     void navigate({ to: "/assistant", search: { project: selectedKey!, topic: t.id } });
+  const composer = useComposerHandleContext();
+
+  const work = useJtaoOverview({ eager: false }).snapshot?.items.find(
+    (i) => i.id === search.workItem && (!search.workspace || i.workspacePath === search.workspace),
+  );
+  const bug = useBugOverview(!!search.bug).snapshot?.cards.find((c) => c.id === search.bug);
   const association = !live
     ? null
     : supportsTopics && isTopicId(search.topic)
-      ? topicContext(search.topic, topic?.title ?? search.topic)
+      ? topicContext(search.topic, topic?.title ?? gt`Topic`)
       : supportsTopics && search.run
         ? runTarget(RunId.make(search.run), gt`Reply chain`)
         : search.workItem
-          ? workItemContext(search.workItem, search.workspace)
+          ? workItemContext(search.workItem, search.workspace, work?.title ?? gt`Work item`)
           : search.bug
-            ? bugContext(search.bug)
+            ? bugContext(search.bug, bug?.title ?? gt`Bug`)
             : null;
+  const close = useDrawerClose(association ? live : null);
   const hasDrawer = !!(drawerRef || association);
   const main = useRef<HTMLDivElement>(null);
+  const focusAfterClose = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation can resolve while the narrow layout still hides the editor.
+  useEffect(() => {
+    const target = focusAfterClose.current;
+    focusAfterClose.current = undefined;
+    if (target && target === selectedKey && !hasDrawer) {
+      main.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
+        composer?.current?.focusAfterHandoff(),
+      );
+    }
+  }, [hasDrawer, selectedKey, composer]);
   const locationKey = useLocation({ select: (l) => l.state.__TSR_key });
   const [repeat, bump] = useState(0);
   const focus = search.focus
@@ -250,7 +271,13 @@ function CoordinatorChatView({
                   : undefined
               }
               headerSubBar={
-                topics.length > 0 ? <ActiveTopicStrip topics={topics} onOpen={openTopic} /> : null
+                topics.length > 0 ? (
+                  <ActiveTopicStrip
+                    activeTopicId={search.topic}
+                    topics={topics}
+                    onOpen={openTopic}
+                  />
+                ) : null
               }
               topicMenu={
                 supportsTopics
@@ -302,7 +329,10 @@ function CoordinatorChatView({
           )}
         </div>
         {association && live && (
-          <ConversationDrawer coordinator={poppedOut ? null : threadRef} title={association.label}>
+          <aside
+            {...workspaceAreaProps("assistant-thread", 2)}
+            className="flex min-h-0 w-[52%] min-w-0 flex-col border-l @max-[46rem]/assistant:w-full"
+          >
             <Conversation
               key={threadKey(live) + association.contextId}
               association={association}
@@ -310,6 +340,21 @@ function CoordinatorChatView({
               topic={topic}
               split
               locate={locate}
+              onClose={() => close(false)}
+              onContinue={(record, response) => {
+                const handle = composer?.current;
+                if (
+                  !handle ||
+                  (record && !handle.attachAssociation(record)) ||
+                  (response && !handle.replyToResponse(response))
+                )
+                  return false;
+                if (main.current?.getClientRects().length === 0) {
+                  focusAfterClose.current = selectedKey;
+                  close(true);
+                }
+                return true;
+              }}
               onLink={(link) =>
                 void navigate({
                   to: "/assistant",
@@ -321,7 +366,7 @@ function CoordinatorChatView({
                 })
               }
             />
-          </ConversationDrawer>
+          </aside>
         )}
         {drawerRef && (
           <AssistantThreadDrawer
@@ -331,33 +376,5 @@ function CoordinatorChatView({
         )}
       </div>
     </SidebarInset>
-  );
-}
-function ConversationDrawer({
-  coordinator,
-  title,
-  children,
-}: {
-  coordinator: ScopedThreadRef | null;
-  title: string;
-  children: React.ReactNode;
-}) {
-  const gt = useGT();
-  const close = useDrawerClose(coordinator);
-  return (
-    <aside
-      {...workspaceAreaProps("assistant-thread", 2)}
-      className="flex min-h-0 w-[52%] min-w-0 flex-col border-l @max-[46rem]/assistant:w-full"
-    >
-      <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">
-          {gt({ context: "Related main chat for a bug or work item" })`Conversation`} · {title}
-        </h2>
-        <div className="[-webkit-app-region:no-drag]">
-          <Button variant="ghost-muted" size="xs" onClick={() => close(false)}>{gt`Close`}</Button>
-        </div>
-      </WorkspacePageHeader>
-      {children}
-    </aside>
   );
 }

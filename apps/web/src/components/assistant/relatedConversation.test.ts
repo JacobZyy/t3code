@@ -134,6 +134,11 @@ it("sends each distinct association once when prompts share a draft", () => {
   });
   expect(context?.records).toEqual([work, bug]);
   store.setPrompt(ref, "");
+  const topic = topicContext(TopicId.make("topic:test"), "Next");
+  store.addAssociation(ref, topic);
+  store.addAssociation(ref, topic);
+  expect(store.getComposerDraft(ref)?.associations).toEqual([work, bug, topic]);
+  for (const record of [work, bug, topic]) store.removeAssociation(ref, record.contextId);
   expect(store.getComposerDraft(ref)?.associations ?? []).toEqual([]);
 });
 

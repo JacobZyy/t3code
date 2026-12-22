@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
 import type {
@@ -50,8 +51,10 @@ function useStatusLabels() {
 }
 export function ActiveTopicStrip({
   topics,
+  activeTopicId,
   onOpen,
 }: {
+  activeTopicId?: string | undefined;
   topics: readonly Topic[];
   onOpen: (topic: Topic) => void;
 }) {
@@ -94,7 +97,7 @@ export function ActiveTopicStrip({
   return (
     <div
       ref={setNode}
-      className="relative flex min-w-0 items-center gap-1 overflow-hidden border-b px-2 py-1"
+      className="relative flex min-w-0 items-center gap-1.5 overflow-hidden border-b border-border/60 bg-background/60 px-3 py-1.5"
     >
       {sorted.map((topic, i) => (
         <div
@@ -103,24 +106,36 @@ export function ActiveTopicStrip({
           className={i < capacity ? "shrink-0" : "invisible absolute left-0 w-max"}
         >
           <Button
-            size="xs"
-            variant={topic.status === "active" ? "secondary" : "outline"}
+            size="xs-pill"
+            aria-pressed={topic.id === activeTopicId}
+            variant={
+              topic.status === "active" || topic.id === activeTopicId ? "secondary" : "ghost-muted"
+            }
             title={topic.title}
             onClick={() => onOpen(topic)}
           >
-            <span className="max-w-28 truncate">{topic.title}</span>
+            <StatusDot status={topic.status} />
+            <span
+              className={
+                topic.id === activeTopicId
+                  ? "max-w-28 truncate font-bold text-primary"
+                  : "max-w-28 truncate"
+              }
+            >
+              {topic.title}
+            </span>
           </Button>
         </div>
       ))}
       {overflow.length > 0 && (
         <Menu>
-          <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
+          <MenuTrigger render={<Button size="xs-pill" variant="ghost-muted" />}>
             +{overflow.length}
           </MenuTrigger>
           <MenuPopup>
             {overflow.map((t) => (
               <MenuItem key={t.id} onClick={() => onOpen(t)}>
-                <span className="max-w-56 truncate">{t.title}</span>
+                <span className="min-w-0 max-w-56 flex-1 truncate">{t.title}</span>
                 <Badge size="sm" variant="secondary">
                   {labels[t.status]}
                 </Badge>
@@ -133,77 +148,51 @@ export function ActiveTopicStrip({
   );
 }
 
-export function TopicCapsuleHeader({
+function StatusDot({ status }: { status: Status }) {
+  return (
+    <span
+      className={
+        status === "active"
+          ? "size-1.5 shrink-0 rounded-full bg-primary"
+          : "size-1.5 shrink-0 rounded-full bg-muted-foreground/45"
+      }
+    />
+  );
+}
+export function TopicStatus({
   topic,
   onChange,
-  onLink,
   busy,
 }: {
   topic: Topic;
   onChange: ((status: Status) => void) | undefined;
-  onLink: (link: { thread: string } | { workItem: string }) => void;
   busy: boolean;
 }) {
-  const gt = useGT();
   const labels = useStatusLabels();
-  const conclusions = topic.summaryDirty
-    ? []
-    : [
-        ...(topic.summary
-          ?.split("\n")
-          .filter((line) => line.trim() && line.trim() !== topic.title.trim()) ?? []),
-        ...(topic.decisions ?? []),
-      ];
+  if (!onChange)
+    return (
+      <Badge size="sm" variant="secondary">
+        {labels[topic.status]}
+      </Badge>
+    );
   return (
-    <div className="flex max-h-[30dvh] items-start gap-2 overflow-auto border-b p-2 text-xs">
-      <details open className="min-w-0 flex-1">
-        <summary className="cursor-pointer break-words font-medium">
-          {topic.title}{" "}
-          <Badge size="sm" variant="secondary">
-            {labels[topic.status]}
-          </Badge>
-        </summary>
-        {conclusions.length > 0 && (
-          <>
-            <h3 className="mt-2 text-muted-foreground">{gt`Confirmed conclusions`}</h3>
-            <ul className="list-disc ps-4">
-              {[...new Set(conclusions)].map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </>
-        )}
-        <div className="flex flex-wrap gap-1">
-          {topic.childThreadIds.map((thread) => (
-            <Button key={thread} size="xs" variant="outline" onClick={() => onLink({ thread })}>
-              <span className="max-w-40 truncate">{gt`Subagent ${{ thread }}`}</span>
-            </Button>
-          ))}
-          {topic.workItemIds.map((workItem) => (
-            <Button key={workItem} size="xs" variant="outline" onClick={() => onLink({ workItem })}>
-              <span className="max-w-40 truncate">{gt`Work item ${{ workItem }}`}</span>
-            </Button>
-          ))}
-        </div>
-      </details>
-      {onChange && (
-        <Menu>
-          <MenuTrigger
-            render={<Button size="xs" variant="outline" disabled={busy} />}
-          >{gt`Change status`}</MenuTrigger>
-          <MenuPopup>
-            {(["active", "deferred", "completed", "excluded"] as const).map((status) => (
-              <MenuItem
-                key={status}
-                disabled={busy || topic.status === status}
-                onClick={() => onChange(status)}
-              >
-                {labels[status]}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      )}
-    </div>
+    <Menu>
+      <MenuTrigger render={<Button size="xs-pill" variant="secondary" disabled={busy} />}>
+        <StatusDot status={topic.status} />
+        {labels[topic.status]}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup>
+        {(["active", "deferred", "completed", "excluded"] as const).map((status) => (
+          <MenuItem
+            key={status}
+            disabled={busy || topic.status === status}
+            onClick={() => onChange(status)}
+          >
+            {labels[status]}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }

@@ -32,14 +32,14 @@ const NO_TURN_DIFFS: ReadonlyArray<never> = [];
 const NO_OPTIMISTIC_MESSAGES: ReadonlyArray<never> = [];
 const ignore = () => {};
 
-/**
- * A thread's own timeline, built from its projection alone and read-only: every action that would
- * reach the thread's environment (fork, revert, reply, diffs, files, other threads, shell,
- * approvals) is left out, so its control does not render. The guest page and a linked
- * environment's thread both show a thread this way.
- */
+/** Guest and linked timelines default to read-only. Related conversations opt into native actions. */
 export function ReadOnlyThreadTimeline(props: {
-  /** Keys the list. It holds no ":" so the timeline finds no environment thread behind it. */
+  readonly threadRef?: NonNullable<TimelineRowSharedState["threadRef"]>;
+  readonly readOnly?: boolean;
+  readonly assistantBubbleMode?: boolean;
+  readonly onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  readonly onOpenThread?: TimelineRowSharedState["onOpenThread"];
+  readonly onScrollToMessage?: TimelineRowSharedState["onScrollToMessage"];
   readonly threadKey: string;
   readonly projection: OrchestrationV2ThreadProjection;
   readonly excludedRunIds?: TimelineRowSharedState["excludedRunIds"];
@@ -120,7 +120,11 @@ export function ReadOnlyThreadTimeline(props: {
                       .map((r) => r.id),
                   )
             }
-            readOnly
+            readOnly={props.readOnly ?? true}
+            threadRef={props.threadRef}
+            assistantBubbleMode={props.assistantBubbleMode ?? false}
+            onReplyToResponse={props.onReplyToResponse}
+            onScrollToMessage={props.onScrollToMessage}
             listRef={listRef}
             timelineEntries={entries}
             isWorking={isWorking}
@@ -130,7 +134,7 @@ export function ReadOnlyThreadTimeline(props: {
             turnDiffSummaries={NO_TURN_DIFFS}
             runs={projection.runs}
             routeThreadKey={threadKey}
-            onOpenThread={ignore}
+            onOpenThread={props.onOpenThread ?? ignore}
             supportsConversationRollback={false}
             onRevertToTurnCount={ignore}
             isRevertingCheckpoint={false}
@@ -140,7 +144,7 @@ export function ReadOnlyThreadTimeline(props: {
             renderHtmlRender={props.renderHtmlRender}
             turnItemSource={props.turnItemSource}
             historyControls={props.historyControls}
-            activeThreadEnvironmentId={NO_ENVIRONMENT_ID}
+            activeThreadEnvironmentId={props.threadRef?.environmentId ?? NO_ENVIRONMENT_ID}
             markdownCwd={undefined}
             resolvedTheme={resolvedTheme}
             timestampFormat="locale"

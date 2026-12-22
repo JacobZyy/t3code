@@ -11,11 +11,11 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useForgetTopicState, type ForgetTopicCommands } from "../chat/ForgetTopicConfirmBanner";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { ActiveTopicStrip, TopicCapsuleHeader } from "./ActiveTopicStrip";
-import { runTarget } from "./relatedConversation";
-import { ConversationToolbar, ReplyComposer } from "./RelatedConversationPanel";
+import { ActiveTopicStrip, TopicStatus } from "./ActiveTopicStrip";
+
+import { ConversationToolbar, ConversationDetails } from "./RelatedConversationPanel";
 
 const threadId = ThreadId.make("thread-test");
 const runId = RunId.make("current");
@@ -59,17 +59,20 @@ it("hides inactive topics and opens overflow topics including excluded ones", as
   const onChange = vi.fn();
   const onLink = vi.fn();
   await screen.rerender(
-    <TopicCapsuleHeader
-      topic={{ ...hidden, summary: hidden.title, decisions: ["Decision"], workItemIds: ["W1"] }}
-      onLink={onLink}
-      onChange={onChange}
-      busy={false}
-    />,
+    <>
+      <TopicStatus topic={hidden} onChange={onChange} busy={false} />
+      <ConversationDetails
+        threadRef={{ threadId, environmentId: EnvironmentId.make("local") }}
+        slice={undefined}
+        topic={{ ...hidden, summary: hidden.title, decisions: ["Decision"], workItemIds: ["W1"] }}
+        onLink={onLink}
+      />
+    </>,
   );
   await expect.element(screen.getByText("Decision")).toBeVisible();
-  await screen.getByRole("button", { name: "Work item W1" }).click();
+  await screen.getByRole("button", { name: "Work item" }).click();
   expect(onLink).toHaveBeenCalledWith({ workItem: "W1" });
-  await screen.getByRole("button", { name: "Change status" }).click();
+  await screen.getByRole("button", { name: "Excluded" }).click();
   await page.getByRole("menuitem", { name: "Active" }).click();
   expect(onChange).toHaveBeenCalledWith("active");
 });
@@ -99,45 +102,6 @@ function conversationSlice(excluded: boolean) {
     nextBeforeRunOrdinal: 2,
   };
 }
-it("keeps the draft focused through refresh and blocks stale quotes during exclusion", async () => {
-  const onSend = vi.fn(async () => true);
-  const show = (state: "ready" | "loading" | "saving" | "excluded") => (
-    <ReplyComposer
-      association={runTarget(runId, "task")}
-      slice={conversationSlice(state === "excluded")}
-      canSend
-      failed={false}
-      saving={state === "saving"}
-      loading={state === "loading"}
-      onSend={onSend}
-    />
-  );
-  await using screen = await render(show("ready"));
-  const reply = screen.getByRole("textbox");
-  const send = screen.getByRole("button", { name: "Send" });
-  await userEvent.type(reply, "draft");
-  await expect.element(send).toBeEnabled();
-  await screen.rerender(show("loading"));
-  await expect.element(reply).toHaveFocus();
-  await expect.element(reply).toHaveValue("draft");
-  await expect.element(send).toBeDisabled();
-  await userEvent.keyboard(" reply");
-  await screen.rerender(show("ready"));
-  await expect.element(reply).toHaveFocus();
-  await expect.element(reply).toHaveValue("draft reply");
-  await expect.element(send).toBeEnabled();
-
-  for (const state of ["saving", "loading"] as const) {
-    await screen.rerender(show(state));
-    await expect.element(reply).toHaveFocus();
-    await expect.element(send).toBeDisabled();
-    reply.element().closest("form")!.requestSubmit();
-    expect(onSend).not.toHaveBeenCalled();
-  }
-  await screen.rerender(show("excluded"));
-  await expect.element(reply).not.toBeInTheDocument();
-});
-
 it("pages an omitted body and changes only eligible turns with exact undo", async () => {
   const dispatch = vi
     .fn<ForgetTopicCommands["setRuns"]>()
@@ -170,16 +134,19 @@ it("pages an omitted body and changes only eligible turns with exact undo", asyn
   await using screen = await render(<Harness excluded={false} />);
   await screen.getByRole("button", { name: "Locate in main chat" }).click();
   expect(locate).toHaveBeenCalledWith("e", runId);
-  await screen.getByRole("button", { name: "Load earlier messages" }).click();
+  await screen.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Load earlier messages" }).click();
   expect(loadEarlier).toHaveBeenCalledWith(2);
-  await screen.getByRole("button", { name: "Exclude chain (1)" }).click();
+  await screen.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Exclude chain (1)" }).click();
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
       input: { threadId, runIds: [runId], excluded: true, expandReplyChain: true },
     }),
   );
   await screen.rerender(<Harness excluded />);
-  await screen.getByRole("button", { name: "Restore chain (1)" }).click();
+  await screen.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Restore chain (1)" }).click();
   expect(dispatch).toHaveBeenLastCalledWith(
     expect.objectContaining({
       input: { threadId, runIds: [runId], excluded: false, expandReplyChain: true },

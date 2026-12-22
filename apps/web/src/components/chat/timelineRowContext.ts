@@ -76,6 +76,7 @@ export interface TimelineRowSharedState {
     | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
+  onLocateEntry?: ((id: string, runId?: RunId) => void) | undefined;
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
   assistantBubbleMode: boolean;
   readOnly: boolean;

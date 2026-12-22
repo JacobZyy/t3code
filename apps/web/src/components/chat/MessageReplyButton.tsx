@@ -1,7 +1,7 @@
 import type { MessageId, RunId, TurnItemId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { use } from "react";
-import { ReplyIcon } from "lucide-react";
+import { CrosshairIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { readResponseSubagents } from "../../state/entities";
@@ -64,6 +64,34 @@ export function MessageReplyButton({
       label={label}
     >
       <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+export function MessageLocateButton({
+  id,
+  runId,
+}: {
+  id: string;
+  runId: RunId | null | undefined;
+}) {
+  const { onLocateEntry } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!onLocateEntry) return null;
+  const label = gt`Locate in main chat`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-label={label}
+          onClick={() => onLocateEntry(id, runId ?? undefined)}
+        />
+      }
+    >
+      <CrosshairIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }
