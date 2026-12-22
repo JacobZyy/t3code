@@ -137,3 +137,35 @@ it("summarizes only retained messages within the preview budget", () => {
   expect(result.summary!.length).toBeLessThanOrEqual(320);
   expect(governTopic(result, runs, items, 2).summary).not.toContain("Shipped");
 });
+
+it("replaces only titles derived exclusively from excluded messages", () => {
+  const a = RunId.make("a");
+  const b = RunId.make("b");
+  const runs = [
+    { id: a, ordinal: 1, topicId: topic.id, status: "completed" },
+    { id: b, ordinal: 2, topicId: topic.id, status: "completed" },
+  ] as OrchestrationV2Run[];
+  const title = "New topic EXCLUDED_ONLY_5721";
+  const items = [
+    { runId: a, type: "user_message", text: title },
+    { runId: b, type: "user_message", text: "Continue" },
+  ] as OrchestrationV2TurnItem[];
+  const partial = [{ ...runs[0]!, excludedFromContext: true }, runs[1]!];
+  const full = runs.map((run) => ({ ...run, excludedFromContext: true }));
+  const automatic = { ...topic, title };
+  expect(governTopic(automatic, partial, items, 0).title).toBe("Continue");
+  expect(governTopic(automatic, full, items, 0).title).toBe("Topic");
+  const repeated = [
+    ...items,
+    { runId: b, type: "user_message", text: title },
+  ] as OrchestrationV2TurnItem[];
+  expect(governTopic(automatic, partial, repeated, 0).title).toBe(title);
+
+  for (const custom of ["Manually renamed", "Refined by model"]) {
+    const kept = governTopic({ ...topic, title: custom }, partial, items, 0);
+    expect(kept.title).toBe(custom);
+    const excluded = governTopic(kept, full, items, 0);
+    expect(excluded.title).toBe(custom);
+    expect(governTopic(excluded, runs, items, 0).title).toBe(custom);
+  }
+});

@@ -335,7 +335,14 @@ export function governTopic(
 ) {
   const members = runs.filter((r) => r.topicId === topic.id && isContextEligibleRun(r, boundary));
   const included = new Set(members.filter((r) => !r.excludedFromContext).map((r) => r.id));
+  const excluded = new Set(members.filter((r) => r.excludedFromContext).map((r) => r.id));
   const retained = items.filter((i) => i.runId && included.has(i.runId));
+  const matchesTitle = (item: Item) =>
+    item.type === "user_message" && automaticTitle(item.text) === topic.title;
+  const excludedOnly =
+    excluded.size > 0 &&
+    items.some((item) => item.runId && excluded.has(item.runId) && matchesTitle(item)) &&
+    !retained.some(matchesTitle);
   const first = retained.find((i) => i.type === "user_message" && i.text.trim());
   const status =
     topic.status === "excluded" ? (topic.statusBeforeExclude ?? "active") : topic.status;
@@ -343,7 +350,7 @@ export function governTopic(
     {
       ...topic,
       title:
-        members.length > 0 && topic.title.trim() && topic.title.trim() !== "Topic"
+        members.length > 0 && topic.title.trim() && topic.title.trim() !== "Topic" && !excludedOnly
           ? topic.title
           : first?.type === "user_message"
             ? automaticTitle(first.text)

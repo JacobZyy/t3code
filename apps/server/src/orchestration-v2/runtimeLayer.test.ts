@@ -4860,7 +4860,7 @@ it.effect(
         yield* exclude("partial", true);
         const partial = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(partial.status, "active");
-        assert.equal(partial.title, topic.title);
+        assert.equal(partial.title, "继续");
         assert.isUndefined(
           (yield* orchestrator.getThreadProjection(threadId)).runs[1]?.excludedFromContext,
         );
@@ -4871,10 +4871,12 @@ it.effect(
         yield* exclude("full", true, true);
         const full = (yield* orchestrator.listThreadTopics(threadId))[0]!;
         assert.equal(full.status, "excluded");
-        assert.equal(full.title, topic.title);
+        assert.equal(full.title, "Topic");
         assert.equal(full.statusBeforeExclude, "active");
         yield* exclude("restore", false, true);
-        assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
+        const [restoredTopic] = yield* orchestrator.listThreadTopics(threadId);
+        assert.equal(restoredTopic?.status, "active");
+        assert.equal(restoredTopic?.title, topic.title);
         assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId, id);
         const threads = yield* ThreadManagementService.ThreadManagementService;
         const setStatus = (status: "active" | "excluded" | "completed" | "deferred") =>
