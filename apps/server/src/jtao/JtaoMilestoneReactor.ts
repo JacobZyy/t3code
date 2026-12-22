@@ -22,6 +22,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { jtaoState } from "../orchestration-v2/assistantCoordinator.ts";
+import { topicRetirements } from "../orchestration-v2/topicCapsules.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -29,7 +30,9 @@ import * as JtaoOverviewService from "./JtaoOverviewService.ts";
 
 type WorkItem = JtaoOverviewService.OverviewSnapshot["items"][number];
 type Dispatch = (
-  command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+  command:
+    | Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>
+    | ReturnType<typeof topicRetirements>[number],
 ) => Effect.Effect<unknown, OrchestratorV2Error>;
 
 const milestones = {
@@ -47,8 +50,16 @@ interface Observation {
   readonly retryEpoch: number;
 }
 
+function milestoneOrigin(item: WorkItem) {
+  const id = item.originSessionId?.trim();
+  return id && (isAssistantCoordinatorThreadId(id) || isBugInvestigationThreadId(id))
+    ? ThreadId.make(id)
+    : undefined;
+}
+
 function milestoneFor(item: WorkItem, nodes: ReadonlyArray<unknown>): Milestone | null {
   const state = jtaoState(item);
+  if (state === "pushed") return "done";
   if (state === "done" || state === "to_push" || state === "merge_pending") return state;
   if (state === "cancelled") return null;
   if (
@@ -153,15 +164,29 @@ const make = Effect.gen(function* () {
         ),
     );
 
+    const retire = Effect.fn("JtaoMilestoneReactor.retire")(function* (
+      threadId: ThreadId,
+      snapshot: JtaoOverviewService.OverviewSnapshot,
+    ) {
+      if (!isAssistantCoordinatorThreadId(threadId)) return;
+      const thread = yield* projections.findThread(threadId);
+      if (!thread || thread.archivedAt !== null || thread.deletedAt !== null) return;
+      const topics = yield* projections.listThreadTopics(threadId);
+      const commands = topicRetirements(
+        topics,
+        thread.activeTopicId,
+        snapshot,
+        yield* Clock.currentTimeMillis,
+      );
+      for (const command of commands) yield* dispatch(command).pipe(Effect.ignore);
+    });
+
     // Only the snapshot consumer advances the baseline. SSE reconnects can omit items temporarily.
     const handle = Effect.fnUntraced(function* (snapshot: JtaoOverviewService.OverviewSnapshot) {
+      const terminal = new Set<ThreadId>();
       for (const item of snapshot.items) {
-        const origin = item.originSessionId?.trim();
-        if (
-          !origin ||
-          !(isAssistantCoordinatorThreadId(origin) || isBugInvestigationThreadId(origin))
-        )
-          continue;
+        const origin = milestoneOrigin(item);
+        if (!origin) continue;
         const identity = `${origin}\0${item.workspacePath}\0${item.id}`;
         if (item.archived) {
           observed.delete(identity);
@@ -173,14 +198,18 @@ const make = Effect.gen(function* () {
         if (previous?.milestone === milestone && previous.attempt === attempt) continue;
         observed.set(identity, next);
         if (baseline || milestone === null) continue;
+        if (milestone === "done") terminal.add(origin);
+        if (item.state === "pushed") continue;
         if (previous === undefined && !(Date.parse(item.updatedAt ?? "") >= startedAtMs - 5_000)) {
           continue;
         }
         if (previous?.milestone === "to_push" && milestone === "done") continue;
 
-        const threadId = ThreadId.make(origin);
         const key = canonicalJsonDigest([identity, milestone, attempt, retryEpoch]);
-        yield* reactions.run(threadId, wake(threadId, item, milestone, key));
+        yield* reactions.run(origin, wake(origin, item, milestone, key));
+      }
+      for (const threadId of terminal) {
+        yield* reactions.run(threadId, retire(threadId, snapshot).pipe(Effect.ignore));
       }
       baseline = false;
     });

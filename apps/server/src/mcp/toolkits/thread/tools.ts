@@ -18,6 +18,8 @@ import {
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
   ThreadId,
+  TopicId,
+  OrchestrationV2TopicStatus,
   RunId,
   NonNegativeInt,
   ProjectId,
@@ -78,6 +80,21 @@ const commandTool = {
     SecureRandom.SecureRandom,
   ],
 };
+const TopicSetStatusTool = Tool.make("t3_topic_set_status", {
+  ...commandTool,
+  description:
+    "Change an assistant topic's status. Omit threadId for this thread. Excluding removes its runs from context, and reactivating restores eligible runs.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    topicId: TopicId,
+    status: OrchestrationV2TopicStatus,
+  }),
+})
+  .annotate(Tool.Title, "Change topic status")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, true);
+
 // Its own tool, so a machine with Labs → Thread groups off advertises nothing about groups.
 const ThreadGroupTool = Tool.make("t3_thread_group", {
   ...commandTool,
@@ -287,6 +304,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadConfigureTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
+  TopicSetStatusTool,
   ThreadGroupTool,
   PendingRequestTool,
   QueueTool,

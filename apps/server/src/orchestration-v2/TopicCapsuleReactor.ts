@@ -1,4 +1,6 @@
-import { newTopicId } from "./topicCapsules.ts";
+import * as Clock from "effect/Clock";
+import { JtaoOverviewService } from "../jtao/JtaoOverviewService.ts";
+import { newTopicId, topicRetirements } from "./topicCapsules.ts";
 import {
   CommandId,
   isAssistantCoordinatorThreadId,
@@ -35,6 +37,7 @@ export function topicSyncCommand(
 }
 
 export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(function* () {
+  const overview = yield* JtaoOverviewService;
   const engine = yield* OrchestratorV2;
   const projects = yield* ProjectStoreV2;
   const settingsService = yield* ServerSettingsService;
@@ -50,14 +53,23 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       },
     );
     const run = runs.find((r) => r.id === eventRun.id);
-    if (!run?.topicId || run.userMessageId !== eventRun.userMessageId || run.excludedFromContext)
-      return;
+    if (!run || run.userMessageId !== eventRun.userMessageId) return;
     const topics = yield* engine.listThreadTopics(threadId);
     const source = topics.find((t) => t.id === run.topicId);
-    if (!source || source.status === "excluded") return;
     const sync = (topic: OrchestrationV2TopicCapsule, distilled: boolean) =>
       engine.dispatch(topicSyncCommand(run, topic, thread.contextRevision ?? 0, distilled));
-    yield* sync(source, false);
+    if (source && source.status !== "excluded" && !run.excludedFromContext)
+      yield* sync(source, false);
+    if (run.status === "completed") {
+      const commands = topicRetirements(
+        source?.status === "deferred" ? yield* engine.listThreadTopics(threadId) : topics,
+        thread.activeTopicId,
+        yield* overview.latest,
+        yield* Clock.currentTimeMillis,
+      );
+      for (const command of commands) yield* engine.dispatch(command).pipe(Effect.ignore);
+    }
+    if (!source || source.status === "excluded" || run.excludedFromContext) return;
     if (
       run.freshContext ||
       run.topicRouting !== "automatic" ||

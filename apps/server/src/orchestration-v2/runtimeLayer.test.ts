@@ -1,6 +1,6 @@
 import { topicSyncCommand } from "./TopicCapsuleReactor.ts";
 import * as Schema from "effect/Schema";
-import { assignTopic } from "./topicCapsules.ts";
+import { assignTopic, topicRetirements } from "./topicCapsules.ts";
 import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
 import { TopicId, OrchestrationV2Command } from "@t3tools/contracts";
 import { FetchHttpClient } from "effect/http";
@@ -4857,15 +4857,27 @@ it.effect(
         yield* exclude("restore", false, true);
         assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "active");
         assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.activeTopicId, id);
-        const setStatus = (status: "active" | "excluded") =>
-          orchestrator.dispatch({
-            type: "thread.topic.set-status",
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const setStatus = (status: "active" | "excluded" | "completed" | "deferred") =>
+          threads.setTopicStatus({
             threadId,
             commandId: CommandId.make("set-" + status),
             topicId: id,
             status,
           });
+        yield* setStatus("deferred");
+        const deferred = yield* orchestrator.listThreadTopics(threadId);
+        const [retire] = topicRetirements(
+          deferred,
+          undefined,
+          null,
+          topic.updatedAtMs + 72 * 3600_000,
+        );
+        assert.isDefined(retire);
+        yield* orchestrator.dispatch(retire!);
+        assert.equal((yield* orchestrator.listThreadTopics(threadId))[0]?.status, "completed");
         yield* setStatus("excluded");
+        yield* orchestrator.dispatch(retire!);
         assert.isTrue(
           (yield* orchestrator.getThreadProjection(threadId)).runs.every(
             (r) => r.excludedFromContext,
@@ -5084,8 +5096,21 @@ it("routes replies before chips, callbacks before reset, and free text by contin
     evidenceRefs: [],
   }));
   const previous = { ...run, id: RunId.make("previous"), topicId: other };
-  const route = (data: object) =>
-    assignTopic(
+  const legacy = { ...previous, topicId: undefined };
+  for (const key of [
+    "restartContinuationOfRunId",
+    "manualContinuationOfRunId",
+    "usageLimitContinuationOfRunId",
+    "steerFollowUpOfRunId",
+  ]) {
+    const command = { text: "Continue where you left off...", [key]: legacy.id };
+    const fallback = assignTopic(command, run, topics, active, [legacy], [], 1);
+    assert.isTrue(fallback.silent);
+    assert.equal(fallback.topic?.id, active);
+    assert.isUndefined(assignTopic(command, run, [], undefined, [legacy], [], 1).topic);
+  }
+  const route = (data: object) => {
+    const result = assignTopic(
       { text: "继续", ...data } as Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
       run,
       topics,
@@ -5094,6 +5119,9 @@ it("routes replies before chips, callbacks before reset, and free text by contin
       [],
       15000000,
     );
+    assert.isDefined(result.topic);
+    return { ...result, topic: result.topic! };
+  };
   assert.equal(
     route({ freshContext: true, text: "[private](t3-context://v1/response/ref)" }).topic.title,
     "Topic",

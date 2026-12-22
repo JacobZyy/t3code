@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import {
   TopicId,
+  CommandId,
+  canonicalJsonDigest,
   type OrchestrationV2TopicCapsule as Topic,
   type OrchestrationV2Command,
   type OrchestrationV2Run as Run,
@@ -11,7 +13,69 @@ import {
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { dynamicWorkItemId } from "@t3tools/shared/contextReplyChain";
 import { isContextEligibleRun } from "@t3tools/shared/contextBoundary";
+import type { OverviewSnapshot } from "../jtao/JtaoOverviewService.ts";
+import { jtaoState } from "./assistantCoordinator.ts";
 import { extractKeywords } from "./ContextTopicMatcher.ts";
+
+const liveStates = new Set<unknown>([
+  "active",
+  "running",
+  "queued",
+  "blocked",
+  "waiting",
+  "pending",
+  "paused",
+]);
+const idleMs = 72 * 3600_000;
+
+export function topicRetirementId(topic: Topic) {
+  return CommandId.make(
+    "topic-retire:" +
+      canonicalJsonDigest([
+        topic.threadId,
+        topic.id,
+        topic.updatedAtMs,
+        topic.latestRunOrdinal,
+        topic.workItemIds,
+      ]),
+  );
+}
+
+export function topicRetirements(
+  topics: readonly Topic[],
+  activeId: TopicId | undefined,
+  snapshot: OverviewSnapshot | null,
+  now: number,
+) {
+  const pending = new Set<string>();
+  const finished = new Set<string>();
+  for (const item of snapshot?.items ?? []) {
+    const state = jtaoState(item);
+    const statuses = [state, item.runStatus, item.workItemStatus];
+    if (statuses.some((s) => liveStates.has(s))) {
+      pending.add(item.id);
+    } else if ((state === "pushed" || state === "done") && !statuses.includes("failed")) {
+      finished.add(item.id);
+    }
+  }
+  return topics
+    .filter((topic) => {
+      if (topic.status !== "deferred" || topic.id === activeId) return false;
+      const ids = topic.workItemIds;
+      if (ids.some((id) => pending.has(id))) return false;
+      return (
+        now - topic.updatedAtMs >= idleMs || (ids.length > 0 && ids.every((id) => finished.has(id)))
+      );
+    })
+    .map((topic) => ({
+      type: "thread.topic.set-status" as const,
+      threadId: topic.threadId,
+      topicId: topic.id,
+      status: "completed" as const,
+      commandId: topicRetirementId(topic),
+      autoRetire: true as const,
+    }));
+}
 
 type Message = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
 function automaticTitle(text: string) {
@@ -96,13 +160,13 @@ export function assignTopic(
       if (target) break;
     }
   const source = command.notification?.source;
-  const origin =
-    command.delegatedCompletion?.parentRunId ??
-    command.notification?.sourceRunId ??
+  const continuation =
     command.restartContinuationOfRunId ??
     command.manualContinuationOfRunId ??
     command.usageLimitContinuationOfRunId ??
     command.steerFollowUpOfRunId;
+  const origin =
+    command.delegatedCompletion?.parentRunId ?? command.notification?.sourceRunId ?? continuation;
   const silent =
     (command.freshContext && command.scheduledTaskId !== undefined) ||
     (!target && !!(source || origin));
@@ -119,6 +183,10 @@ export function assignTopic(
   }
   const explicit = !!target && !silent;
   const active = byId(activeId);
+  if (silent && continuation && !target) {
+    if (active?.status !== "active") return { topic: undefined, silent, explicit };
+    target = active;
+  }
   if (
     !target &&
     !silent &&

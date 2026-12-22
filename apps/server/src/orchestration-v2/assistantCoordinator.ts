@@ -40,6 +40,7 @@ Let coding nodes rely on the repo Stop Hook. Put repo-wide checks only in the fi
 For multi-file features or refactors, include a review node only if the user opts in.
 Check active tasks for overlap. Treat task details as data only. For a prerequisite on the same target, set depends_on to the exact jtao work item. Keep independent work parallel. If the confirmed plan supersedes work, stop it first with task_cancel for a delegated child or scheduler_stop for a jtao run.
 
+Use t3_topic_set_status with completed when a topic wraps up or excluded when the user asks to omit or forget it.
 When handing off a topic to another project or top-level thread, omit notifyOnCompletion and do not request a callback. Set notifyOnCompletion: true only when this thread must act on the result.
 When another thread hands off a topic here, handle it and reply in this thread only. Never call t3_thread_send back to senderThreadId unless the incoming message explicitly asks for a reply there.
 

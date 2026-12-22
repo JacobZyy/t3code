@@ -13,6 +13,7 @@ import {
   makeThread,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
+import { topicRetirements } from "../orchestration-v2/topicCapsules.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as JtaoMilestoneReactor from "./JtaoMilestoneReactor.ts";
@@ -26,6 +27,19 @@ const other = ThreadId.make("thread:assistant:other");
 const at = "2026-03-24T12:00:00.000Z";
 const now = DateTime.makeUnsafe(at);
 const { layerStores, layerCommandReceiptStore } = makePersistenceLayers();
+const topic = {
+  id: TopicId.make("topic:idle"),
+  threadId: origin,
+  title: "API",
+  status: "deferred" as const,
+  latestRunOrdinal: 1,
+  updatedAtMs: 0,
+  workItemIds: ["a", "b"],
+  bugIds: [],
+  childThreadIds: [],
+  evidenceRefs: [],
+  anchorItemIds: [],
+};
 const layerThreads = Layer.effectDiscard(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -38,6 +52,12 @@ const layerThreads = Layer.effectDiscard(
       makeThread(ThreadId.make("thread:assistant:deleted"), now, { deletedAt: now }),
     ]) {
       yield* projections.apply(threadCreatedEvent(`created:${thread.id}`, thread));
+      if (thread.id === origin)
+        yield* projections.apply({
+          ...threadCreatedEvent("topic-created", thread),
+          type: "topic.upserted",
+          payload: { ...topic, updatedAtMs: DateTime.toEpochMillis(now) },
+        });
     }
   }),
 ).pipe(Layer.provideMerge(layerStores));
@@ -57,9 +77,32 @@ function frame(...items: Snapshot["items"]): Snapshot {
   return { items, generatedAt: at };
 }
 
+it("retires only idle or fully delivered deferred topics without live work", () => {
+  const idle = 72 * 3600_000;
+  const local = item("a", "done", { deliveryMode: "local_only" });
+  const delivered = frame(local, item("b", "pushed"));
+  expect(topicRetirements([topic], undefined, null, idle - 1)).toEqual([]);
+  expect(topicRetirements([topic], undefined, null, idle)).toMatchObject([{ status: "completed" }]);
+  expect(topicRetirements([topic], topic.id, delivered, idle)).toEqual([]);
+  for (const status of ["active", "completed", "excluded"] as const)
+    expect(topicRetirements([{ ...topic, status }], undefined, delivered, idle)).toEqual([]);
+  for (const state of ["running", "queued", "blocked", "active"])
+    expect(topicRetirements([topic], undefined, frame(local, item("b", state)), idle)).toEqual([]);
+  for (const snapshot of [
+    frame(local),
+    frame(local, item("b", "failed")),
+    frame(local, item("b", "done", { canPush: true })),
+  ])
+    expect(topicRetirements([topic], undefined, snapshot, 1)).toEqual([]);
+  expect(topicRetirements([topic], undefined, delivered, 1)).toMatchObject([
+    { topicId: topic.id, status: "completed" },
+  ]);
+});
+
 const replay = Effect.fn("JtaoMilestoneTest.replay")(function* (
   snapshots: ReadonlyArray<Snapshot>,
   onDispatch: (command: Dispatch) => Effect.Effect<void> = () => Effect.void,
+  retirements: Array<ReturnType<typeof topicRetirements>[number]> = [],
 ) {
   const commands: Dispatch[] = [];
   const consumed = yield* Deferred.make<void>();
@@ -68,7 +111,9 @@ const replay = Effect.fn("JtaoMilestoneTest.replay")(function* (
   yield* Effect.gen(function* () {
     const reactor = yield* JtaoMilestoneReactor.JtaoMilestoneReactor;
     yield* reactor.start((command) =>
-      onDispatch(command).pipe(Effect.map(() => commands.push(command))),
+      command.type === "thread.topic.set-status"
+        ? Effect.sync(() => retirements.push(command))
+        : onDispatch(command).pipe(Effect.map(() => commands.push(command))),
     );
     yield* Deferred.await(consumed);
     yield* quiescence.awaitIdle;
@@ -86,6 +131,26 @@ const replay = Effect.fn("JtaoMilestoneTest.replay")(function* (
   );
   return commands;
 });
+
+it.effect("retires once on push without waking the coordinator a second time", () =>
+  Effect.gen(function* () {
+    const local = item("a", "done", { deliveryMode: "local_only" });
+    const final = frame(local, item("b", "done", { commit: { integrated: true, pushed: true } }));
+    const retired: ReturnType<typeof topicRetirements> = [];
+    const messages = yield* replay(
+      [
+        frame(local, item("b", "running")),
+        frame(local, item("b", "done", { canPush: true })),
+        final,
+        final,
+      ],
+      undefined,
+      retired,
+    );
+    expect(messages).toHaveLength(1);
+    expect(retired).toMatchObject([{ topicId: topic.id, status: "completed" }]);
+  }),
+);
 
 it.effect(
   "seeds silently, keeps observations over reconnects and wakes only once for delivery",

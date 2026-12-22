@@ -1,5 +1,6 @@
 import { assertSameLink } from "../../linkOrigin.ts";
 import {
+  isAssistantCoordinatorThreadId,
   type CommandId,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
@@ -506,6 +507,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         }
       }),
     ),
+  ),
+  t3_topic_set_status: writesThread((input) =>
+    Effect.gen(function* () {
+      const { threads, projection } = yield* readThread(input.threadId);
+      if (!isAssistantCoordinatorThreadId(projection.thread.id))
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Topics require an assistant coordinator thread.",
+        });
+      const { sequence } = yield* threads
+        .setTopicStatus({
+          threadId: projection.thread.id,
+          commandId: yield* newCommandId(),
+          topicId: input.topicId,
+          status: input.status,
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return { sequence };
+    }),
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {

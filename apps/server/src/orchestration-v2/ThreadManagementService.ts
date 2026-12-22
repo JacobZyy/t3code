@@ -458,6 +458,9 @@ export interface ThreadManagementServiceShape {
     threadId: ThreadId;
     commandId: CommandId;
   }) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
+  readonly setTopicStatus: (
+    input: Omit<Extract<OrchestrationV2Command, { type: "thread.topic.set-status" }>, "type">,
+  ) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
   readonly setRunsExcluded: (input: {
     threadId: ThreadId;
     commandId: CommandId;
@@ -2353,6 +2356,9 @@ const make = Effect.gen(function* () {
     ),
     clearContext: Effect.fn("ThreadManagementService.clearContext")((input) =>
       dispatch({ ...input, type: "thread.context.clear" }),
+    ),
+    setTopicStatus: Effect.fn("ThreadManagementService.setTopicStatus")((input) =>
+      dispatch({ ...input, type: "thread.topic.set-status" }),
     ),
     setRunsExcluded: Effect.fn("ThreadManagementService.setRunsExcluded")((input) =>
       dispatch({ ...input, type: "thread.context.set-runs-excluded" }),

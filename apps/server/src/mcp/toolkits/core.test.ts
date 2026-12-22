@@ -114,6 +114,55 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
+it.effect("sets topic status on the calling assistant and rejects ordinary threads", () => {
+  const calls: unknown[] = [];
+  const assistant = ThreadId.make("thread:assistant:project");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (status: string, target?: ThreadId) =>
+      server
+        .callTool({
+          name: "t3_topic_set_status",
+          arguments: { topicId: "topic:api", status, ...(target && { threadId: target }) },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: assistant },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    for (const status of ["completed", "excluded", "active"]) {
+      expect((yield* call(status)).structuredContent).toMatchObject({ sequence: 1 });
+      expect(calls.at(-1)).toMatchObject({ status, threadId: assistant, topicId: "topic:api" });
+    }
+    expect(declaredFailure(yield* call("excluded", threadId))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(calls).toHaveLength(3);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+              ),
+            setTopicStatus: (input) => {
+              calls.push(input);
+              return Effect.succeed({ sequence: 1, storedEvents: [] });
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

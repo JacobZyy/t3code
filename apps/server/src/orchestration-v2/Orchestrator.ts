@@ -1,4 +1,9 @@
-import { assignTopic, governTopic, collectTopicEvidence } from "./topicCapsules.ts";
+import {
+  topicRetirementId,
+  assignTopic,
+  governTopic,
+  collectTopicEvidence,
+} from "./topicCapsules.ts";
 import {
   CHILD_BUSY_RUN_STATUSES,
   isTerminalTaskStatus,
@@ -508,8 +513,17 @@ type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run
 export type DispatchCommand =
   | Exclude<
       OrchestrationV2ServerCommand,
-      { readonly type: "run.interrupt" | "message.dispatch" | "thread.topic.upsert" }
+      {
+        readonly type:
+          | "run.interrupt"
+          | "message.dispatch"
+          | "thread.topic.upsert"
+          | "thread.topic.set-status";
+      }
     >
+  | (Extract<OrchestrationV2ServerCommand, { type: "thread.topic.set-status" }> & {
+      readonly autoRetire?: boolean;
+    })
   | (Extract<OrchestrationV2ServerCommand, { type: "thread.topic.upsert" }> & {
       readonly syncRunId?: RunId;
       readonly syncMessageId?: MessageId;
@@ -3596,51 +3610,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
       const topicEvents: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
       let selectedThread = projection.thread;
-      if (!startingRun.topicId && isAssistantCoordinatorThreadId(threadId)) {
+      if (
+        !startingRun.topicId &&
+        startingRun.topicRouting !== "silent" &&
+        isAssistantCoordinatorThreadId(threadId)
+      ) {
         const topics = yield* projectionStore.listThreadTopics(threadId);
         const { topic, silent } = assignTopic(
           {
             text: queuedMessage.text,
+            restartContinuationOfRunId: queuedRun.restartContinuationOfRunId,
+            manualContinuationOfRunId: queuedRun.manualContinuationOfRunId,
+            usageLimitContinuationOfRunId: queuedRun.usageLimitContinuationOfRunId,
             freshContext,
             scheduledTaskId: queuedMessage.scheduledTaskId,
           },
           startingRun,
           freshContext ? [] : topics,
           projection.thread.activeTopicId,
-          [],
+          projection.runs,
           [userTurnItem],
           DateTime.toEpochMillis(now),
         );
-        startingRun = {
-          ...startingRun,
-          topicId: topic.id,
-          topicRouting: silent ? "silent" : "automatic",
-        };
-        const base = {
-          threadId,
-          providerInstanceId: queuedRun.providerInstanceId,
-          occurredAt: now,
-        };
-        if (!silent) {
-          if (freshContext)
-            for (const older of topics) {
-              if (
-                older.latestRunOrdinal < ordinal ||
-                projection.runs.some(
-                  (run) =>
-                    run.topicId === older.id && run.status !== "queued" && run.ordinal < ordinal,
+        if (topic) {
+          startingRun = {
+            ...startingRun,
+            topicId: topic.id,
+            topicRouting: silent ? "silent" : "automatic",
+          };
+          const base = {
+            threadId,
+            providerInstanceId: queuedRun.providerInstanceId,
+            occurredAt: now,
+          };
+          if (!silent) {
+            if (freshContext)
+              for (const older of topics) {
+                if (
+                  older.latestRunOrdinal < ordinal ||
+                  projection.runs.some(
+                    (run) =>
+                      run.topicId === older.id && run.status !== "queued" && run.ordinal < ordinal,
+                  )
                 )
-              )
-                topicEvents.push({
-                  ...base,
-                  type: "topic.upserted",
-                  payload: governTopic(older, [], [], ordinal),
-                });
-            }
-          selectedThread = { ...projection.thread, activeTopicId: topic.id, updatedAt: now };
-          topicEvents.push({ ...base, type: "thread.metadata-updated", payload: selectedThread });
+                  topicEvents.push({
+                    ...base,
+                    type: "topic.upserted",
+                    payload: governTopic(older, [], [], ordinal),
+                  });
+              }
+            selectedThread = { ...projection.thread, activeTopicId: topic.id, updatedAt: now };
+            topicEvents.push({ ...base, type: "thread.metadata-updated", payload: selectedThread });
+          }
+          topicEvents.push({ ...base, type: "topic.upserted", payload: topic });
         }
-        topicEvents.push({ ...base, type: "topic.upserted", payload: topic });
       }
       const executionIdentityEvents: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> =
         reusableCheckpointScope === undefined ||
@@ -8601,13 +8624,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ...e,
                   payload: {
                     ...e.payload,
-                    topicId: topic.id,
+                    topicId: topic?.id,
                     topicRouting: silent ? "silent" : explicit ? "explicit" : "automatic",
                   },
                 }
               : e,
           ),
         );
+        if (!topic) return cancellation;
         yield* send({ ...base, type: "topic.upserted", payload: topic });
         yield* send({
           ...base,
@@ -18976,12 +19000,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.topic.upsert":
       case "thread.topic.set-status": {
         const { threadId } = command;
+        if (!isAssistantCoordinatorThreadId(threadId))
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Topics require an assistant coordinator thread.",
+          });
         const syncing = command.type === "thread.topic.upsert" && command.syncRunId;
         const { thread, runs, turnItems } = yield* projectionStore
           .getThreadRecords(
             threadId,
             ["runs", "turnItems"],
-            syncing || command.type === "thread.topic.set-status"
+            syncing || (command.type === "thread.topic.set-status" && !command.autoRetire)
               ? {
                   turnItemTypes: [
                     "user_message",
@@ -19012,7 +19042,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandType: command.type,
             cause: "Invalid thread topic.",
           });
-        if (command.type === "thread.topic.set-status") {
+        if (command.type === "thread.topic.set-status" && command.autoRetire) {
+          // The user may have replied or excluded the topic since the reactor read it.
+          if (
+            command.status !== "completed" ||
+            current?.status !== "deferred" ||
+            thread.activeTopicId === id ||
+            command.commandId !== topicRetirementId(current)
+          )
+            break;
+        } else if (command.type === "thread.topic.set-status") {
           const boundary = contextBoundaryOrdinal({ thread, runs, turnItems });
           const members = runs.filter((r) => r.topicId === id && isContextEligibleRun(r, boundary));
           if (command.status === "active" && !members.length)
