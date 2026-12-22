@@ -5,7 +5,6 @@ import { formatRelativeElapsed, relativeTimeElapsedMs } from "../../timestampFor
 import type {
   DeliveryMode,
   WorkspaceSummary,
-  PendingReleaseBranch,
   FinishAction,
   IntegrationBlockStatus,
   JtaoFilterKey,
@@ -18,8 +17,9 @@ import type {
 } from "./types";
 
 export function primaryDeliveryAction<A extends FinishAction>(actions: readonly A[]) {
-  const delivery = actions.filter((a) => a.kind !== "command" && a.kind !== "prune_worktrees");
-  return delivery.findLast((a) => a.primary) ?? delivery[0];
+  return actions.findLast(
+    (a) => a.primary === true && a.kind !== "command" && a.kind !== "prune_worktrees",
+  );
 }
 
 export function deliveryCommitCount(workspace: WorkspaceSummary) {
@@ -30,13 +30,9 @@ export function deliveryCommitCount(workspace: WorkspaceSummary) {
     : ahead;
 }
 
-export function renderDeliveryPrompt(
-  template: string,
-  workspace: WorkspaceSummary,
-  release?: PendingReleaseBranch,
-) {
+export function renderDeliveryPrompt(template: string, workspace: WorkspaceSummary) {
   const summary = workspace.deliverySummary;
-  const branch = release?.branch || summary?.branch || "";
+  const branch = summary?.branch || "";
   const values: Record<string, string> = {
     workspacePath: workspace.path,
     project: workspace.label,
@@ -49,9 +45,6 @@ export function renderDeliveryPrompt(
         ? summary.pendingWorkItemIds
         : summary?.pendingItems?.map((item) => item.workItemId)
       )?.join(", ") ?? "",
-    workItemId: release?.workItemId ?? "",
-    commitHash: release?.commitHash ?? "",
-    title: release?.title ?? "",
   };
   return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (token, key: string) =>
     Object.hasOwn(values, key) ? values[key]! : token,
@@ -77,7 +70,6 @@ export function workItemKey(workspacePath: string, workItemId: string): string {
 
 export const DELIVERY_MODE_LABELS = {
   merge_and_push: msg("Merge and push"),
-  branch_release: msg("Branch release"),
   local_only: msg("Local only"),
   report_only: msg("Report only"),
 } satisfies Record<DeliveryMode, string>;

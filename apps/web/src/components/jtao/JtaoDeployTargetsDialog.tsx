@@ -68,9 +68,8 @@ function DeployTargetForm({
 }) {
   const gt = useGT();
   const [kind, setKind] = useState<DeployTargetConfig["kind"]>(initial?.kind ?? "app");
-  const [strategy, setStrategy] = useState<DeployTargetConfig["detect"]["strategy"]>(
-    initial?.detect.strategy ?? "binary_mtime",
-  );
+  const [selectedStrategy, setStrategy] = useState(initial?.detect.strategy);
+  const strategy = selectedStrategy ?? (kind === "app" ? "symlink_commit_dir" : "command");
   const [restartMode, setRestartMode] = useState<DeployRestartMode>(
     initial ? initial.actions.restartMode || "none" : "manual_app",
   );
@@ -128,7 +127,10 @@ function DeployTargetForm({
         <TargetSelect
           label={gt`Type`}
           value={kind}
-          onChange={setKind}
+          onChange={(next) => {
+            setKind(next);
+            setStrategy(undefined);
+          }}
           options={{ app: gt`App`, binary: gt`Binary`, service: gt`Service` }}
         />
         <TargetSelect
@@ -136,7 +138,6 @@ function DeployTargetForm({
           value={strategy}
           onChange={setStrategy}
           options={{
-            binary_mtime: gt`Binary modification time`,
             symlink_commit_dir: gt`Symlink to a commit directory`,
             command: gt`Command`,
           }}

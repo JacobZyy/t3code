@@ -50,21 +50,6 @@ const REPO_ROLES = {
   fullstack: msg("Full stack"),
 };
 
-const SYNC_OPTIONS = [
-  {
-    key: "onlyAssignedToMe",
-    defaultChecked: true,
-    label: msg("Only sync bugs assigned to me"),
-    help: msg("Includes bugs where you’re one of several assignees."),
-  },
-  {
-    key: "groupChatMuted",
-    defaultChecked: true,
-    label: msg("Mute group chats"),
-    help: msg("Update statuses and add comments in Feishu Project without posting to group chats."),
-  },
-] as const;
-
 const PROJECT_FIELDS = [
   { key: "name", label: msg("Mapping name") },
   { key: "meegleProjectKey", label: msg("Feishu project key") },
@@ -477,9 +462,6 @@ function ProjectMapping({
                     <SelectItem value="merge_and_push">
                       {m(DELIVERY_MODE_LABELS.merge_and_push)}
                     </SelectItem>
-                    <SelectItem value="branch_release">
-                      {m(DELIVERY_MODE_LABELS.branch_release)}
-                    </SelectItem>
                     <SelectItem value="local_only">{m(DELIVERY_MODE_LABELS.local_only)}</SelectItem>
                   </SelectPopup>
                 </Select>
@@ -538,7 +520,6 @@ function BugConfigForm({
   readonly children: ReactNode;
 }) {
   const id = useId();
-  const m = useMessages();
   const [draft, setDraft] = useState<Partial<BugBridgeConfig>>({});
   const [draftInterval, setDraftInterval] = useState<string>();
   const [newProjects, setNewProjects] = useState<readonly BugProjectConfig[]>([]);
@@ -633,23 +614,25 @@ function BugConfigForm({
                 <T>Set to 0 for manual sync only. Syncing manually restarts the interval.</T>
               </p>
             </div>
-            {SYNC_OPTIONS.map(({ key, defaultChecked, label, help }) => (
-              <div key={key} className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor={`${id}-${key}`}>{m(label)}</Label>
-                  <Switch
-                    id={`${id}-${key}`}
-                    checked={draft[key] ?? config[key] ?? defaultChecked}
-                    onCheckedChange={(checked) => setDraft({ ...draft, [key]: checked })}
-                    aria-describedby={`${id}-${key}-help`}
-                    disabled={disabled}
-                  />
-                </div>
-                <p id={`${id}-${key}-help`} className="text-xs text-muted-foreground">
-                  {m(help)}
-                </p>
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor={`${id}-groupChatMuted`}>
+                  <T>Mute group chats</T>
+                </Label>
+                <Switch
+                  id={`${id}-groupChatMuted`}
+                  checked={draft.groupChatMuted ?? config.groupChatMuted ?? true}
+                  onCheckedChange={(checked) => setDraft({ ...draft, groupChatMuted: checked })}
+                  aria-describedby={`${id}-groupChatMuted-help`}
+                  disabled={disabled}
+                />
               </div>
-            ))}
+              <p id={`${id}-groupChatMuted-help`} className="text-xs text-muted-foreground">
+                <T>
+                  Update statuses and add comments in Feishu Project without posting to group chats.
+                </T>
+              </p>
+            </div>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-chats`}>

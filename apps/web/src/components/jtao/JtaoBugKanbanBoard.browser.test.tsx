@@ -1313,7 +1313,6 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     allowedChatIds: [],
     channelMode: "lark_cli",
     botEnabled: true,
-    autoDispatchFix: false,
     projects: [PROJECT],
   };
   const readConfig = vi.fn(() => Response.json(config));
@@ -1360,12 +1359,10 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   const name = drawer.getByRole("textbox", { name: "Mapping name" });
   const targetBranch = drawer.getByRole("textbox", { name: "Target branch" });
   const interval = drawer.getByRole("spinbutton", { name: "Meegle auto-sync interval (minutes)" });
-  const assigned = drawer.getByRole("switch", { name: "Only sync bugs assigned to me" });
   const mute = drawer.getByRole("switch", { name: "Mute group chats" });
   const autoDispatch = drawer.getByRole("switch", { name: "Auto-dispatch Solo fixes" });
   await expect.element(name).toBeDisabled();
   await expect.element(interval).toBeDisabled();
-  await expect.element(assigned).toBeDisabled();
   await expect.element(mute).toBeDisabled();
   await expect.element(autoDispatch).not.toBeInTheDocument();
   await expect.element(form).not.toBeInTheDocument();
@@ -1374,11 +1371,9 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   const save = drawer.getByRole("button", { name: "Save settings" });
   await expect.element(save).toBeDisabled();
   await expect.element(interval).toHaveValue(20);
-  await expect.element(assigned).toBeChecked();
   await expect.element(mute).toBeChecked();
   await interval.fill("0");
   await expect.element(save).toBeEnabled();
-  await assigned.click();
   await mute.click();
   await name.fill("Checkout QA");
   await story.fill(storyUrl);
@@ -1437,7 +1432,6 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect.element(screen.getByRole("heading", { name: BUG.title })).toBeVisible();
   await expect(saveConfig.mock.results[0]?.value).resolves.toEqual({
     meeglePollIntervalMinutes: 0,
-    onlyAssignedToMe: false,
     groupChatMuted: false,
     projects: [
       { ...bound, name: "Checkout QA", targetBranch: "release/checkout" },
@@ -1450,7 +1444,6 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     .element(drawer.getByRole("button", { name: "Improve checkout", exact: true }))
     .toHaveAttribute("aria-expanded", "false");
   await expect.element(interval).toHaveValue(0);
-  await expect.element(assigned).not.toBeChecked();
   await expect.element(mute).not.toBeChecked();
   await mute.click();
   await save.click();
@@ -1769,7 +1762,6 @@ it("isolates story boards in a shared repo and keeps archived bugs accessible", 
         allowedChatIds: [],
         channelMode: "lark_cli",
         botEnabled: false,
-        autoDispatchFix: false,
         projects: [checkout, orders],
       } satisfies BugBridgeConfig),
   });
@@ -1849,7 +1841,6 @@ it("polls Feishu registration through completion and refreshes settings without 
     allowedChatIds: [],
     channelMode: "lark_cli",
     botEnabled: false,
-    autoDispatchFix: false,
     projects: [],
   };
   const fetchConfig = vi.fn(() =>

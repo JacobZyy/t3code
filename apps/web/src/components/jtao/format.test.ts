@@ -13,6 +13,7 @@ import {
   formatQualityBadges,
   matchesJtaoFilter,
   nodeStatusText,
+  primaryDeliveryAction,
   resolveKanbanColumn,
   resolveKanbanDropAction,
   resolvePrimaryAction,
@@ -81,6 +82,12 @@ function makeItem(overrides: Partial<WorkItemProgress> = {}): WorkItemProgress {
 }
 
 describe("jtao web helpers", () => {
+  it("only selects explicitly primary delivery actions", () => {
+    const pr = { id: "review", kind: "open_pr" } as const;
+    expect(primaryDeliveryAction([pr])).toBeUndefined();
+    expect(primaryDeliveryAction([{ ...pr, primary: false }])).toBeUndefined();
+  });
+
   it("keeps the combined review verdict independent of standards counts and check status", () => {
     expect(formatQualityBadges(makeItem())).toEqual([]);
     expect(
@@ -137,7 +144,7 @@ describe("jtao web helpers", () => {
       }),
       makeItem({ id: "7", state: "paused" }),
       makeItem({ id: "8", state: "running", archived: true }),
-      makeItem({ id: "9", state: "done", canPush: true, deliveryMode: "branch_release" }),
+      makeItem({ id: "9", state: "done", canPush: true, deliveryMode: "local_only" }),
     ];
     const counts = computeFilterCounts(items);
     expect(counts.all).toBe(8);

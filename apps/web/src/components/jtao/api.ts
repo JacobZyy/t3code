@@ -208,10 +208,6 @@ export async function runFinishAction(
   }
 }
 
-export function markReleased(workspacePath: string, workItemId: string) {
-  return post("/workitems/mark-released", { workspacePath, workItemId });
-}
-
 export function fetchJtaoOverview(): Promise<OverviewSnapshot> {
   return requestJson<OverviewSnapshot>("/overview");
 }

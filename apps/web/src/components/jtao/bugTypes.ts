@@ -73,9 +73,7 @@ export interface BugBridgeConfig {
   readonly allowedChatIds: readonly string[];
   readonly channelMode: BugChannelMode;
   readonly botEnabled: boolean;
-  readonly autoDispatchFix: boolean;
   readonly meeglePollIntervalMinutes?: number;
-  readonly onlyAssignedToMe?: boolean;
   readonly groupChatMuted?: boolean;
   readonly repoResolverCommand?: readonly string[];
   readonly workspaceRoots?: readonly string[];
@@ -285,18 +283,6 @@ export interface BugProjectBindResult {
 export interface BugProjectUnbindRequest {
   readonly chatId?: string;
   readonly projectId?: string;
-}
-
-export interface BugTriageRequest {
-  readonly bugId: string;
-  readonly extraContext?: string;
-}
-
-export interface BugDispatchFixRequest {
-  readonly bugId: string;
-  readonly workspaceRoot?: string;
-  readonly objectiveOverride?: string;
-  readonly deliveryMode?: BugDeliveryMode;
 }
 
 export interface BugMoveRequest {

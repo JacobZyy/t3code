@@ -50,7 +50,6 @@ const ALLOWED_POST_PATHS = new Set([
   "/worktrees/prune",
   "/workspaces/push",
   "/workspaces/finish-action",
-  "/workitems/mark-released",
   "/config/workspace-policy",
   "/deploy/install",
   "/deploy/restart",

@@ -194,7 +194,7 @@ it("only marks done work awaiting a merge-and-push delivery as to_push", () => {
       item("integrated", { ...done, deliveryMode: "merge_and_push", canPush: false }),
       item("delivered", { state: "done", commit: { integrated: true, pushed: true } }),
       item("finished", { state: "done" }),
-      ...["local_only", "branch_release", "report_only"].map((deliveryMode) =>
+      ...["local_only", "report_only"].map((deliveryMode) =>
         item(deliveryMode, { ...done, deliveryMode, canPush: true }),
       ),
     ),

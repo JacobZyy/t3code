@@ -15,25 +15,13 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { DeployActions, DeployTargetSummary } from "./JtaoDeploySyncBar";
-import { markReleased, pushWorkspace, runFinishAction } from "./api";
+import { pushWorkspace, runFinishAction } from "./api";
 import { refreshJtaoOverview } from "./jtaoStore";
-import type {
-  WorkspaceSummary,
-  DeployTargetStatus,
-  PendingReleaseBranch,
-  FinishAction,
-} from "./types";
+import type { WorkspaceSummary, DeployTargetStatus, FinishAction } from "./types";
 import { useStartDeliveryThread } from "./useT3JtaoBridge";
 
-function DeliveryDetails({
-  workspace,
-  release,
-}: {
-  readonly workspace: WorkspaceSummary;
-  readonly release?: PendingReleaseBranch | undefined;
-}) {
+function DeliveryDetails({ workspace }: { readonly workspace: WorkspaceSummary }) {
   const summary = workspace.deliverySummary;
-  const releases = summary?.pendingReleaseBranches ?? [];
   return (
     <div className="max-w-sm space-y-1 text-xs wrap-anywhere">
       <div>{workspace.path}</div>
@@ -43,17 +31,8 @@ function DeliveryDetails({
           <> → {summary.defaultBranch}</>
         )}
       </code>
-      {!release &&
-        summary?.pendingItems
-          ?.filter((item) => !releases.some((r) => r.workItemId === item.workItemId))
-          .map((item) => <div key={item.workItemId}>{item.title}</div>)}
-      {(release ? [release] : releases).map((item) => (
-        <div key={item.workItemId}>
-          {item.title}
-          <code className="block">
-            {item.branch} · {item.commitHash}
-          </code>
-        </div>
+      {summary?.pendingItems?.map((item) => (
+        <div key={item.workItemId}>{item.title}</div>
       ))}
     </div>
   );
@@ -62,26 +41,22 @@ function DeliveryDetails({
 function Handoff({
   workspace,
   action,
-  release,
 }: {
   readonly workspace: WorkspaceSummary;
-  readonly action: FinishAction | undefined;
-  readonly release?: PendingReleaseBranch;
+  readonly action: FinishAction;
 }) {
   const gt = useGT();
   const start = useStartDeliveryThread();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const provider = action?.provider || "codex";
-  const isPr = !!release || action?.kind === "open_pr";
+  const provider = action.provider || "codex";
+  const isPr = action.kind === "open_pr";
   const template =
-    action?.promptTemplate ||
-    (release
-      ? gt`Push branch {{branch}} at {{commitHash}} in {{workspacePath}} and open a pull request for {{workItemId}}. Return the pull request URL.`
-      : isPr
-        ? gt`Push {{branch}} in {{workspacePath}} and open or update a pull request against the default branch. Return the pull request URL.`
-        : gt`Release the pending commits on {{branch}} in {{workspacePath}} and report the result.`);
-  const prompt = renderDeliveryPrompt(template, workspace, release);
+    action.promptTemplate ||
+    (isPr
+      ? gt`Push {{branch}} in {{workspacePath}} and open or update a pull request against the default branch. Return the pull request URL.`
+      : gt`Release the pending commits on {{branch}} in {{workspacePath}} and report the result.`);
+  const prompt = renderDeliveryPrompt(template, workspace);
   const title = isPr ? gt`Push and open PR` : gt`Agent release`;
   async function launch() {
     setBusy(true);
@@ -101,7 +76,7 @@ function Handoff({
           <DialogTitle>{gt`Start a thread with ${{ provider }}`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <DeliveryDetails workspace={workspace} release={release} />
+          <DeliveryDetails workspace={workspace} />
           <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">{prompt}</pre>
           {error && <p role="alert">{error}</p>}
         </DialogPanel>
@@ -133,8 +108,6 @@ function ProjectCard({
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const summary = workspace.deliverySummary;
-  const releases = summary?.pendingReleaseBranches ?? [];
   const actions = workspace.finishActions ?? [];
   const primary = primaryDeliveryAction(actions);
   const ahead = deliveryCommitCount(workspace);
@@ -165,9 +138,7 @@ function ProjectCard({
           <div className="text-muted-foreground">
             {ahead > 0
               ? gt`${plural({ count: ahead }, { one: part`${{ formatted }} commit`, other: part`${{ formatted }} commits` })}`
-              : releases.length > 0
-                ? gt`PR`
-                : null}
+              : null}
           </div>
         </div>
         {ahead > 0 && canOperate && (
@@ -206,35 +177,6 @@ function ProjectCard({
             </Button>
           ))}
       </div>
-      {releases.map((release, index) => (
-        <div key={release.workItemId} className="flex flex-wrap items-center gap-2">
-          {(releases.length > 1 || ahead > 0) && (
-            <SharedTooltipTrigger
-              render={<span className="text-muted-foreground" />}
-              label={<DeliveryDetails workspace={workspace} release={release} />}
-            >
-              {gt`PR`} {index + 1}
-            </SharedTooltipTrigger>
-          )}
-          {canOperate && (
-            <>
-              <Handoff
-                workspace={workspace}
-                action={
-                  primary?.kind === "open_pr" ? primary : actions.find((a) => a.kind === "open_pr")
-                }
-                release={release}
-              />
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run(() => markReleased(workspace.path, release.workItemId))}
-              >{gt`Mark released`}</Button>
-            </>
-          )}
-        </div>
-      ))}
       {targets.map((target) => (
         <DeployTargetSummary key={target.id} target={target} compact={targets.length === 1}>
           {canOperate && <DeployActions target={target} hasAnyRunningDeploy={running} />}
@@ -262,12 +204,7 @@ export function JtaoProjectDeliveryBar({
   );
   const pendingPaths = new Set(visible.map((t) => t.workspacePath));
   for (const workspace of workspaces) {
-    const summary = workspace.deliverySummary;
-    if (
-      deliveryCommitCount(workspace) > 0 ||
-      summary?.pendingReleaseBranches?.length ||
-      pendingPaths.has(workspace.path)
-    )
+    if (deliveryCommitCount(workspace) > 0 || pendingPaths.has(workspace.path))
       rows.set(workspace.path, { workspace, targets: [] });
   }
   for (const target of visible) {

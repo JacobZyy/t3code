@@ -221,7 +221,12 @@ it("edits, adds and removes targets without losing other targets or executing co
       label: "",
       workspacePath: APP.workspacePath,
       kind: "app",
-      detect: { strategy: "binary_mtime", command: "", path: "/apps/T3 Code", processMatch: "" },
+      detect: {
+        strategy: "symlink_commit_dir",
+        command: "",
+        path: "/apps/T3 Code",
+        processMatch: "",
+      },
       actions: {
         restartMode: "manual_app",
         installCommand: "make desktop",
@@ -257,7 +262,6 @@ it("pushes once per workspace and previews the configured handoff without execut
       aheadCount: 2,
       branch: "main",
       pendingWorkItemIds: ["one", "two"],
-      pendingReleaseBranches: null,
     },
   };
   await using screen = await render(
@@ -307,7 +311,6 @@ it("groups pushed commits awaiting a PR in one project card and keeps details of
       aheadCount: 0,
       aheadOfDefaultCount: 2,
       pendingWorkItemIds: null,
-      pendingReleaseBranches: null,
       pendingItems: [
         { workItemId: "one", title: "Fix sidebar" },
         { workItemId: "two", title: "Fix theme" },
@@ -325,7 +328,7 @@ it("groups pushed commits awaiting a PR in one project card and keeps details of
   expect(getComputedStyle(grid.element()).display).toBe("grid");
   expect(grid.element().children).toHaveLength(1);
   await expect.element(grid.getByText("2 commits")).toBeVisible();
-  expect(grid.element().textContent).not.toMatch(/jtao-wt|Fix sidebar|Fix theme|Mark released/);
+  expect(grid.element().textContent).not.toMatch(/jtao-wt|Fix sidebar|Fix theme/);
   await grid.getByRole("heading", { name: "Demo" }).hover();
   await expect.element(page.getByText(branch, { exact: false })).toBeVisible();
   await expect.element(page.getByText("Fix theme")).toBeVisible();
@@ -337,7 +340,7 @@ it("groups pushed commits awaiting a PR in one project card and keeps details of
   await expect.element(dialog.getByText(/open or update a pull request/)).toBeVisible();
 });
 
-it("preserves other finish actions when switching to PR mode and marks only the selected release", async () => {
+it("preserves other finish actions when switching to PR mode", async () => {
   const calls: unknown[] = [];
   const workspacePath = "/repo a&b";
   const other = { id: "cleanup", kind: "prune_worktrees", primary: false };
@@ -366,32 +369,6 @@ it("preserves other finish actions when switching to PR mode and marks only the 
         finishActions: [{ id: "ship", kind: "open_pr", primary: true }, other],
       },
     ],
-  ]);
-  const release = { workItemId: "wi-1", branch: "feature/one", commitHash: "abcdef", title: "One" };
-  const workspace = {
-    path: workspacePath,
-    label: "Demo",
-    workItemCount: 1,
-    deliverySummary: {
-      aheadCount: 0,
-      branch: "main",
-      pendingWorkItemIds: null,
-      pendingReleaseBranches: [release],
-    },
-  };
-  await screen.rerender(
-    <JtaoProjectDeliveryBar targets={[]} workspaces={[workspace]} canOperate />,
-  );
-  expect(screen.getByRole("region").element().textContent).not.toMatch(/feature\/one|abcdef|One/);
-  await screen.getByRole("button", { name: "Push and open PR" }).click();
-  await expect.element(page.getByText(/Push branch feature\/one at abcdef/)).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  const mark = screen.getByRole("button", { name: "Mark released" });
-  await mark.click();
-  await expect.element(mark).toBeEnabled();
-  expect(calls.at(-1)).toEqual([
-    "/api/jtao/workitems/mark-released",
-    { workspacePath, workItemId: "wi-1" },
   ]);
 });
 
@@ -523,7 +500,7 @@ it("edits custom commands without changing the delivery preset", async () => {
   const calls: unknown[] = [];
   using _requests = stubRequests(async (_, request) => {
     if (request.method === "POST") calls.push(await request.json());
-    return Response.json({ deliveryMode: "branch_release", finishActions: [primary] });
+    return Response.json({ deliveryMode: "merge_and_push", finishActions: [primary] });
   });
   await using screen = await render(<JtaoWorkspacePolicyForm workspacePath="/demo" />);
   await screen.getByText("Custom commands").click();
@@ -538,7 +515,7 @@ it("edits custom commands without changing the delivery preset", async () => {
   await screen.getByRole("button", { name: "Remove command" }).click();
   await save.click();
   await expect.element(screen.getByText("Saved")).toBeVisible();
-  const base = { workspacePath: "/demo", deliveryMode: "branch_release" };
+  const base = { workspacePath: "/demo", deliveryMode: "merge_and_push" };
   expect(calls).toEqual([
     {
       ...base,

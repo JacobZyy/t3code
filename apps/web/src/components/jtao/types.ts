@@ -12,9 +12,7 @@ export type NodeStatus = "pending" | "active" | "done" | "failed" | "blocked" | 
 
 export type IsolationMode = "worktree" | "direct" | "readonly";
 
-export type DeliveryMode = "merge_and_push" | "branch_release" | "local_only" | "report_only";
-
-export type DeliveryState = "ready_for_release" | "released";
+export type DeliveryMode = "merge_and_push" | "local_only" | "report_only";
 
 export type IntegrationBlockStatus = "conflict" | "dirty-primary" | "blocked";
 
@@ -60,13 +58,6 @@ export interface WorkspacePolicy {
   readonly completionChecklist?: readonly string[];
 }
 
-export interface PendingReleaseBranch {
-  readonly workItemId: string;
-  readonly title: string;
-  readonly branch: string;
-  readonly commitHash: string;
-}
-
 export interface DeliverySummary {
   readonly defaultBranch?: string;
   readonly aheadOfDefaultCount?: number;
@@ -74,7 +65,6 @@ export interface DeliverySummary {
   readonly branch: string;
   readonly aheadCount: number;
   readonly pendingWorkItemIds: readonly string[] | null;
-  readonly pendingReleaseBranches: readonly PendingReleaseBranch[] | null;
 }
 
 export interface WorkspaceSummary {
@@ -204,7 +194,6 @@ export interface WorkItemProgress {
   readonly workItemStatus: string;
   readonly isolationMode?: IsolationMode;
   readonly deliveryMode?: DeliveryMode;
-  readonly deliveryState?: DeliveryState;
   readonly deliveryRef?: string;
   readonly state: ProgressState;
   readonly runId?: string;
@@ -240,7 +229,7 @@ export interface DeployTargetConfig {
   readonly workspacePath: string;
   readonly kind: "app" | "binary" | "service";
   readonly detect: {
-    readonly strategy: "symlink_commit_dir" | "binary_mtime" | "command";
+    readonly strategy: "symlink_commit_dir" | "command";
     readonly path: string;
     readonly command: string;
     readonly processMatch: string;

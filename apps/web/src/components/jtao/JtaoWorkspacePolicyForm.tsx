@@ -51,15 +51,7 @@ function PolicyEditor({
   const [error, setError] = useState<string>();
   const current = draft ?? primary;
   const selectedKind =
-    current?.kind ??
-    (
-      {
-        branch_release: "open_pr",
-        merge_and_push: "git_push",
-        local_only: undefined,
-        report_only: undefined,
-      } as const
-    )[policy.deliveryMode];
+    current?.kind ?? (policy.deliveryMode === "merge_and_push" ? "git_push" : undefined);
   const presets = [
     ["git_push", gt`Pure push`],
     ["agent_handoff", gt`Agent release (Codex)`],
