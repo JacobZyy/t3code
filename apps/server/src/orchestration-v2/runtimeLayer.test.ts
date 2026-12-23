@@ -5102,11 +5102,35 @@ it.effect(
         const afterSequence = yield* sink.latestSequence({ threadId });
         yield* dispatch("scheduled fresh", true, true, ScheduledTaskId.make("scheduled"));
         yield* dispatch("queued fresh", true);
+        // Notifications win ties across queue lanes.
+        yield* TestClock.adjust("1 second");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("late wake"),
+          threadId,
+          messageId: MessageId.make("late wake"),
+          createdBy: "agent",
+          creationSource: "server",
+          text: "late wake",
+          attachments: [],
+          notification: {
+            source: { kind: "background_task", originTopicId: active!, workItemId: "task" },
+            summary: "late wake",
+            outcome: "completed",
+          },
+          dispatchMode: { type: "queue_after_active" },
+        });
         yield* dispatch("Continue", true, false);
         assert.isUndefined(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicId,
         );
-        for (const message of ["busy", "scheduled fresh", "queued fresh", "Continue"]) {
+        for (const message of [
+          "busy",
+          "scheduled fresh",
+          "queued fresh",
+          "late wake",
+          "Continue",
+        ]) {
           if (message !== "busy")
             yield* sink.stream({ threadId, afterSequence }).pipe(
               Stream.filter(
@@ -5141,9 +5165,11 @@ it.effect(
           "excluded",
         );
         assert.notInclude(classified, "scheduled fresh");
-        assert.equal(final.runs.at(-3)?.topicRouting, "silent");
-        assert.isDefined(final.runs.at(-2)?.topicId);
-        assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-2)?.topicId);
+        assert.equal(final.runs.at(-4)?.topicRouting, "silent");
+        assert.isDefined(final.runs.at(-3)?.topicId);
+        assert.equal(final.runs.at(-2)?.topicId, active);
+        assert.isTrue(final.runs.at(-2)?.excludedFromContext);
+        assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-3)?.topicId);
         yield* send("Continue from topic", undefined, undefined, false, final.thread.activeTopicId);
         assert.include(deliveredTurns.at(-1)!.message.text, "summary:");
         assert.include(deliveredTurns.at(-1)!.message.text, "chain_items:");

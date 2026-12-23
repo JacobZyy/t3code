@@ -3626,7 +3626,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isAssistantCoordinatorThreadId(threadId)
       ) {
         for (const older of yield* projectionStore.listThreadTopics(threadId)) {
-          if (older.latestRunOrdinal < ordinal)
+          if (older.status !== "excluded" && older.id !== startingRun.topicId)
             topicEvents.push({
               threadId,
               providerInstanceId: queuedRun.providerInstanceId,
@@ -8604,7 +8604,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const send = emit(events, command);
         if (fresh)
           for (const older of topics)
-            if (older.latestRunOrdinal < created.payload.ordinal)
+            if (older.status !== "excluded" && older.id !== created.payload.topicId)
               yield* send({
                 ...base,
                 type: "topic.upserted",

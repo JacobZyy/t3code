@@ -2,10 +2,26 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { plainSearchText } from "./messageSearchIndex.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
+function trailingDelimiters(value: string) {
+  if (!/[)\]}]$/u.test(value)) return "";
+  const expected: string[] = [];
+  let end = 0;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]!;
+    if (char === "(") expected.push(")");
+    else if (char === "[") expected.push("]");
+    else if (char === "{") expected.push("}");
+    else if (char === expected.at(-1)) expected.pop();
+    else if (")]}".includes(char)) continue;
+    end = i + 1;
+  }
+  return value.slice(end);
+}
+
 export function redactContextCredentials(text: string) {
   return withoutWebhookUrlToken(text)
     .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
-    .replace(/([?&#])((?:[\w-]|%[\da-f]{2})+)(?==)/giu, (match, separator, key: string) => {
+    .replace(/([?&#])((?:[\w-]|%[\da-f]{2})+)(?==|%3D)/giu, (match, separator, key: string) => {
       const decoded = key.replace(/%([\da-f]{2})/giu, (_, hex) =>
         String.fromCharCode(parseInt(hex, 16)),
       );
@@ -14,8 +30,8 @@ export function redactContextCredentials(text: string) {
         : match;
     })
     .replace(
-      /(\b(?:token|access_token|api_key|secret|auth)=)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>)\]}]+)/giu,
-      `$1${WITHHELD}`,
+      /(\b(?:token|access_token|api_key|secret|auth)(?:=|%3D))("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu,
+      (_, assignment: string, value: string) => assignment + WITHHELD + trailingDelimiters(value),
     );
 }
 

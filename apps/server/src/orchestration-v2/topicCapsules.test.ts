@@ -1,6 +1,7 @@
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
+import { redactContextCredentials } from "./contextPreview.ts";
 import {
   CommandId,
   ComposerContextId,
@@ -221,6 +222,13 @@ it("grounds background notifications in the creator even before the capsule is s
 });
 
 it("removes credentials and markup before summarizing or naming topics", () => {
+  expect(redactContextCredentials("text=token%3D%22mock-value%22")).toBe("text=token%3D[withheld]");
+  expect(redactContextCredentials("token%3Dsecret")).toBe("token%3D[withheld]");
+  expect(redactContextCredentials("?token=)mock-secret")).toBe("?token=[withheld]");
+  expect(redactContextCredentials("?token=a)b(c))")).toBe("?token=[withheld])");
+  expect(redactContextCredentials("[link](https://x?token=abc)")).toBe(
+    "[link](https://x?token=[withheld])",
+  );
   const text =
     "【跨项目上下文交接：A】**Read** [guide](https://a/?token=hidden) __now__ https://user:pass@host/#token=hidden";
   expect(automaticTitle(text)).toBe("Read guide now https://[withheld]@host/#token=[withheld]");
