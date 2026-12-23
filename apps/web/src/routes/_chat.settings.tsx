@@ -17,6 +17,7 @@ import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
+import { ALL_PROJECTS_VALUE, selectProjectAxis } from "../components/settings/settingsScopeAxis";
 import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
 import {
   redirectSettingsEntry,
@@ -46,8 +47,14 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
   );
 }
 
-function SettingsScopeBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
-  const { scope, connectedEnvironments, selectScope } = useSettingsScope();
+export function SettingsScopeBoundary({
+  pathname,
+  children,
+}: {
+  pathname: string;
+  children: ReactNode;
+}) {
+  const { scope, search, connectedEnvironments, selectScope } = useSettingsScope();
   const { environments } = useEnvironments();
   const gt = useGT();
   const m = useMessages();
@@ -127,7 +134,11 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
         <p className="text-sm text-muted-foreground">{scope.message}</p>
         {scope.reason === "project-missing" ? (
           <div className="mt-3">
-            <Button size="sm" variant="outline" onClick={() => selectScope({})}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => selectScope(selectProjectAxis(search, ALL_PROJECTS_VALUE))}
+            >
               {gt`All projects`}
             </Button>
           </div>

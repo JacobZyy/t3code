@@ -4,6 +4,7 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 import { isAssistantPath } from "../assistant/routeState";
+import { isJtaoPath } from "../jtao/routeState";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -17,8 +18,7 @@ export function isAppModalPage(pathname: string) {
 
 export function isSidebarUtilityPage(pathname: string) {
   return (
-    pathname.startsWith("/projects/") ||
-    /^\/(pull-requests|issues|workflows|jtao)\/?$/.test(pathname)
+    pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
   );
 }
 
@@ -102,9 +102,10 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     );
     if (!isSidebarUtilityPage(pathname)) {
       mainAppHref = href;
-      // Utilities can return to Assistant without replacing the Home chat used for project scope.
+      // Other rail views are Back destinations but share the Home chat's project scope.
       if (
         !isAssistantPath(pathname) &&
+        !isJtaoPath(pathname) &&
         !threadTargetsEqual(lastHomeThreadTarget, appModalReturnThreadTarget)
       ) {
         lastHomeThreadTarget = appModalReturnThreadTarget;

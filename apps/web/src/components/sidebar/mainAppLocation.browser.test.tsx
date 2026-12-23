@@ -1,9 +1,17 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import {
+  getLastHomeThreadTarget,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -35,6 +43,30 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
+  it.each(["/jtao", "/jtao?mode=bugs"])(
+    "returns from Issues to %s without losing the Home thread",
+    async (href) => {
+      const root = createRootRoute({ component: ReturnControls });
+      const thread = createRoute({ getParentRoute: () => root, path: "$environmentId/$threadId" });
+      const router = createRouter({
+        routeTree: root.addChildren([thread]),
+        history: createMemoryHistory({ initialEntries: [THREAD_PATH] }),
+      });
+      await router.load();
+      // The default test router has no thread params for the Home target.
+      await using screen = await render(<RouterProvider router={router} />, { router: false });
+      using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+      const home = getLastHomeThreadTarget();
+      expect(home?.kind).toBe("server");
+      await settled(router, router.navigate({ href: "/assistant" }));
+      await settled(router, router.navigate({ href }));
+      await settled(router, router.navigate({ href: "/issues" }));
+      await screen.getByRole("button", { name: "Back to app" }).click();
+      await vi.waitFor(() => expect(router.state.resolvedLocation?.href).toBe(href));
+      expect(getLastHomeThreadTarget()).toEqual(home);
+    },
+  );
+
   it("closes Usage without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;

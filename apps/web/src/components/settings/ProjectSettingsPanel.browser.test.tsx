@@ -135,6 +135,7 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { SettingsScopeBoundary } from "../../routes/_chat.settings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { ProjectsSettings } from "./ProjectsSettings";
@@ -522,6 +523,22 @@ describe("project settings permissions", () => {
 });
 
 describe("project settings scope", () => {
+  it("keeps the selected machine when recovering from a missing project", async () => {
+    setup();
+    const selectScope = vi.fn();
+    await using screen = await render(
+      <SettingsScopeProvider
+        search={{ machine: remoteId, project: "deleted", checkout: "deleted-checkout" }}
+        onChange={selectScope}
+      >
+        <SettingsScopeBoundary pathname="/settings/threads">Threads</SettingsScopeBoundary>
+      </SettingsScopeProvider>,
+      { router: "/settings/threads" },
+    );
+    await screen.getByRole("button", { name: "All projects", exact: true }).click();
+    expect(selectScope).toHaveBeenCalledWith({ machine: remoteId });
+  });
+
   it("lists only the selected environment's projects and keeps it when one is opened", async () => {
     setup();
     const [primaryProject, remoteProject] = state.projects;
