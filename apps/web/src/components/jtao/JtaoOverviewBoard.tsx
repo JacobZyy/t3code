@@ -1314,6 +1314,13 @@ export const JtaoOverviewBoard = memo(function JtaoOverviewBoard({
         health={snapshot?.worktreeHealth}
         open={healthOpen}
         onOpenChange={setHealthOpen}
+        onViewWorkItem={(workspacePath, id) => {
+          const item = allItems.find(
+            (candidate) => candidate.workspacePath === workspacePath && candidate.id === id,
+          );
+          if (item) onSelectItem(item);
+          else toastManager.add({ type: "error", title: gt`Work item unavailable` });
+        }}
         canOperate={canOperate}
       />
 

@@ -2,13 +2,15 @@ import * as Schema from "effect/Schema";
 
 import { readDesktopPrimaryBearerToken } from "../../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
+import { WorktreePruneResult } from "./types";
 import type {
   DeployJob,
   DeployTargetConfig,
   JtaoBackendStatus,
   OverviewSnapshot,
   WorktreeHealth,
-  WorktreePruneResult,
+  JtaoForceRemoveRequest,
+  JtaoForceRemoveResult,
   PushWorktreeResult,
   ScanResponse,
   SyncFromT3Response,
@@ -71,6 +73,10 @@ export class JtaoApiError extends Schema.TaggedError<JtaoApiError>()("JtaoApiErr
   status: Schema.Number,
   backendStatus: Schema.optional(JtaoBackendStatusSchema),
 }) {
+  get error(): string {
+    return this.detail;
+  }
+
   override get message(): string {
     return this.detail;
   }
@@ -102,7 +108,10 @@ async function requestJson<T>(
 }
 
 async function readJsonResponse<T>(response: Response): Promise<T> {
-  const payload: unknown = await response.json().catch(() => null);
+  return parseJsonResponse<T>(response, await response.json().catch(() => null));
+}
+
+function parseJsonResponse<T>(response: Response, payload: unknown): T {
   if (!response.ok) {
     const obj =
       payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
@@ -116,6 +125,7 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
         : undefined;
     throw new JtaoApiError({
       detail: message,
+      ...(typeof obj?.code === "string" ? { code: obj.code } : {}),
       ...(typeof obj?.output === "string" ? { output: obj.output } : {}),
       status: response.status,
       ...(backendStatus !== undefined ? { backendStatus } : {}),
@@ -124,12 +134,16 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-function post<T = unknown>(path: string, body: object) {
-  return requestJson<T>(path, {
+function jsonPost(body: object): RequestInit {
+  return {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  };
+}
+
+function post<T = unknown>(path: string, body: object) {
+  return requestJson<T>(path, jsonPost(body));
 }
 
 export function fetchJtaoStatus(options?: {
@@ -407,6 +421,21 @@ export function fetchWorktreeHealth(signal: AbortSignal) {
   return requestJson<WorktreeHealth>("/worktrees/health", { signal });
 }
 
-export function pruneWorktrees(stripStale: boolean) {
-  return post<WorktreePruneResult>("/worktrees/prune", { allWorkspaces: true, stripStale });
+const isPruneResult = Schema.is(WorktreePruneResult);
+const decodePruneResult = Schema.decodeUnknownSync(WorktreePruneResult);
+
+export async function pruneWorktrees(stripStale: boolean) {
+  const response = await fetchJtaoEndpoint(
+    `${API_PREFIX}/worktrees/prune`,
+    jsonPost({ allWorkspaces: true, stripStale }),
+  );
+  const payload: unknown = await response.json().catch(() => null);
+  if (response.status === 500 && isPruneResult(payload) && payload.errors?.length) {
+    return payload;
+  }
+  return decodePruneResult(parseJsonResponse(response, payload));
+}
+
+export function forceRemoveJtaoWorktree(request: JtaoForceRemoveRequest) {
+  return post<JtaoForceRemoveResult>("/worktrees/force-remove", request);
 }

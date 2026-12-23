@@ -1,13 +1,25 @@
+import { fileBasename } from "@t3tools/shared/path";
 import { useGT } from "gt-react";
 import { HardDriveIcon } from "lucide-react";
 import { useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
+import {
+  AlertDialog,
+  AlertDialogPopup,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { pruneWorktrees } from "./api";
-import { useWorktreeHealth } from "./jtaoStore";
-import type { WorktreeHealth, WorktreePruneResult } from "./types";
+import { forceRemoveJtaoWorktree, isJtaoApiError, pruneWorktrees } from "./api";
+import { copyTextSafe } from "./format";
+import { refreshJtaoOverview, useWorktreeHealth } from "./jtaoStore";
+import type { JtaoWorktreeSkipItem, WorktreeHealth, WorktreePruneResult } from "./types";
+import { worktreeReason } from "./worktreeReason";
 
 function Breakdown({ health }: { readonly health: WorktreeHealth }) {
   const gt = useGT();
@@ -58,24 +70,184 @@ function HealthSummary({ health }: { readonly health: WorktreeHealth | undefined
   );
 }
 
+function WorktreeContext({ item }: { readonly item: JtaoWorktreeSkipItem }) {
+  const gt = useGT();
+  const {
+    workspacePath,
+    workItemTitle,
+    workItemId,
+    head,
+    integratedCommit,
+    primaryBranch,
+    integratedBranch,
+    bytes,
+    path,
+    ignoredFiles,
+  } = item;
+  const commit = head || integratedCommit;
+  return (
+    <div className="space-y-1 wrap-anywhere">
+      <div className="flex flex-wrap gap-x-3">
+        <strong>{fileBasename(workspacePath) || workspacePath}</strong>
+        <span>{workItemTitle || workItemId}</span>
+        {bytes !== undefined && <span>{formatBytes(bytes)}</span>}
+      </div>
+      <div className="flex flex-wrap gap-x-3 text-muted-foreground">
+        {commit && <code>{commit.slice(0, 8)}</code>}
+        {primaryBranch && <span>{gt`Primary branch: ${{ branch: primaryBranch }}`}</span>}
+        {integratedBranch && <span>{gt`Integrated into: ${{ branch: integratedBranch }}`}</span>}
+      </div>
+      {path && <div className="font-mono text-muted-foreground">{path}</div>}
+      {ignoredFiles?.slice(0, 3).map((file) => (
+        <div key={file} className="font-mono">
+          {file}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function canDelete(item: JtaoWorktreeSkipItem): item is JtaoWorktreeSkipItem & {
+  path: string;
+  head: string;
+  runId: string;
+  workItemId: string;
+} {
+  return !!(item.canForceRemove && item.path && item.head && item.runId && item.workItemId);
+}
+
+type ViewWorkItem = (workspacePath: string, id: string) => void;
+
+function PruneDetails({
+  result,
+  busy,
+  onViewWorkItem,
+  onDelete,
+}: {
+  readonly result: WorktreePruneResult;
+  readonly busy: boolean;
+  readonly onViewWorkItem: ViewWorkItem;
+  readonly onDelete: ((item: JtaoWorktreeSkipItem) => void) | undefined;
+}) {
+  const gt = useGT();
+  async function copyPath(path: string) {
+    const ok = await copyTextSafe(path);
+    toastManager.add({
+      type: ok ? "success" : "error",
+      title: ok ? gt`Path copied` : gt`Could not copy path`,
+    });
+  }
+
+  return (
+    <>
+      <div>{gt`Removed ${{ count: result.removed }} worktrees and freed ${{ size: formatBytes(result.freedBytes) }}`}</div>
+      {result.errors?.map(({ workspacePath, path, code, detail }) => (
+        <div
+          role="alert"
+          key={JSON.stringify([workspacePath, path, code, detail])}
+          className="text-destructive-foreground"
+        >
+          <strong>{worktreeReason(gt, code).title}</strong> · {path || workspacePath}
+          <div>{detail}</div>
+        </div>
+      ))}
+      {result.skipped.length > 0 && <strong>{gt`Skipped`}</strong>}
+      {result.skipped.map((item) => {
+        const { title, explanation } = worktreeReason(gt, item.reason);
+        const { workspacePath, workItemId, path } = item;
+        return (
+          <article
+            key={JSON.stringify([workspacePath, workItemId, item.runId, item.nodeId, path])}
+            className="space-y-1 border-t py-2"
+          >
+            <strong>{title}</strong>
+            <p className="text-muted-foreground">{explanation}</p>
+            <WorktreeContext item={item} />
+            <div className="flex flex-wrap gap-1">
+              {workItemId && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onViewWorkItem(workspacePath, workItemId)}
+                >{gt`View work item`}</Button>
+              )}
+              {path && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void copyPath(path)}
+                >{gt`Copy path`}</Button>
+              )}
+              {onDelete && canDelete(item) && (
+                <Button
+                  size="xs"
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={() => onDelete(item)}
+                >{gt`Force delete…`}</Button>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </>
+  );
+}
+
 export function JtaoWorktreeHealthBar({
   health: snapshot,
   open,
   onOpenChange,
   canOperate,
+  onViewWorkItem,
 }: {
   readonly health: WorktreeHealth | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly canOperate: boolean;
+  readonly onViewWorkItem: ViewWorkItem;
 }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<JtaoWorktreeSkipItem>();
+  const [refusal, setRefusal] = useState<string>();
   const [result, setResult] = useState<WorktreePruneResult>();
   const { health, error } = useWorktreeHealth(open, busy, snapshot);
+  const reason = refusal ? worktreeReason(gt, refusal) : undefined;
   const critical = health?.status === "critical";
   const warning = health?.status === "warning";
   if (!open && !warning && !critical) return null;
+
+  async function remove() {
+    if (busy || !canOperate || !selected || !canDelete(selected)) return;
+    setBusy(true);
+    setRefusal(undefined);
+    const { workspacePath, workItemId, runId, nodeId, path, head } = selected;
+    try {
+      const removed = await forceRemoveJtaoWorktree({
+        workspacePath,
+        workItemId,
+        runId,
+        ...(nodeId ? { nodeId } : {}),
+        path,
+        expectedHead: head,
+        confirm: true,
+      });
+      setResult(
+        (current) =>
+          current && { ...current, skipped: current.skipped.filter((item) => item !== selected) },
+      );
+      setSelected(undefined);
+      toastManager.add({
+        type: "success",
+        title: gt`Worktree deleted. Freed ${{ size: formatBytes(removed.freedBytes) }}.`,
+      });
+      void refreshJtaoOverview();
+    } catch (cause) {
+      setRefusal(isJtaoApiError(cause) && cause.code ? cause.code : "");
+    }
+    setBusy(false);
+  }
 
   async function prune(stripStale: boolean) {
     if (busy || !canOperate) return;
@@ -85,9 +257,9 @@ export function JtaoWorktreeHealthBar({
       setResult(next);
       onOpenChange(true);
       toastManager.add({
-        type: "success",
+        type: next.errors?.length ? "error" : "success",
         title: gt`Removed ${{ count: next.removed }} worktrees and freed ${{ size: formatBytes(next.freedBytes) }}`,
-        description: gt`Stripped artifacts from ${{ count: next.strippedCount }} worktrees. Skipped ${{ skipped: next.skipped?.length ?? 0 }}.`,
+        description: gt`Stripped artifacts from ${{ count: next.strippedCount }} worktrees. Skipped ${{ skipped: next.skipped.length }}.`,
       });
     } catch (cause) {
       toastManager.add({
@@ -136,18 +308,63 @@ export function JtaoWorktreeHealthBar({
         </div>
       </div>
       {open && (
-        <div className="max-h-40 space-y-1 overflow-y-auto py-2 break-all">
+        <div className="max-h-[40dvh] space-y-2 overflow-y-auto py-2 wrap-anywhere">
           {error && <div>{error}</div>}
           {health && health.status !== "pending" && <Breakdown health={health} />}
-          {!!result?.skipped?.length && (
-            <>
-              <strong>{gt`Skipped`}</strong>
-              {result.skipped.map((reason) => (
-                <div key={reason}>{reason}</div>
-              ))}
-            </>
+          {result && (
+            <PruneDetails
+              result={result}
+              busy={busy}
+              onViewWorkItem={onViewWorkItem}
+              onDelete={
+                canOperate
+                  ? (item) => {
+                      setRefusal(undefined);
+                      setSelected(item);
+                    }
+                  : undefined
+              }
+            />
           )}
         </div>
+      )}
+      {selected && canOperate && (
+        <AlertDialog
+          open
+          onOpenChange={(next) => {
+            if (!next && !busy) setSelected(undefined);
+          }}
+        >
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{gt`Force delete this worktree?`}</AlertDialogTitle>
+              <AlertDialogDescription>{gt`This permanently deletes the worktree and its local files. Uncommitted changes and unique commits may be lost.`}</AlertDialogDescription>
+              <WorktreeContext item={selected} />
+              {refusal !== undefined && (
+                <div role="alert" className="text-destructive-foreground">
+                  <strong>{gt`Could not delete worktree`}</strong>
+                  {reason && (
+                    <div>
+                      {reason.title} · {reason.explanation}
+                    </div>
+                  )}
+                </div>
+              )}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogAction
+                variant="outline"
+                disabled={busy}
+                onClick={() => setSelected(undefined)}
+              >{gt`Cancel`}</AlertDialogAction>
+              <Button
+                variant="destructive"
+                disabled={busy || refusal !== undefined}
+                onClick={() => void remove()}
+              >{gt`Force delete`}</Button>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
       )}
     </section>
   );

@@ -132,10 +132,46 @@ it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoHttp deploy pro
     }),
   );
 
+  it.effect("passes through a guarded worktree removal refusal", () =>
+    Effect.gen(function* () {
+      const refusal = { code: "head-changed", error: "Worktree removal refused (head-changed)" };
+      const upstream = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(Response.json(refusal, { status: 409 }));
+      const { request } = yield* JtaoHttpTest.serve(JtaoHttp.layer, upstream);
+      const body = JSON.stringify({
+        workspacePath: "/repo",
+        workItemId: "task",
+        runId: "run",
+        nodeId: "node",
+        path: "/wt",
+        expectedHead: "abc",
+        confirm: true,
+      });
+      vi.stubEnv("JTAO_UI_BACKEND", "http://127.0.0.1:43121");
+      try {
+        const response = yield* request("https://t3.test/api/jtao/worktrees/force-remove", {
+          method: "POST",
+          as: "operate",
+          headers: { "content-type": "application/json" },
+          body,
+        });
+        expect(response.status).toBe(409);
+        expect(yield* Effect.promise(() => response.json())).toEqual(refusal);
+        expect(
+          yield* Effect.promise(() => new Response(upstream.mock.calls[0]?.[1]?.body).text()),
+        ).toBe(body);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  );
+
   it.effect.each([
     { method: "GET", path: "/deploy/status" },
     { method: "GET", path: "/worktrees/health" },
     { method: "POST", path: "/worktrees/prune" },
+    { method: "POST", path: "/worktrees/force-remove" },
     { method: "GET", path: "/deploy/config" },
     { method: "POST", path: "/deploy/install" },
     { method: "POST", path: "/deploy/restart" },

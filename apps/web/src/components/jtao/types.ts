@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 export type ProgressState =
   | "running"
   | "waiting"
@@ -295,11 +297,58 @@ export interface WorktreeHealth {
   readonly errors?: readonly string[];
 }
 
-export interface WorktreePruneResult {
+const JtaoWorktreeSkipItem = Schema.Struct({
+  workspacePath: Schema.String,
+  path: Schema.optional(Schema.String),
+  workItemId: Schema.optional(Schema.String),
+  workItemTitle: Schema.optional(Schema.String),
+  runId: Schema.optional(Schema.String),
+  nodeId: Schema.optional(Schema.String),
+  reason: Schema.String,
+  primaryBranch: Schema.optional(Schema.String),
+  integratedBranch: Schema.optional(Schema.String),
+  integratedCommit: Schema.optional(Schema.String),
+  head: Schema.optional(Schema.String),
+  bytes: Schema.optional(Schema.Number),
+  ignoredFiles: Schema.optional(Schema.Array(Schema.String)),
+  canForceRemove: Schema.Boolean,
+});
+export type JtaoWorktreeSkipItem = typeof JtaoWorktreeSkipItem.Type;
+
+const JtaoWorktreeSweepError = Schema.Struct({
+  workspacePath: Schema.String,
+  path: Schema.optional(Schema.String),
+  code: Schema.String,
+  detail: Schema.String,
+});
+export type JtaoWorktreeSweepError = typeof JtaoWorktreeSweepError.Type;
+
+export const WorktreePruneResult = Schema.Struct({
+  workspaces: Schema.Array(Schema.String),
+  candidates: Schema.Array(Schema.String),
+  dryRun: Schema.Boolean,
+  removed: Schema.Number,
+  strippedCount: Schema.Number,
+  freedBytes: Schema.Number,
+  skipped: Schema.Array(JtaoWorktreeSkipItem),
+  errors: Schema.optional(Schema.Array(JtaoWorktreeSweepError)),
+});
+export type WorktreePruneResult = typeof WorktreePruneResult.Type;
+
+export interface JtaoForceRemoveRequest {
+  readonly workspacePath: string;
+  readonly workItemId: string;
+  readonly runId: string;
+  readonly nodeId?: string;
+  readonly path: string;
+  readonly expectedHead: string;
+  readonly confirm: true;
+}
+
+export interface JtaoForceRemoveResult {
   readonly removed: number;
-  readonly strippedCount: number;
   readonly freedBytes: number;
-  readonly skipped: readonly string[] | null;
+  readonly path: string;
 }
 
 export interface OverviewSnapshot {

@@ -48,6 +48,7 @@ const ALLOWED_POST_PATHS = new Set([
   "/workitems/archive",
   "/workspaces/scan",
   "/worktrees/prune",
+  "/worktrees/force-remove",
   "/workspaces/push",
   "/workspaces/finish-action",
   "/config/workspace-policy",

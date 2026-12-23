@@ -372,7 +372,7 @@ it("preserves other finish actions when switching to PR mode", async () => {
   ]);
 });
 
-it("only prunes on an explicit operator click and reports skipped worktrees", async () => {
+it("requires operator confirmation and preserves skipped worktrees after a refusal", async () => {
   const health = {
     status: "warning",
     refreshing: false,
@@ -387,19 +387,75 @@ it("only prunes on an explicit operator click and reports skipped worktrees", as
     ],
   } as const;
   const bodies: string[] = [];
+  const removals: unknown[] = [];
+  const view = vi.fn();
+  const skipped = {
+    workspacePath: "/repo",
+    workItemId: "task",
+    workItemTitle: "Fix sidebar",
+    runId: "run",
+    nodeId: "node",
+    path: "/b",
+    head: "abcdef1234567890",
+    canForceRemove: true,
+  };
   using _requests = stubRequests(async (path, request) => {
-    if (path === "/api/jtao/worktrees/health") return Response.json(health);
+    if (path === "/api/jtao/worktrees/health")
+      return Response.json({
+        ...health,
+        scannedAt: "2026-12-17T00:01:00Z",
+        freeBytes: removals.length === 2 ? 300 : 100,
+      });
+    if (path === "/api/jtao/worktrees/force-remove") {
+      removals.push({ method: request.method, body: await request.json() });
+      return removals.length === 1
+        ? Response.json(
+            { code: "head-changed", error: "Worktree removal refused (head-changed)" },
+            { status: 409 },
+          )
+        : Response.json({ removed: 1, freedBytes: 200, path: "/b" });
+    }
     bodies.push(await request.text());
-    return Response.json({
-      removed: 1,
-      strippedCount: 0,
-      freedBytes: 100,
-      skipped: ["/b: active"],
-    });
+    return Response.json(
+      {
+        removed: 1,
+        strippedCount: 0,
+        freedBytes: 100,
+        dryRun: false,
+        candidates: ["/a"],
+        workspaces: ["/repo"],
+        skipped: [
+          {
+            ...skipped,
+            reason: "primary-branch-changed",
+            primaryBranch: "main",
+            integratedBranch: "feature",
+            bytes: 200,
+          },
+          {
+            ...skipped,
+            nodeId: "other",
+            path: "/c",
+            reason: "ignored-local-files",
+            ignoredFiles: [".env", "tmp/local.txt", "logs/app.log", "hidden.txt"],
+          },
+          {
+            ...skipped,
+            nodeId: "active",
+            path: "/d",
+            reason: "active-lease",
+            canForceRemove: false,
+          },
+        ],
+        errors: [{ workspacePath: "/repo", code: "prune-failed", detail: "Permission denied" }],
+      },
+      { status: 500 },
+    );
   });
   const bar = (open: boolean, canOperate: boolean) => (
     <JtaoWorktreeHealthBar
       health={health}
+      onViewWorkItem={view}
       open={open}
       onOpenChange={vi.fn()}
       canOperate={canOperate}
@@ -412,7 +468,57 @@ it("only prunes on an explicit operator click and reports skipped worktrees", as
   await expect.element(screen.getByText("/repo")).toBeVisible();
   expect(bodies).toEqual([]);
   await screen.getByRole("button", { name: /Safe prune/ }).click();
-  await expect.element(screen.getByText("/b: active")).toBeVisible();
+  await expect.element(screen.getByText("Primary branch changed")).toBeVisible();
+  await expect.element(screen.getByText("Permission denied")).toBeVisible();
+  await expect.element(screen.getByText("Worktree in use")).toBeVisible();
+  await expect.element(screen.getByText("Ignored local files")).toBeVisible();
+  for (const file of [".env", "tmp/local.txt", "logs/app.log"])
+    await expect.element(screen.getByText(file)).toBeVisible();
+  await expect.element(screen.getByText("hidden.txt")).not.toBeInTheDocument();
+  const force = screen.getByRole("button", { name: "Force delete…" });
+  expect(force.all()).toHaveLength(2);
+  await screen.rerender(bar(true, false));
+  await expect.element(force).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "View work item" }).first().click();
+  expect(view).toHaveBeenCalledWith("/repo", "task");
+  await screen.rerender(bar(true, true));
+  const dialog = page.getByRole("alertdialog");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const confirm = dialog.getByRole("button", { name: "Force delete", exact: true });
+  await force.first().click();
+  for (const text of [
+    "Fix sidebar",
+    "abcdef12",
+    "Primary branch: main",
+    "Integrated into: feature",
+    "200 B",
+  ])
+    await expect.element(dialog.getByText(text)).toBeVisible();
+  await cancel.click();
+  expect(removals).toEqual([]);
+  await force.first().click();
+  await confirm.click();
+  await expect.element(dialog.getByText(/Worktree commit changed/)).toBeVisible();
+  await cancel.click();
+  await expect.element(screen.getByText("Primary branch changed")).toBeVisible();
+  await force.first().click();
+  await confirm.click();
+  await expect.element(screen.getByText("Primary branch changed")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Ignored local files")).toBeVisible();
+  await expect.element(screen.getByText(/300 B free/)).toBeVisible();
+  const expected = {
+    method: "POST",
+    body: {
+      workspacePath: "/repo",
+      workItemId: "task",
+      runId: "run",
+      nodeId: "node",
+      path: "/b",
+      expectedHead: skipped.head,
+      confirm: true,
+    },
+  };
+  expect(removals).toEqual([expected, expected]);
   expect(bodies).toEqual([JSON.stringify({ allWorkspaces: true, stripStale: false })]);
 });
 
