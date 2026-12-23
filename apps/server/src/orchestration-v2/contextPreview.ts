@@ -2,8 +2,8 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { plainSearchText } from "./messageSearchIndex.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
-function trailingDelimiters(value: string) {
-  if (!/[)\]}]$/u.test(value)) return "";
+function credentialLength(value: string, markdown: boolean) {
+  if (!markdown && !/[)\]}]$/u.test(value)) return value.length;
   const expected: string[] = [];
   let end = 0;
   for (let i = 0; i < value.length; i++) {
@@ -12,14 +12,24 @@ function trailingDelimiters(value: string) {
     else if (char === "[") expected.push("]");
     else if (char === "{") expected.push("}");
     else if (char === expected.at(-1)) expected.pop();
+    else if (markdown && char === ")") return i;
     else if (")]}".includes(char)) continue;
     end = i + 1;
   }
-  return value.slice(end);
+  return end;
+}
+
+function inMarkdownDestination(source: string, offset: number) {
+  for (let i = offset - 1; i > 0; i--) {
+    const char = source[i];
+    if (char === ")" || char === "\n" || char === "\r") return false;
+    if (char === "(" && source[i - 1] === "]") return true;
+  }
+  return false;
 }
 
 export function redactContextCredentials(text: string) {
-  return withoutWebhookUrlToken(text)
+  const source = withoutWebhookUrlToken(text)
     .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
     .replace(/([?&#])((?:[\w-]|%[\da-f]{2})+)(?==|%3D)/giu, (match, separator, key: string) => {
       const decoded = key.replace(/%([\da-f]{2})/giu, (_, hex) =>
@@ -28,11 +38,22 @@ export function redactContextCredentials(text: string) {
       return /^(token|access_token|api_key|secret|auth)$/iu.test(decoded)
         ? separator + decoded
         : match;
-    })
-    .replace(
-      /(\b(?:token|access_token|api_key|secret|auth)(?:=|%3D))("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu,
-      (_, assignment: string, value: string) => assignment + WITHHELD + trailingDelimiters(value),
-    );
+    });
+  const credentials =
+    /(?:\b|%(?:3F|26|23|20|0A|0D|22|27|28|3B))(?:token|access_token|api_key|secret|auth)(?:=|%3D)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu;
+  let result = "";
+  let cursor = 0;
+  for (let match = credentials.exec(source); match; match = credentials.exec(source)) {
+    const value = match[1]!;
+    const start = credentials.lastIndex - value.length;
+    result += source.slice(cursor, start) + WITHHELD;
+    const markdown =
+      value.includes(")") && !/^["']/u.test(value) && inMarkdownDestination(source, match.index);
+    cursor = start + credentialLength(value, markdown);
+    // Resume at the link boundary so adjacent links are redacted too.
+    credentials.lastIndex = cursor;
+  }
+  return result + source.slice(cursor);
 }
 
 export function contextText(text: string) {

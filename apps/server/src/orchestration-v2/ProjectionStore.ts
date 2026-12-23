@@ -802,6 +802,7 @@ export interface ProjectionStoreV2Shape {
   >;
   readonly listThreadTopics: (
     threadId: ThreadId,
+    beforeOrdinal?: number,
   ) => Effect.Effect<readonly OrchestrationV2TopicCapsule[], ProjectionStoreV2Error>;
   readonly getTopicById: (
     threadId: ThreadId,
@@ -7857,8 +7858,23 @@ ON CONFLICT(thread_id,topic_id) DO UPDATE SET status=excluded.status,latest_run_
     const decodeTopics = Schema.decodeUnknownEffect(
       Schema.fromJsonString(OrchestrationV2TopicCapsule),
     );
-    const listThreadTopics = (threadId: ThreadId) =>
-      sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_topics WHERE thread_id=${threadId} ORDER BY latest_run_ordinal DESC`.pipe(
+    // A silent wake can advance an old topic past /clear. Any earlier member proves
+    // its first run predates the boundary, even outside the command's recent runs.
+    const listThreadTopics = (threadId: ThreadId, beforeOrdinal?: number) =>
+      sql<PayloadRow>`
+        SELECT payload_json FROM orchestration_v2_projection_topics
+        WHERE thread_id = ${threadId}
+        ${
+          beforeOrdinal === undefined
+            ? sql``
+            : sql`AND (latest_run_ordinal < ${beforeOrdinal} OR topic_id IN (
+                SELECT json_extract(payload_json, '$.topicId')
+                FROM orchestration_v2_projection_runs
+                WHERE thread_id = ${threadId} AND ordinal < ${beforeOrdinal}
+              ))`
+        }
+        ORDER BY latest_run_ordinal DESC
+      `.pipe(
         Effect.flatMap((rows) => Effect.forEach(rows, (row) => decodeTopics(row.payload_json))),
         Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
       );

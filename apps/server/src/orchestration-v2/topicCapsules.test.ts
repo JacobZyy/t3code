@@ -224,6 +224,22 @@ it("grounds background notifications in the creator even before the capsule is s
 it("removes credentials and markup before summarizing or naming topics", () => {
   expect(redactContextCredentials("text=token%3D%22mock-value%22")).toBe("text=token%3D[withheld]");
   expect(redactContextCredentials("token%3Dsecret")).toBe("token%3D[withheld]");
+  for (const prefix of ["%3F", "%26", "%23", "%20", "%0a", "%0D", "%22", "%27", "%28", "%3b"]) {
+    expect(redactContextCredentials(prefix + "token%3Dsecret")).toBe(prefix + "token%3D[withheld]");
+  }
+  expect(redactContextCredentials("notoken%3Dsecret")).toBe("notoken%3Dsecret");
+  expect(redactContextCredentials("打开[链接](https://x?token=abc)查看详情。")).toBe(
+    "打开[链接](https://x?token=[withheld])查看详情。",
+  );
+  expect(redactContextCredentials("[a](https://x?token=abc)[b](https://y?auth=def)")).toBe(
+    "[a](https://x?token=[withheld])[b](https://y?auth=[withheld])",
+  );
+  expect(redactContextCredentials("[link](https://x?token=a(b)c)more")).toBe(
+    "[link](https://x?token=[withheld])more",
+  );
+  expect(redactContextCredentials("(see https://x?token=abc)")).toBe(
+    "(see https://x?token=[withheld])",
+  );
   expect(redactContextCredentials("?token=)mock-secret")).toBe("?token=[withheld]");
   expect(redactContextCredentials("?token=a)b(c))")).toBe("?token=[withheld])");
   expect(redactContextCredentials("[link](https://x?token=abc)")).toBe(

@@ -3625,7 +3625,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedMessage.scheduledTaskId === undefined &&
         isAssistantCoordinatorThreadId(threadId)
       ) {
-        for (const older of yield* projectionStore.listThreadTopics(threadId)) {
+        for (const older of yield* projectionStore.listThreadTopics(threadId, ordinal)) {
           if (older.status !== "excluded" && older.id !== startingRun.topicId)
             topicEvents.push({
               threadId,
@@ -8589,7 +8589,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const topics = newThread
           ? []
           : needsLookup || fresh
-            ? yield* projectionStore.listThreadTopics(thread.id).pipe(mapDispatchError(command))
+            ? yield* projectionStore
+                .listThreadTopics(thread.id, fresh ? created.payload.ordinal : undefined)
+                .pipe(mapDispatchError(command))
             : thread.activeTopicId
               ? yield* projectionStore.getTopicById(thread.id, thread.activeTopicId).pipe(
                   Effect.map((t) => (t ? [t] : [])),

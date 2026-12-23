@@ -5120,6 +5120,7 @@ it.effect(
           },
           dispatchMode: { type: "queue_after_active" },
         });
+        yield* dispatch("continuing schedule", true, false, ScheduledTaskId.make("later"));
         yield* dispatch("Continue", true, false);
         assert.isUndefined(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicId,
@@ -5129,6 +5130,7 @@ it.effect(
           "scheduled fresh",
           "queued fresh",
           "late wake",
+          "continuing schedule",
           "Continue",
         ]) {
           if (message !== "busy")
@@ -5160,16 +5162,21 @@ it.effect(
         }
         yield* worker.drain();
         const final = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(
-          (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === active)?.status,
-          "excluded",
-        );
+        const finalTopics = yield* orchestrator.listThreadTopics(threadId);
+        assert.equal(finalTopics.find((t) => t.id === active)?.status, "excluded");
         assert.notInclude(classified, "scheduled fresh");
-        assert.equal(final.runs.at(-4)?.topicRouting, "silent");
-        assert.isDefined(final.runs.at(-3)?.topicId);
-        assert.equal(final.runs.at(-2)?.topicId, active);
-        assert.isTrue(final.runs.at(-2)?.excludedFromContext);
-        assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-3)?.topicId);
+        assert.equal(final.runs.at(-5)?.topicRouting, "silent");
+        assert.isDefined(final.runs.at(-4)?.topicId);
+        assert.equal(final.runs.at(-3)?.topicId, active);
+        assert.isTrue(final.runs.at(-3)?.excludedFromContext);
+        const scheduled = final.runs.at(-2)!;
+        assert.equal(scheduled.status, "completed");
+        assert.isNotTrue(scheduled.excludedFromContext);
+        assert.notEqual(scheduled.topicId, final.runs.at(-4)?.topicId);
+        const scheduledTopic = finalTopics.find((t) => t.id === scheduled.topicId);
+        assert.isDefined(scheduledTopic);
+        assert.notEqual(scheduledTopic?.status, "excluded");
+        assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-4)?.topicId);
         yield* send("Continue from topic", undefined, undefined, false, final.thread.activeTopicId);
         assert.include(deliveredTurns.at(-1)!.message.text, "summary:");
         assert.include(deliveredTurns.at(-1)!.message.text, "chain_items:");

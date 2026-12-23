@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import {
   ComposerContextId,
+  EnvironmentId,
   MessageId,
   ProjectId,
   RunId,
@@ -10,6 +11,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TopicCapsule,
 } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import type { AssistantTopicInput } from "@t3tools/provider-core/server/textGeneration";
 import * as Effect from "effect/Effect";
@@ -100,11 +102,11 @@ it.effect(
     Effect.gen(function* () {
       const calls: AssistantTopicInput[] = [];
       const commands: DispatchCommand[] = [];
-      const route = (silent = false) =>
+      const route = (silent = false, text = message.text) =>
         routeAssistantTopic(
           projection.thread,
           silent ? { ...run, topicRouting: "silent" } : run,
-          message,
+          { ...message, text },
           "/tmp",
           {
             getTurnItem: () => Effect.succeed(null),
@@ -134,9 +136,9 @@ it.effect(
           },
           (input) => {
             calls.push(input);
-            return calls.length === 1
-              ? Effect.succeed({ decision: "existing", topicId: topic.id })
-              : Effect.never;
+            return calls.length === 2
+              ? Effect.never
+              : Effect.succeed({ decision: "existing", topicId: topic.id });
           },
         );
       yield* route(true);
@@ -156,6 +158,21 @@ it.effect(
       yield* TestClock.adjust("12 seconds");
       yield* Fiber.join(fiber);
       expect(commands[1]).toMatchObject({ topic: { title: "Topic", titleLocked: false } });
+      for (const text of ["https://x?token=mock-value", "https://x?a=1&token=secret"]) {
+        const citation = serializeAssistantCitation({
+          version: 1,
+          environmentId: EnvironmentId.make("local"),
+          threadId,
+          messageId,
+          text,
+          start: 0,
+          end: text.length,
+          prefix: "",
+          suffix: "",
+        });
+        yield* route(false, citation);
+        expect(calls.at(-1)?.message).toBe(citation.replace(/mock-value|secret/u, "[withheld]"));
+      }
       expect(recalledTopic(excluded)).toBe("");
       expect(recalledTopic({ ...topic, status: "active" })).toContain("Check inventory");
     }),
