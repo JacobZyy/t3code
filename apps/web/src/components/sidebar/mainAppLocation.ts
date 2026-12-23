@@ -183,3 +183,9 @@ export function useCloseAppModal() {
     router.history.go(-(steps + 1));
   };
 }
+
+export const unscopedSettingsSearch = {
+  project: undefined,
+  machine: undefined,
+  checkout: undefined,
+};

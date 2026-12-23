@@ -48,7 +48,7 @@ import { BugStorySidebar } from "./jtao/BugStorySidebar";
 import { JtaoSidebar } from "./jtao/JtaoSidebar";
 import { AppNavigationRail, useAppSidebarMode } from "./sidebar/AppNavigationRail";
 import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { isAppModalPage, unscopedSettingsSearch } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -320,7 +320,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
-        void router.navigate({ to: "/settings" });
+        void router.navigate({ to: "/settings", search: unscopedSettingsSearch });
     }),
   ];
   return () => {

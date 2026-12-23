@@ -13,6 +13,22 @@ import {
 } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
+const cloud = vi.hoisted(() => ({
+  configured: vi.fn(() => false),
+  auth: vi.fn(() => ({ isLoaded: true, isSignedIn: false })),
+  openSignIn: vi.fn(),
+}));
+vi.mock(import("../cloud/publicConfig"), async (original) => ({
+  ...(await original()),
+  hasCloudPublicConfig: cloud.configured,
+}));
+vi.mock(import("@clerk/react"), async (original) => ({
+  ...(await original()),
+  useAuth: cloud.auth as never,
+  useClerk: (() => ({ status: "ready", openSignIn: cloud.openSignIn })) as never,
+  UserButton: (() => <button type="button">Account</button>) as never,
+}));
+
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
@@ -50,7 +66,17 @@ describe("board navigation", () => {
       Array.from(screen.container.querySelectorAll("[data-testid^='nav-rail-']"), (item) =>
         item.getAttribute("data-testid"),
       ),
-    ).toEqual(["nav-rail-assistant", "nav-rail-jtao", "nav-rail-bugs", "nav-rail-home"]);
+    ).toEqual([
+      "nav-rail-assistant",
+      "nav-rail-jtao",
+      "nav-rail-bugs",
+      "nav-rail-home",
+      "nav-rail-usage",
+      "nav-rail-settings",
+    ]);
+    const settings = screen.getByTestId("nav-rail-settings");
+    expect(settings.element().querySelector(".bg-warning")).toBeNull();
+    expect(cloud.auth).not.toHaveBeenCalled();
     const home = screen.getByTestId("nav-rail-home");
     const workItems = screen.getByTestId("nav-rail-jtao");
     const bugs = screen.getByTestId("nav-rail-bugs");
@@ -70,6 +96,8 @@ describe("board navigation", () => {
     expect(main.element().getBoundingClientRect().left).toBeGreaterThan(48);
     await toggle.click();
     await expect.element(filters).not.toBeVisible();
+    await expect.element(settings).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Local Mode" })).toBeVisible();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     expect(home.element().getBoundingClientRect()).toMatchObject({ x, y });
     expect(main.element().getBoundingClientRect().left).toBe(48);
@@ -116,6 +144,29 @@ describe("board navigation", () => {
     await toggle.click();
   });
 
+  it("keeps the sync badge with the signed-out prompt and the signed-in account", async () => {
+    await page.viewport(1280, 800);
+    cloud.configured.mockReturnValue(true);
+    using _reset = {
+      [Symbol.dispose]() {
+        cloud.configured.mockReset();
+        cloud.auth.mockReset();
+        cloud.openSignIn.mockReset();
+      },
+    };
+    {
+      await using screen = await render(<NavigationLayout />);
+      const signIn = screen.getByRole("button", { name: "Sign in to T3 Connect" });
+      await signIn.click();
+      expect(cloud.openSignIn).toHaveBeenCalledOnce();
+      await expect.element(screen.getByRole("status", { name: /jtao/i })).toBeVisible();
+    }
+    cloud.auth.mockReturnValue({ isLoaded: true, isSignedIn: true });
+    await using screen = await render(<NavigationLayout />);
+    await expect.element(screen.getByRole("button", { name: "Account" })).toBeVisible();
+    await expect.element(screen.getByRole("status", { name: /jtao/i })).toBeVisible();
+  });
+
   it("closes the mobile navigation sheet after switching and lets each view reopen it", async () => {
     await page.viewport(375, 800);
     await using screen = await render(<NavigationLayout />);
@@ -143,6 +194,16 @@ describe("board navigation", () => {
         expect(screen.router!.state.location.search).toEqual({ filter: "running" });
       }
     }
+    await page.viewport(375, 320);
+    await toggle.click();
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByRole("status", { name: /jtao/i })).toBeVisible();
+    await sheet.getByRole("button", { name: "Local Mode" }).click();
+    await expect.element(sheet).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Providers" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Connections" }).click();
+    await expect.element(sheet).not.toBeInTheDocument();
+    expect(screen.router!.state.location.href).toBe("/settings/connections");
   });
 });
 

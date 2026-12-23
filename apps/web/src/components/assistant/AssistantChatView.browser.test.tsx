@@ -280,9 +280,10 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   expect(
     sidebar.element().closest("[data-slot=sidebar]")?.getAttribute("data-collapsible-mode"),
   ).toBe("icon");
-  const settings = sidebar.getByRole("button", { name: "Settings" });
+  const settings = screen.getByTestId("nav-rail-settings");
   await expect.element(settings).toBeVisible();
-  expect(settings.element().closest("[data-slot=sidebar-footer]")).not.toBeNull();
+  expect(settings.element().closest("[data-slot=app-navigation-rail]")).not.toBeNull();
+  expect(sidebar.element().querySelector("[data-slot=sidebar-footer]")).not.toBeVisible();
   await expect
     .element(sidebar.getByText(/^(Settled|Archived|Active Projects|Global Inbox)/))
     .not.toBeInTheDocument();
@@ -294,10 +295,9 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(sideRow).not.toBeInTheDocument();
   expect(router.state.location.search).toEqual({ project: frontendKey });
   const sidebarToggle = screen.getByRole("button", { name: "Toggle main sidebar" });
-  const footerButton = settings.element();
   const brand = sidebar.getByRole("link", { name: "JTao Code home" }).element();
   await sidebarToggle.click();
-  expect(footerButton).not.toBeVisible();
+  await expect.element(settings).toBeVisible();
   expect(brand).not.toBeVisible();
   await screen.getByTestId("nav-rail-jtao").click();
   await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
@@ -345,6 +345,8 @@ it("hydrates even an unselected coordinator's outline by default and keeps the p
   await expect.element(sideRow).not.toBeInTheDocument();
   await expectCoordinatorPrompt(coordinator.id);
   expect(router.state.location.search).toEqual({ project });
+  await settings.click();
+  await vi.waitFor(() => expect(router.state.location.href).toBe("/settings/general"));
 });
 
 it("filters project children, reveals matching other sessions and opens linked work in a split view and replies to the coordinator", async () => {

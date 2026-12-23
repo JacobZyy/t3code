@@ -1,8 +1,24 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BotIcon, BugIcon, GitForkIcon, HomeIcon, type LucideIcon } from "lucide-react";
+import {
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  BotIcon,
+  BugIcon,
+  GitForkIcon,
+  HomeIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { memo, useEffect, type ReactNode } from "react";
 
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { hasMcpFailuresAtom } from "../../state/presentation";
+import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
+import { readIssueListPreferences } from "../issue/issueListPreferences";
+import { IssueGlyph } from "../issue/issuePresentation";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { cn } from "~/lib/utils";
 import {
   isAssistantPath,
@@ -29,7 +45,9 @@ import {
 import { useActiveSessionRepoContext } from "../jtao/useT3JtaoBridge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
-import { getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
+import { unscopedSettingsSearch, getAppModalReturnHref, isAppModalPage } from "./mainAppLocation";
+
+import { RailAccount } from "./RailAccount";
 
 export type AppSidebarMode = "home" | "assistant" | "jtao" | "bugs";
 
@@ -77,16 +95,73 @@ function jtaoDotClass(tone: "blocked" | "warning" | "running" | "waiting"): stri
   }
 }
 
-function buildJtaoTooltip(counts: typeof EMPTY_OVERVIEW_COUNTS, connection: string): string {
-  if (connection === "unavailable") return "jtao 工单（服务未就绪）";
+function buildJtaoTooltip(
+  counts: typeof EMPTY_OVERVIEW_COUNTS,
+  connection: string,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (connection === "unavailable") return gt`jtao work items (service unavailable)`;
   const parts: string[] = [];
-  if (counts.running > 0) parts.push(`执行中 ${counts.running}`);
-  if (counts.blocked > 0) parts.push(`阻塞 ${counts.blocked}`);
-  if (counts.mergePending > 0) parts.push(`待合入 ${counts.mergePending}`);
-  if (counts.waiting > 0) parts.push(`等待 ${counts.waiting}`);
-  if (parts.length > 0) return `jtao 工单 · ${parts.join(" · ")}`;
-  if (counts.total > 0) return `jtao 工单（共 ${counts.total} 单）`;
-  return "jtao 工单";
+  if (counts.running > 0) parts.push(gt`Running · ${{ count: counts.running }}`);
+  if (counts.blocked > 0) parts.push(gt`Blocked · ${{ count: counts.blocked }}`);
+  if (counts.mergePending > 0) parts.push(gt`Pending merge · ${{ count: counts.mergePending }}`);
+  if (counts.waiting > 0) parts.push(gt`Waiting · ${{ count: counts.waiting }}`);
+  if (parts.length > 0) return gt`jtao work items · ${{ summary: parts.join(" · ") }}`;
+  if (counts.total > 0) return gt`jtao work items · Total ${{ total: counts.total }}`;
+  return gt`jtao work items`;
+}
+
+function RailUtilities() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const pullRequestsSupported = usePullRequestsSupported();
+  const issuesSupported = useIssuesSupported();
+  const [hiddenEntries] = useHiddenNavigationEntries();
+
+  return (
+    <>
+      {pullRequestsSupported && !hiddenEntries.includes("pullRequests") && (
+        <RailButton
+          item="pull-requests"
+          label={gt`Pull requests`}
+          icon={PullRequestGlyph.pullRequest}
+          onClick={() =>
+            void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() })
+          }
+        />
+      )}
+      {issuesSupported && !hiddenEntries.includes("issues") && (
+        <RailButton
+          item="issues"
+          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+          icon={IssueGlyph.issue}
+          onClick={() => void navigate({ to: "/issues", search: readIssueListPreferences() })}
+        />
+      )}
+      {!hiddenEntries.includes("usage") && (
+        <RailButton
+          item="usage"
+          label={gt`Usage`}
+          icon={ChartNoAxesColumnIcon}
+          onClick={() => void navigate({ to: "/usage" })}
+        />
+      )}
+      <RailButton
+        item="settings"
+        label={gt`Settings`}
+        icon={SettingsIcon}
+        onClick={() => void navigate({ to: "/settings", search: unscopedSettingsSearch })}
+      >
+        {hasMcpFailures && (
+          <span
+            aria-hidden
+            className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+          />
+        )}
+      </RailButton>
+    </>
+  );
 }
 
 function RailButton({
@@ -98,10 +173,10 @@ function RailButton({
   onClick,
   children,
 }: {
-  readonly item: AppSidebarMode;
+  readonly item: AppSidebarMode | "pull-requests" | "issues" | "usage" | "settings";
   readonly label: string;
   readonly tooltip?: string;
-  readonly active: boolean;
+  readonly active?: boolean;
   readonly icon: LucideIcon;
   readonly onClick: () => void;
   readonly children?: ReactNode;
@@ -146,7 +221,7 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
   const sessionContext = useActiveSessionRepoContext();
   const counts = snapshot?.counts ?? EMPTY_OVERVIEW_COUNTS;
   const indicatorTone = resolveRailIndicatorTone(counts);
-  const jtaoTooltip = buildJtaoTooltip(counts, connection);
+  const jtaoTooltip = buildJtaoTooltip(counts, connection, gt);
   const bugLabel = gt`Feishu Bug Governance`;
   const bugCounts = bugs.snapshot?.counts;
   const bugTooltip = bugCounts
@@ -194,36 +269,14 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
     void navigate({ href: readLastBugsHref() });
   };
 
-  const connectionDotClass =
-    connection === "live"
-      ? "bg-success"
-      : connection === "unavailable"
-        ? "bg-muted-foreground/35"
-        : connection === "error"
-          ? "bg-destructive"
-          : connection === "connecting"
-            ? "bg-warning animate-pulse"
-            : "bg-muted-foreground/30";
-
-  const connectionLabel =
-    connection === "live"
-      ? "jtao 实时同步中"
-      : connection === "connecting"
-        ? "jtao 连接中…"
-        : connection === "error"
-          ? "jtao 断线重连中…"
-          : connection === "unavailable"
-            ? "jtao 服务未就绪"
-            : "jtao 待机（点击图标连接）";
-
   return (
     <div
       data-slot="app-navigation-rail"
       role="group"
       aria-label={gt`Switch main views`}
-      className="flex w-12 shrink-0 flex-col items-center border-r border-sidebar-border/70 bg-sidebar-control-surface/30 px-1.5 pt-1.5 pb-2.5 select-none"
+      className="flex w-12 shrink-0 overflow-y-auto [scrollbar-width:none] flex-col items-center border-r border-sidebar-border/70 bg-sidebar-control-surface/30 px-1.5 pt-1.5 pb-2.5 select-none"
     >
-      <div className="flex flex-col items-center gap-1.5">
+      <div className="flex shrink-0 flex-col items-center gap-1.5">
         <RailButton
           item="assistant"
           label={gt`Assistant`}
@@ -285,7 +338,7 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
         </RailButton>
       </div>
 
-      <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+      <div className="mt-auto flex shrink-0 flex-col items-center gap-1.5 pt-2">
         <RailButton
           item="home"
           label={gt`Sessions (Home)`}
@@ -293,19 +346,9 @@ export const AppNavigationRail = memo(function AppNavigationRail(props: {
           icon={HomeIcon}
           onClick={handleSelectHome}
         />
-        <SharedTooltipTrigger
-          side="right"
-          label={connectionLabel}
-          render={
-            <span
-              role="status"
-              aria-label={connectionLabel}
-              className="flex size-7 items-center justify-center rounded-md"
-            />
-          }
-        >
-          <span className={cn("size-2 rounded-full", connectionDotClass)} />
-        </SharedTooltipTrigger>
+        <div className="my-0.5 h-px w-6 bg-sidebar-border" />
+        <RailUtilities />
+        <RailAccount connection={connection} />
       </div>
     </div>
   );

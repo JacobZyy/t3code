@@ -1531,13 +1531,15 @@ it("keeps bug navigation and selection separate from work items", async () => {
   await expect.element(bugHeading).toHaveFocus();
   expect(router.state.location.search).toEqual({ mode: "bugs", bug: BUG.id });
 
-  await act(() => router.navigate({ to: "/settings" }));
+  await screen.getByTestId("nav-rail-settings").click();
+  expect(router.state.location.href).toBe("/settings");
   await expect.element(bugs).toHaveAttribute("aria-pressed", "true");
   await workItems.click();
   await expect.element(workItems).toHaveAttribute("aria-pressed", "true");
   await expect.element(screen.getByTestId("jtao-sidebar")).toBeVisible();
   await expect.element(sidebar).not.toBeInTheDocument();
   expect(router.state.location.href).toBe("/jtao");
+  await expect.element(screen.getByTestId("nav-rail-usage")).toBeVisible();
 
   await home.click();
   await expect.element(home).toHaveAttribute("aria-pressed", "true");
