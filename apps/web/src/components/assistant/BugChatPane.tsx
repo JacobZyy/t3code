@@ -59,7 +59,7 @@ export function BugChatPane({ thread }: { thread: ScopedThreadRef }) {
           {dialog === "resolve" && !card.assistOnly && (
             <BugResolveDialog
               card={card}
-              cachedFields={snapshot.resolveFieldsByProject?.[card.meegleProjectKey]}
+              key={`${card.id}:${card.meegleProjectKey}:${card.meegleWorkItemId}`}
               sourceColumnLabel={label}
               canResolve={canOperate && isResolvable(card)}
               onClose={close}

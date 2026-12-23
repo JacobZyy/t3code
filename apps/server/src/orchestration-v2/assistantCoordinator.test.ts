@@ -124,6 +124,10 @@ it("keeps bug investigation read-only and routes fixes to Solo on follow-up turn
     { project, subagents: [], snapshot: overview(item("fix", { originSessionId: threadId })) },
   );
   assert.include(prompt, "<t3_bug_investigation>");
+  assert.match(
+    prompt,
+    /rootCauseDraft and solutionDraft independently.*evidence-backed.*unknown draft blank.*Only a human/,
+  );
   assert.notInclude(prompt, "<t3_assistant_coordinator>");
   assert.notInclude(prompt, "delegate_task");
   assert.match(prompt, /read-only.*bug_get.*bug_record_triage/);

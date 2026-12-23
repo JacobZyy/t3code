@@ -10,7 +10,7 @@ import {
 import type {
   BugDetailResponse,
   BugOverviewSnapshot,
-  BugResolveFieldsResponse,
+  BugCard,
   BugResolveFieldSpec,
 } from "./bugTypes";
 
@@ -26,13 +26,11 @@ export interface BugStoreState {
 const initialState: BugStoreState = { snapshot: null, connection: "idle", error: null };
 let state = initialState;
 const listeners = new Set<() => void>();
-const resolveFieldCache = new Map<string, BugResolveFieldsResponse>();
 const bugDetailCache = new Map<string, BugDetailResponse>();
 export const directBugImages = new Set<string>();
 let cacheGeneration = 0;
 function clearBugCaches() {
   cacheGeneration++;
-  resolveFieldCache.clear();
   bugDetailCache.clear();
   directBugImages.clear();
 }
@@ -136,56 +134,82 @@ export function useBugOverview(enabled = true): BugStoreState {
   );
 }
 
+// Match jtao-bridge's IdentifyResolveTextFields before sending only unfinished extras.
+function additionalFields(fields: readonly BugResolveFieldSpec[]) {
+  const keys = new Set<string>();
+  let cause = false;
+  let solution = false;
+  const extras = [];
+  for (const field of fields) {
+    if (!field?.fieldKey?.trim() || keys.has(field.fieldKey) || !field.fieldType) return;
+    keys.add(field.fieldKey);
+    if (field.fieldType === "multi-text") {
+      const name = field.fieldName + " " + field.fieldKey;
+      const isCause = /原因|(^|[^a-z])root[ _-]*cause([^a-z]|$)/i.test(name);
+      const isSolution = /方案|(^|[^a-z])solution([^a-z]|$)/i.test(name);
+      if (isCause && isSolution) return;
+      if (isCause) {
+        if (cause) return;
+        cause = true;
+        continue;
+      }
+      if (isSolution) {
+        if (solution) return;
+        solution = true;
+        continue;
+      }
+    }
+    if (field.required === false) continue;
+    if (["tree-select", "select", "radio"].includes(field.fieldType) && !field.options?.length)
+      return;
+    extras.push(field);
+  }
+  return cause && solution ? extras : undefined;
+}
+
 interface ResolveFieldState {
   readonly fields: readonly BugResolveFieldSpec[];
   readonly targetStateName?: string | undefined;
-  readonly request?: "load" | "refresh";
+  readonly loading?: boolean;
   readonly error?: string;
 }
 
-export function useBugResolveFields(
-  bugId: string,
-  projectKey: string,
-  cachedFields: readonly BugResolveFieldSpec[] | undefined,
-) {
-  const [result, setResult] = useState<ResolveFieldState>(() => {
-    const cached = resolveFieldCache.get(projectKey);
-    if (cached?.bugId === bugId) return cached;
-    if (cached) {
-      // Field definitions are shared across the project, but current values belong to one issue.
-      return { fields: cached.fields.map(({ currentValue: _, ...spec }) => spec) };
-    }
-    return cachedFields ? { fields: cachedFields } : { fields: [], request: "load" };
-  });
-  const { request, fields, targetStateName } = result;
+export function useBugResolveFields({ id, meegleWorkItemId, meegleProjectKey }: BugCard) {
+  const initial: ResolveFieldState =
+    meegleWorkItemId && !meegleProjectKey
+      ? { fields: [], error: "" }
+      : { fields: [], loading: Boolean(meegleWorkItemId) };
+  const [result, setResult] = useState(initial);
+  const { loading } = result;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the bridge request when this dialog closes or changes projects.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel issue-specific discovery when the dialog closes.
   useEffect(() => {
-    if (!request) return;
+    if (!loading) return;
     const controller = new AbortController();
     const { signal } = controller;
-    function fail(error: string) {
-      if (!signal.aborted) setResult({ fields, targetStateName, error });
-    }
-    void fetchBugResolveFields(bugId, signal, { refresh: request === "refresh" }).then(
-      (response) => {
+    void fetchBugResolveFields(id, signal)
+      .then((response) => {
         if (signal.aborted) return;
-        if (!response.ok) return fail("");
-        const data = { ...response, fields: response.fields ?? [] };
-        if (projectKey) resolveFieldCache.set(projectKey, data);
-        setResult(data);
-      },
-      (cause: unknown) => fail(cause instanceof Error ? cause.message : String(cause)),
-    );
+        const fields =
+          response.ok && response.bugId === id && Array.isArray(response.fields)
+            ? additionalFields(response.fields)
+            : undefined;
+        setResult(
+          fields
+            ? { fields, targetStateName: response.targetStateName }
+            : { fields: [], error: "" },
+        );
+      })
+      .catch((cause: unknown) => {
+        if (!signal.aborted)
+          setResult({ fields: [], error: cause instanceof Error ? cause.message : String(cause) });
+      });
     return () => controller.abort();
-  }, [bugId, projectKey, request, fields, targetStateName]);
+  }, [id, loading]);
 
   return {
-    fields,
-    targetStateName,
-    loading: Boolean(request),
-    error: result.error,
-    refresh: () => setResult({ fields, targetStateName, request: "refresh" }),
+    ...result,
+    refresh: () => setResult(initial),
   };
 }
 

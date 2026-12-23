@@ -449,9 +449,8 @@ export function JtaoBugKanbanBoard({
         )}
         {dialog?.kind === "resolve" && selectedCard && !selectedCard.assistOnly && sourceColumn && (
           <BugResolveDialog
-            key={`${selectedCard.id}:${selectedCard.meegleProjectKey}`}
+            key={`${selectedCard.id}:${selectedCard.meegleProjectKey}:${selectedCard.meegleWorkItemId}`}
             card={selectedCard}
-            cachedFields={snapshot?.resolveFieldsByProject?.[selectedCard.meegleProjectKey]}
             sourceColumnLabel={m(sourceColumn.label)}
             canResolve={canOperate && isResolvable(selectedCard)}
             onClose={() => setDialog(null)}

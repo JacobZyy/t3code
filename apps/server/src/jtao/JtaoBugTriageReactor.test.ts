@@ -198,7 +198,9 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
       });
       expect(commands[1]).toMatchObject({
         type: "message.dispatch",
-        text: expect.stringContaining("bug_record_triage"),
+        text: expect.stringMatching(
+          /bug_record_triage 分别记录有证据支持的.*rootCauseDraft.*solutionDraft.*留空.*只有人工/,
+        ),
         dispatchMode: { type: "start_immediately" },
       });
       for (const [response, message] of [

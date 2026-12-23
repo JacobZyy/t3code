@@ -1116,6 +1116,68 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
       testCase.setup.assistantCoordinator || testCase.setup.bugInvestigation
         ? [
             ...base.nativeTools,
+            ...(testCase.setup.bugInvestigation
+              ? [
+                  {
+                    name: "bug_get",
+                    description: "Show a bug by local ID or Meegle work item ID.",
+                    input_schema: {
+                      type: "object" as const,
+                      required: ["id"],
+                      properties: {
+                        id: { type: "string" },
+                        live: { type: "boolean" },
+                        withComments: { type: "boolean" },
+                      },
+                      additionalProperties: false,
+                    },
+                  },
+                  {
+                    name: "bug_record_triage",
+                    description:
+                      "Save local findings without dispatch or external writes. Only humans can resolve bugs.",
+                    input_schema: {
+                      type: "object" as const,
+                      required: ["bugId", "boundaryVerdict"],
+                      properties: {
+                        bugId: { type: "string" },
+                        boundaryVerdict: {
+                          type: "string",
+                          enum: [
+                            "in_scope_frontend",
+                            "out_of_scope_backend",
+                            "needs_human",
+                            "unknown",
+                          ],
+                        },
+                        rootCauseDraft: { type: "string" },
+                        solutionDraft: { type: "string" },
+                        triageSummary: { type: "string" },
+                        boundaryReason: { type: "string" },
+                        evidenceRefs: { type: "array", items: { type: "string" } },
+                        decisionQuestions: { type: "array", items: { type: "string" } },
+                        matchedRepos: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            required: ["name"],
+                            properties: {
+                              name: { type: "string" },
+                              workspaceRoot: { type: "string" },
+                              branch: { type: "string" },
+                              repoRole: { type: "string" },
+                              reason: { type: "string" },
+                            },
+                          },
+                        },
+                        handoffDraft: { type: "string" },
+                        columnStatus: { type: "string" },
+                      },
+                      additionalProperties: false,
+                    },
+                  },
+                ]
+              : []),
             {
               name: "workflow_work_create",
               description: "Create a JTAO work item for the current project.",

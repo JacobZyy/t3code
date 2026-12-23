@@ -368,12 +368,19 @@ export function BugDetailDialog({
   }
   const decisionQuestions = [...new Set(card.decisionQuestions)];
   const canRetriage = canOperate && card.columnStatus !== "resolved";
+  const legacyResolution =
+    card.columnStatus === "resolved" &&
+    !card.rootCauseFinal &&
+    !card.solutionFinal &&
+    card.resolutionReasonFinal;
   const hasTriage =
     card.evidenceRefs.length > 0 ||
     card.triageSummary ||
     card.boundaryReason ||
     decisionQuestions.length > 0 ||
-    card.resolutionReasonFinal ||
+    card.rootCauseFinal ||
+    card.solutionFinal ||
+    legacyResolution ||
     card.externalSyncError;
 
   async function retriage() {
@@ -571,12 +578,28 @@ export function BugDetailDialog({
                     ))}
                   </ul>
                 )}
-                {card.resolutionReasonFinal && (
+                {card.rootCauseFinal && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      <T>Root cause</T>
+                    </p>
+                    <p className="whitespace-pre-wrap">{card.rootCauseFinal}</p>
+                  </div>
+                )}
+                {card.solutionFinal && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      <T>Solution</T>
+                    </p>
+                    <p className="whitespace-pre-wrap">{card.solutionFinal}</p>
+                  </div>
+                )}
+                {legacyResolution && (
                   <div>
                     <p className="text-xs text-muted-foreground">
                       <T>Resolution reason</T>
                     </p>
-                    <p className="whitespace-pre-wrap">{card.resolutionReasonFinal}</p>
+                    <p className="whitespace-pre-wrap">{legacyResolution}</p>
                   </div>
                 )}
                 {card.externalSyncError && (

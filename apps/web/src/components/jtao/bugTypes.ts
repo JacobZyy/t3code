@@ -54,7 +54,6 @@ export interface BugProjectConfig {
   readonly apiClientPaths: readonly string[];
   readonly deliveryMode: BugDeliveryMode;
   readonly meegleBugType: string;
-  readonly meegleResolveFieldKey: string;
   readonly meegleRoleHints?: readonly string[];
   readonly meegleSimpleName?: string;
   readonly meegleStoryId?: string;
@@ -158,8 +157,11 @@ export interface BugCard {
   readonly handoffDraft: string;
   readonly decisionQuestions: readonly string[];
   readonly verifyGuide: string;
-  readonly resolutionReasonDraft: string;
-  readonly resolutionReasonFinal: string;
+  readonly rootCauseDraft: string;
+  readonly solutionDraft: string;
+  readonly rootCauseFinal: string;
+  readonly solutionFinal: string;
+  readonly resolutionReasonFinal?: string;
   readonly externalSyncStatus: BugExternalSyncStatus;
   readonly externalSyncError: string;
   readonly workspaceRoot: string;
@@ -317,7 +319,8 @@ export interface BugResolveFieldsResponse {
 
 export interface BugResolveRequest {
   readonly bugId: string;
-  readonly resolutionReason: string;
+  readonly rootCause: string;
+  readonly solution: string;
   readonly transitionId?: string;
   readonly fields?: Array<{ readonly fieldKey: string; readonly fieldValue: string }>;
   readonly replyInChat: boolean;

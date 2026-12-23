@@ -45,7 +45,6 @@ function resolutionField(field: BugResolveFieldSpec) {
   return {
     ...field,
     required: field.required !== false,
-    text: fieldType === "multi-text" || fieldType === "text",
     cascading,
     options,
     leaves: selectable ? (cascading ? leafOptions(options) : options) : undefined,
@@ -146,16 +145,54 @@ function ResolutionField({
   );
 }
 
+function ResolutionText({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const [touched, setTouched] = useState(false);
+  const missing = touched && !value.trim();
+  return (
+    <div className="grid grid-cols-1 gap-1.5">
+      <Label htmlFor={id}>
+        {label}
+        <RequiredMark />
+      </Label>
+      <Textarea
+        id={id}
+        required
+        rows={3}
+        disabled={disabled}
+        value={value}
+        onBlur={() => setTouched(true)}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? id + "-hint" : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {missing && (
+        <p id={id + "-hint"} className="text-xs text-destructive-foreground">
+          <T>This field is required.</T>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function BugResolveDialog({
   card,
-  cachedFields,
   sourceColumnLabel,
   canResolve,
   onClose,
   onResolved,
 }: {
   readonly card: BugCard;
-  readonly cachedFields: readonly BugResolveFieldSpec[] | undefined;
   readonly sourceColumnLabel: string;
   readonly canResolve: boolean;
   readonly onClose: () => void;
@@ -164,8 +201,11 @@ export function BugResolveDialog({
   const gt = useGT();
   const formId = useId();
   const retry = card.externalSyncStatus === "sync_failed";
-  const [reason, setReason] = useState(
-    (retry && card.resolutionReasonFinal) || card.resolutionReasonDraft,
+  const [rootCause, setRootCause] = useState(
+    (retry && card.rootCauseFinal) || card.rootCauseDraft || "",
+  );
+  const [solution, setSolution] = useState(
+    (retry && card.solutionFinal) || card.solutionDraft || "",
   );
   const {
     loading,
@@ -173,9 +213,8 @@ export function BugResolveDialog({
     targetStateName,
     error: fieldsError,
     refresh,
-  } = useBugResolveFields(card.id, card.meegleProjectKey, cachedFields);
+  } = useBugResolveFields(card);
   const [edits, setEdits] = useState(() => new Map<string, string>());
-  const [reasonTouched, setReasonTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [transitionId, setTransitionId] = useState("");
   const [replyInChat, setReplyInChat] = useState(false);
@@ -183,18 +222,18 @@ export function BugResolveDialog({
   const [error, setError] = useState<string | null>(null);
   const canReply = card.sourceType === "lark_im" && card.sourceMessageId !== "";
   const hasFeishuIssue = Boolean(card.meegleWorkItemId);
-  const specs = fields.map(resolutionField).filter((field) => !field.text || field.required);
-  const primaryTextField = specs.find((field) => field.text);
-  const inputs = specs.map((field) => {
-    if (field === primaryTextField) return { field, value: reason };
+  const inputs = fields.map(resolutionField).map((field) => {
     const current = typeof field.currentValue === "string" ? field.currentValue : "";
     const value = edits.get(field.fieldKey) ?? current;
     const valid = !field.leaves || field.leaves.some((option) => option.id === value);
     return { field, value: valid ? value : "" };
   });
-  const extraInputs = inputs.filter(({ field }) => field !== primaryTextField);
-  const missingReason = (reasonTouched || submitted) && !reason.trim();
-  const canSubmit = canResolve && !saving && !loading;
+  const canSubmit =
+    canResolve &&
+    !saving &&
+    !loading &&
+    fieldsError === undefined &&
+    Boolean(rootCause.trim() && solution.trim());
   const refreshButton = (
     <Button
       variant="ghost-muted"
@@ -211,7 +250,7 @@ export function BugResolveDialog({
   async function confirmResolution() {
     if (!canSubmit) return;
     setSubmitted(true);
-    if (!reason.trim() || inputs.some(({ field, value }) => field.required && !value.trim())) {
+    if (inputs.some(({ field, value }) => field.required && !value.trim())) {
       return;
     }
     setSaving(true);
@@ -223,7 +262,8 @@ export function BugResolveDialog({
     try {
       const resolved = await resolveBug({
         bugId: card.id,
-        resolutionReason: reason.trim(),
+        rootCause: rootCause.trim(),
+        solution: solution.trim(),
         ...(resolvedFields.length ? { fields: resolvedFields } : {}),
         ...(hasFeishuIssue && requestedTransition ? { transitionId: requestedTransition } : {}),
         replyInChat: canReply && replyInChat,
@@ -292,7 +332,8 @@ export function BugResolveDialog({
                 <p className="text-xs text-muted-foreground">
                   {hasFeishuIssue ? (
                     <T>
-                      Save the reason to the linked Feishu issue and apply its workflow transition.
+                      Save the root cause and solution to the linked Feishu issue and apply its
+                      workflow transition.
                     </T>
                   ) : (
                     <T>Save the resolution on this board.</T>
@@ -310,42 +351,26 @@ export function BugResolveDialog({
                 </p>
               </div>
             )}
-            <div className="grid grid-cols-1 gap-1.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Label htmlFor={`${formId}-reason`}>
-                  <T>Resolution reason</T>
-                  <RequiredMark />
-                </Label>
-                {primaryTextField && (
-                  <span id={`${formId}-also-fills`} className="text-xs text-muted-foreground">
-                    {gt`Also fills ${{ field: primaryTextField.fieldName || primaryTextField.fieldKey }}`}
-                  </span>
-                )}
-                {!extraInputs.length && (hasFeishuIssue || card.meegleProjectKey) && refreshButton}
+            <ResolutionText
+              label={gt`Root cause`}
+              value={rootCause}
+              disabled={saving}
+              onChange={setRootCause}
+            />
+            <ResolutionText
+              label={gt`Solution`}
+              value={solution}
+              disabled={saving}
+              onChange={setSolution}
+            />
+            {hasFeishuIssue && (
+              <div className="flex items-center gap-1">
+                <h3 className="text-xs font-medium text-muted-foreground">
+                  <T>Feishu fields</T>
+                </h3>
+                {refreshButton}
               </div>
-              <Textarea
-                id={`${formId}-reason`}
-                value={reason}
-                aria-invalid={missingReason || undefined}
-                aria-describedby={
-                  missingReason
-                    ? `${formId}-reason-hint`
-                    : primaryTextField
-                      ? `${formId}-also-fills`
-                      : undefined
-                }
-                onBlur={() => setReasonTouched(true)}
-                onChange={(event) => setReason(event.target.value)}
-                disabled={saving}
-                rows={3}
-                required
-              />
-              {missingReason && (
-                <p id={`${formId}-reason-hint`} className="text-xs text-destructive-foreground">
-                  <T>This field is required.</T>
-                </p>
-              )}
-            </div>
+            )}
             {loading && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner aria-hidden />
@@ -355,33 +380,23 @@ export function BugResolveDialog({
             {fieldsError !== undefined && (
               <Alert variant="warning" size="compact">
                 <AlertTitle>
-                  <T>Could not load Feishu fields. You can still submit.</T>
+                  <T>Could not verify required Feishu fields. Refresh them before submitting.</T>
                 </AlertTitle>
                 {fieldsError && <AlertDescription>{fieldsError}</AlertDescription>}
               </Alert>
             )}
-            {extraInputs.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-1">
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    <T>Feishu fields</T>
-                  </h3>
-                  {refreshButton}
-                </div>
-                {extraInputs.map(({ field, value }) => (
-                  <ResolutionField
-                    key={field.fieldKey}
-                    field={field}
-                    value={value}
-                    submitted={submitted}
-                    disabled={saving}
-                    onChange={(next) =>
-                      setEdits((current) => new Map(current).set(field.fieldKey, next))
-                    }
-                  />
-                ))}
-              </div>
-            )}
+            {inputs.map(({ field, value }) => (
+              <ResolutionField
+                key={field.fieldKey}
+                field={field}
+                value={value}
+                submitted={submitted}
+                disabled={saving}
+                onChange={(next) =>
+                  setEdits((current) => new Map(current).set(field.fieldKey, next))
+                }
+              />
+            ))}
             {hasFeishuIssue && (
               <Collapsible>
                 <CollapsibleTrigger render={<Button variant="ghost-muted" size="sm-multiline" />}>

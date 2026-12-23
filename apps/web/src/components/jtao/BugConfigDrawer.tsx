@@ -56,7 +56,6 @@ const PROJECT_FIELDS = [
   { key: "workspaceRoot", label: msg("Repository path on the host") },
   { key: "targetBranch", label: msg("Target branch") },
   { key: "meegleBugType", label: msg("Feishu bug type") },
-  { key: "meegleResolveFieldKey", label: msg("Feishu resolution field key") },
 ] as const;
 
 const PROJECT_LISTS = [
@@ -98,7 +97,6 @@ function newMapping(): BugProjectConfig {
     apiClientPaths: [],
     deliveryMode: "merge_and_push",
     meegleBugType: "",
-    meegleResolveFieldKey: "",
     enabled: true,
   };
 }
@@ -556,7 +554,6 @@ function BugConfigForm({
               meegleProjectKey: project.meegleProjectKey.trim(),
               workspaceRoot: project.workspaceRoot.trim(),
               meegleBugType: project.meegleBugType.trim(),
-              meegleResolveFieldKey: project.meegleResolveFieldKey.trim(),
               feishuChatIds: cleanLines(project.feishuChatIds),
               ownedPaths: cleanLines(project.ownedPaths),
               apiClientPaths: cleanLines(project.apiClientPaths),

@@ -69,8 +69,10 @@ const BUG: BugCard = {
   handoffDraft: "",
   decisionQuestions: [],
   verifyGuide: "Change the address without leaving checkout.",
-  resolutionReasonDraft: "The selected variant is now preserved.",
-  resolutionReasonFinal: "",
+  rootCauseDraft: "Address edits reset the selected variant.",
+  solutionDraft: "The selected variant is now preserved.",
+  rootCauseFinal: "",
+  solutionFinal: "",
   externalSyncStatus: "not_synced",
   externalSyncError: "",
   workspaceRoot: "/repos/commerce",
@@ -90,7 +92,6 @@ const PROJECT: BugProjectConfig = {
   apiClientPaths: [],
   deliveryMode: "local_only",
   meegleBugType: "",
-  meegleResolveFieldKey: "",
   enabled: true,
 };
 
@@ -231,6 +232,11 @@ function bugEvents(request: Request, snapshot: BugOverviewSnapshot) {
   );
 }
 
+const RESOLUTION_FIELDS = [
+  { fieldKey: "field_a", fieldName: "解决方案", fieldType: "multi-text", required: true },
+  { fieldKey: "field_b", fieldName: "缺陷产生原因", fieldType: "multi-text", required: true },
+];
+
 function stubBugRequests(
   snapshot: () => BugOverviewSnapshot,
   handlers: Partial<Record<string, (request: Request) => Response | Promise<Response>>> = {},
@@ -258,7 +264,7 @@ function stubBugRequests(
         return Response.json({
           ok: true,
           bugId: new URL(request.url).searchParams.get("bugId"),
-          fields: [],
+          fields: RESOLUTION_FIELDS,
         });
       default:
         return nativeFetch(input, init);
@@ -907,7 +913,7 @@ it("re-triages the open bug and refreshes its workspace matches, column and live
   expect(detail).toHaveBeenCalledTimes(2);
 });
 
-it("loads missing Feishu fields once per project without reusing another bug's values", async () => {
+it("loads fresh requirements and current values for each issue in a project", async () => {
   await page.viewport(1280, 900);
   const fields = Promise.withResolvers<Response>();
   const load = vi.fn((_request: Request) => fields.promise);
@@ -926,12 +932,13 @@ it("loads missing Feishu fields once per project without reusing another bug's v
   await expect.element(submit).toBeDisabled();
   const request = load.mock.calls[0]![0];
   expect(request.method).toBe("GET");
-  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}`);
+  expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}&refresh=1`);
   fields.resolve(
     Response.json({
       ok: true,
       bugId: BUG.id,
       fields: [
+        ...RESOLUTION_FIELDS,
         {
           fieldKey: "platform",
           fieldName: "Platform",
@@ -946,18 +953,21 @@ it("loads missing Feishu fields once per project without reusing another bug's v
   const platform = dialog.getByRole("combobox", { name: "Platform" });
   await expect.element(platform).toHaveTextContent("Web");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  load.mockResolvedValueOnce(
+    Response.json({ ok: true, bugId: other.id, fields: RESOLUTION_FIELDS }),
+  );
   await screen
     .getByRole("article", { name: other.title })
     .getByRole("button", { name: "Resolve" })
     .click();
-  await expect.element(platform).toHaveTextContent("Select an option");
-  await expect.element(dialog.getByRole("status")).not.toBeInTheDocument();
-  expect(load).toHaveBeenCalledTimes(1);
+  await expect.element(submit).toBeEnabled();
+  await expect.element(platform).not.toBeInTheDocument();
+  expect(load).toHaveBeenCalledTimes(2);
 });
 
-const CAUSE_FIELD = {
+const CATEGORY_FIELD = {
   fieldKey: "cause",
-  fieldName: "Root cause",
+  fieldName: "问题归类",
   fieldType: "tree-select",
   required: true,
   options: [
@@ -972,19 +982,21 @@ const CAUSE_FIELD = {
   ],
 };
 
-it("opens cached project fields without fetching and submits one reason and a cascaded leaf", async () => {
+it("ignores stale project fields and submits independent drafts with a required cascaded leaf", async () => {
   await page.viewport(1280, 900);
   const snapshot: BugOverviewSnapshot = {
     ...bugSnapshot([BUG]),
     resolveFieldsByProject: {
       [BUG.meegleProjectKey]: [
-        CAUSE_FIELD,
+        CATEGORY_FIELD,
         { fieldKey: "extra", fieldName: "Optional notes", fieldType: "text", required: false },
         { fieldKey: "notes", fieldName: "Fix notes", fieldType: "multi-text", required: true },
       ],
     },
   };
-  const load = vi.fn(() => Response.json({ ok: false }));
+  const load = vi.fn(() =>
+    Response.json({ ok: true, bugId: BUG.id, fields: [CATEGORY_FIELD, ...RESOLUTION_FIELDS] }),
+  );
   const resolve = vi.fn((request: Request) => request.json());
   using _fetch = stubBugRequests(() => snapshot, {
     "/api/jtao-bridge/bugs/resolve-fields": load,
@@ -997,15 +1009,22 @@ it("opens cached project fields without fetching and submits one reason and a ca
   await screen.getByRole("button", { name: "Resolve" }).click();
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
   const submit = dialog.getByRole("button", { name: "Confirm resolution" });
-  const cause = dialog.getByRole("button", { name: "Root cause" });
-  const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
+  const cause = dialog.getByRole("button", { name: "问题归类" });
+  const reason = dialog.getByRole("textbox", { name: "Solution" });
   await expect.element(cause).toHaveTextContent("Select an option");
   await expect.element(dialog.getByRole("status")).not.toBeInTheDocument();
-  await expect.element(dialog.getByRole("textbox")).toHaveLength(1);
-  await expect.element(dialog.getByText("Also fills Fix notes")).toBeVisible();
+  await expect.element(dialog.getByRole("textbox")).toHaveLength(2);
+  const rootCause = dialog.getByRole("textbox", { name: "Root cause" });
+  await expect.element(rootCause).toHaveValue(BUG.rootCauseDraft);
+  await expect.element(reason).toHaveValue(BUG.solutionDraft);
+  await rootCause.fill("   ");
+  await expect.element(submit).toBeDisabled();
+  await rootCause.fill("  State reset.  ");
+  await reason.fill("  ");
+  await expect.element(submit).toBeDisabled();
   await expect.element(cause).not.toHaveAttribute("aria-invalid", "true");
   await expect.element(dialog.getByText("Select an option to continue.")).not.toBeInTheDocument();
-  expect(load).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(1);
   await reason.fill("  Retested on mobile.  ");
   await submit.click();
   await expect.element(dialog.getByText("Select an option to continue.")).toBeVisible();
@@ -1017,23 +1036,21 @@ it("opens cached project fields without fetching and submits one reason and a ca
   await leaf.click();
   await expect.element(cause).toHaveTextContent("Frontend / State management");
   await expect.element(dialog.getByText("Select an option to continue.")).not.toBeInTheDocument();
-  expect(load).not.toHaveBeenCalled();
+  await dialog.getByRole("switch", { name: "Reply in the Feishu group" }).click();
   await submit.click();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(resolve).toHaveBeenCalledTimes(1);
   expect(resolve.mock.calls[0]![0].method).toBe("POST");
   await expect(resolve.mock.results[0]?.value).resolves.toEqual({
     bugId: BUG.id,
-    resolutionReason: "Retested on mobile.",
-    replyInChat: false,
-    fields: [
-      { fieldKey: "cause", fieldValue: "leaf-1" },
-      { fieldKey: "notes", fieldValue: "Retested on mobile." },
-    ],
+    rootCause: "State reset.",
+    solution: "Retested on mobile.",
+    replyInChat: true,
+    fields: [{ fieldKey: "cause", fieldValue: "leaf-1" }],
   });
 });
 
-it("refreshes cached fields on demand and searches nested choices across branches", async () => {
+it("blocks incomplete metadata despite an empty cache and keeps edits through refresh", async () => {
   await page.viewport(1280, 900);
   const snapshot = {
     ...bugSnapshot([BUG]),
@@ -1045,30 +1062,36 @@ it("refreshes cached fields on demand and searches nested choices across branche
       bugId: BUG.id,
       cached: false,
       fields: [
-        { fieldKey: "fix", fieldName: "Solution", fieldType: "text", required: true },
+        ...RESOLUTION_FIELDS,
         { fieldKey: "test", fieldName: "Test steps", fieldType: "multi-text", required: true },
-        { ...CAUSE_FIELD, fieldType: "select" },
+        { ...CATEGORY_FIELD, fieldType: "select" },
       ],
     } satisfies BugResolveFieldsResponse),
+  );
+  load.mockReturnValueOnce(
+    Response.json({ ok: true, bugId: BUG.id, fields: RESOLUTION_FIELDS.slice(0, 1) }),
   );
   using _fetch = stubBugRequests(() => snapshot, { "/api/jtao-bridge/bugs/resolve-fields": load });
   await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
   const open = screen.getByRole("button", { name: "Resolve" });
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
-  const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
+  const reason = dialog.getByRole("textbox", { name: "Solution" });
   await reason.fill("Fixed in checkout.");
-  expect(load).not.toHaveBeenCalled();
+  await expect.element(dialog.getByText(/Could not verify required Feishu fields/)).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Confirm resolution" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Refresh Feishu fields" }).click();
   const steps = dialog.getByRole("textbox", { name: "Test steps" });
   await expect.element(steps).toHaveValue("");
   await expect.element(reason).toHaveValue("Fixed in checkout.");
-  await expect.element(dialog.getByText("Also fills Solution")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Root cause" }))
+    .toHaveValue(BUG.rootCauseDraft);
   const request = load.mock.calls[0]![0];
   expect(request.method).toBe("GET");
   expect(new URL(request.url).search).toBe(`?bugId=${BUG.id}&refresh=1`);
   await steps.click();
-  const cause = dialog.getByRole("button", { name: "Root cause" });
+  const cause = dialog.getByRole("button", { name: "问题归类" });
   await cause.click();
   await page.getByPlaceholder("Search options").fill("LAY");
   await expect.element(page.getByRole("menuitem")).toHaveLength(1);
@@ -1080,7 +1103,24 @@ it("refreshes cached fields on demand and searches nested choices across branche
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await open.click();
   await expect.element(steps).toHaveValue("");
-  expect(load).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+it("shows a historical combined resolution only once in resolved details", async () => {
+  const card: BugCard = {
+    ...BUG,
+    columnStatus: "resolved",
+    resolutionReasonFinal: "Historical combined notes",
+  };
+  using _fetch = stubBugRequests(() => bugSnapshot([card]), {
+    "/api/jtao-bridge/bugs/detail": () => Response.json({ ok: true, card }),
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: card.title }).click();
+  const detail = page.getByRole("dialog", { name: card.title });
+  await expect.element(detail.getByText("Historical combined notes")).toHaveLength(1);
+  await expect.element(detail.getByText("Root cause")).not.toBeInTheDocument();
+  await expect.element(detail.getByText("Solution")).not.toBeInTheDocument();
 });
 
 it("falls back to local details and retries failed Feishu sync from the resolved column", async () => {
@@ -1090,7 +1130,8 @@ it("falls back to local details and retries failed Feishu sync from the resolved
     columnStatus: "resolved",
     externalSyncStatus: "sync_failed",
     externalSyncError: "Missing transition data",
-    resolutionReasonFinal: "Verified on the release branch.",
+    rootCauseFinal: "Stale variant state.",
+    solutionFinal: "Keep the variant when editing the address.",
   };
   const load = vi.fn(() => Response.json({ error: "Fields unavailable" }, { status: 502 }));
   const resolve = vi.fn((request: Request) => request.json());
@@ -1118,6 +1159,8 @@ it("falls back to local details and retries failed Feishu sync from the resolved
   await expect.element(detail.getByText("commerce", { exact: true })).toBeVisible();
   await expect.element(detail.getByText(card.description)).toBeVisible();
   await expect.element(detail.getByText(card.externalSyncError)).toBeVisible();
+  await expect.element(detail.getByText(card.rootCauseFinal)).toBeVisible();
+  await expect.element(detail.getByText(card.solutionFinal)).toBeVisible();
   await expect
     .element(detail.getByRole("button", { name: "Retry Feishu sync" }))
     .not.toBeInTheDocument();
@@ -1131,15 +1174,22 @@ it("falls back to local details and retries failed Feishu sync from the resolved
   await expect.element(dialog.getByText("Fields unavailable")).toBeVisible();
   expect(load).toHaveBeenCalledTimes(1);
   await expect
-    .element(dialog.getByRole("textbox", { name: "Resolution reason" }))
-    .toHaveValue(card.resolutionReasonFinal);
+    .element(dialog.getByRole("textbox", { name: "Solution" }))
+    .toHaveValue(card.solutionFinal);
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Root cause" }))
+    .toHaveValue(card.rootCauseFinal);
+  await expect.element(dialog.getByRole("button", { name: "Retry Feishu sync" })).toBeDisabled();
+  load.mockReturnValueOnce(Response.json({ ok: true, bugId: card.id, fields: RESOLUTION_FIELDS }));
+  await dialog.getByRole("button", { name: "Refresh Feishu fields" }).click();
   await dialog.getByRole("button", { name: "Retry Feishu sync" }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(retry).not.toBeInTheDocument();
   await expect.element(resolved.getByText(card.title)).toBeVisible();
   await expect(resolve.mock.results[0]?.value).resolves.toEqual({
     bugId: BUG.id,
-    resolutionReason: card.resolutionReasonFinal,
+    rootCause: card.rootCauseFinal,
+    solution: card.solutionFinal,
     replyInChat: false,
   });
 });
@@ -1164,10 +1214,10 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   const resolved = screen.getByRole("region", { name: "Resolved" });
   const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
   const reply = dialog.getByRole("switch", { name: "Reply in the Feishu group" });
-  const reason = dialog.getByRole("textbox", { name: "Resolution reason" });
+  const solution = dialog.getByRole("textbox", { name: "Solution" });
 
   await fixing.getByRole("button", { name: "Resolve" }).click();
-  await expect.element(reason).toHaveValue(BUG.resolutionReasonDraft);
+  await expect.element(solution).toHaveValue(BUG.solutionDraft);
   await expect.element(reply).not.toBeChecked();
   const advanced = dialog.getByRole("button", { name: "Advanced options" });
   await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
@@ -1178,6 +1228,7 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   await dialog.getByRole("textbox", { name: "Feishu transition ID (optional)" }).fill("123");
   await reply.click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
   expect(resolve).not.toHaveBeenCalled();
   await expect.element(fixing.getByText(BUG.title)).toBeVisible();
 
@@ -1189,7 +1240,10 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   await expect.element(dialog.getByText("Auto-fixing")).toBeVisible();
   await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
   await expect.element(reply).not.toBeChecked();
-  await reason.fill("Retested checkout. The address edit keeps the selected variant.");
+  const editedSolution = "Retested checkout. The address edit keeps the selected variant.";
+  await solution.click();
+  await solution.fill(editedSolution);
+  await expect.element(solution).toHaveValue(editedSolution);
   await dialog.getByRole("button", { name: "Confirm resolution" }).click();
   await expect.element(resolved.getByText(BUG.title)).toBeVisible();
   await expect.element(resolved.getByRole("button", { name: "Resolve" })).not.toBeInTheDocument();
@@ -1197,7 +1251,8 @@ it("resolves directly from auto-fixing on drop and resets the chat reply opt-in 
   expect(resolve).toHaveBeenCalledExactlyOnceWith(expect.any(Request));
   await expect(resolve.mock.results[0]?.value).resolves.toEqual({
     bugId: BUG.id,
-    resolutionReason: "Retested checkout. The address edit keeps the selected variant.",
+    rootCause: BUG.rootCauseDraft,
+    solution: editedSolution,
     replyInChat: false,
   });
 });

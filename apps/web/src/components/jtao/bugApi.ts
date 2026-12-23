@@ -92,13 +92,8 @@ export function fetchBugImage(
 export function fetchBugResolveFields(
   bugId: string,
   signal?: AbortSignal,
-  options?: { refresh?: boolean },
 ): Promise<BugResolveFieldsResponse> {
-  return requestJson(
-    "/bugs/resolve-fields",
-    { signal: signal ?? null },
-    options?.refresh ? { bugId, refresh: "1" } : { bugId },
-  );
+  return requestJson("/bugs/resolve-fields", { signal: signal ?? null }, { bugId, refresh: "1" });
 }
 
 export function fetchBugConfig(): Promise<BugBridgeConfig> {
