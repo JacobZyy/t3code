@@ -287,10 +287,15 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const mcpLog = path.join(yield* fs.makeTempDirectoryScoped(), "calls");
+        const home = yield* fs.makeTempDirectoryScoped();
+        const mcpLog = path.join(home, "calls");
+        const config = path.join(home, "config.toml");
+        yield* fs.writeFileString(config, "");
         yield* withFakeCodexEnv(
           {
             mcpLog,
+            environment: { CODEX_HOME: home },
+            models: ["gpt-6-luna", "gpt-6.3-astra"],
             output: '{"decision":"new","title":"市场数据分析"}',
             requireArg: "--model gpt-6-luna",
             requireServiceTier: "priority",
@@ -300,7 +305,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           (service) =>
             Effect.gen(function* () {
               const classify = service.classifyAssistantTopic({
-                cwd: process.cwd(),
+                cwd: home,
                 projectId: ProjectId.make("a"),
                 message: "另一个话题！dshmarket",
                 candidates: [],
@@ -324,6 +329,13 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               yield* TestClock.adjust("60 seconds");
               yield* classify;
               expect(yield* fs.readFileString(mcpLog)).toBe("xxx");
+              yield* fs.utimes(config, 1000, 1000);
+              yield* classify;
+              expect(yield* fs.readFileString(mcpLog)).toBe("xxxx");
+              yield* fs.makeDirectory(path.join(home, ".codex"));
+              yield* fs.writeFileString(path.join(home, ".codex", "config.toml"), "");
+              yield* classify;
+              expect(yield* fs.readFileString(mcpLog)).toBe("xxxxx");
             }),
         );
       }).pipe(Effect.scoped),

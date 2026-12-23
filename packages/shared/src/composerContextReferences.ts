@@ -512,11 +512,11 @@ function replyTopicText(
       (item) =>
         escape(`\nrun#${item.ordinal} item=${item.itemId} [${item.role}]: `) +
         short(item.preview, 60),
-    );
+    )
+    .filter((line) => header.length + "\nchain_items:".length + line.length <= limit);
   let tail = chain.length ? "\nchain_items:" + chain[0] : "";
   if (minimum) return header + tail;
   let room = limit - header.length - tail.length;
-  if (room < 0) return "";
   const ids = (label: string, values: readonly string[]) => {
     let line = "";
     for (const id of values) {
@@ -532,7 +532,7 @@ function replyTopicText(
     t.summary && room > 15 ? "\nsummary: " + short(t.summary, Math.min(350, room - 10)) : "";
   room -= summary.length;
   for (const line of chain.slice(1)) {
-    if (line.length > room) break;
+    if (line.length > room) continue;
     tail += line;
     room -= line.length;
   }

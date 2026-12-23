@@ -19,6 +19,16 @@ import type { OrchestratorV2Shape } from "./Orchestrator.ts";
 
 const encodeReferences = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+function redactReferences(value: unknown): unknown {
+  if (typeof value === "string") return redactContextCredentials(value);
+  if (Array.isArray(value)) return value.map(redactReferences);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, leaf]) => [key, redactReferences(leaf)]),
+    );
+  return value;
+}
+
 export function recalledTopic(topic: OrchestrationV2TopicCapsule) {
   if (topic.status !== "active" || topic.pendingStatus?.status === "excluded") return "";
   const data = JSON.stringify({
@@ -48,6 +58,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
     run.topicRouting === "silent" ||
     run.status !== "starting" ||
     run.excludedFromContext ||
+    message.scheduledTaskId !== undefined ||
     message.createdBy !== "user"
   )
     return;
@@ -93,7 +104,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
       return { record: r, matches };
     });
   const candidates = topicCandidates(topics, thread.activeTopicId, now, referenced);
-  const previous = runs.findLast(
+  const previous = runs.filter(
     (r) =>
       r.ordinal < run.ordinal &&
       !r.excludedFromContext &&
@@ -101,13 +112,13 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
       candidates.some((t) => t.id === r.topicId),
   );
   const { turnItems } =
-    !text && previous
+    !text && previous.length
       ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
-          turnItemRunId: previous.id,
+          turnItemRunIds: previous.slice(-8).map((r) => r.id),
           turnItemTypes: ["assistant_message"],
         })
       : { turnItems: [] };
-  const answer = turnItems.findLast((i) => i.type === "assistant_message");
+  const answer = turnItems.findLast((i) => i.type === "assistant_message" && i.text.trim());
   const decision = yield* classify({
     cwd,
     projectId: thread.projectId,
@@ -122,8 +133,8 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
       lastActivityAge: Math.max(0, Math.floor((now - t.updatedAtMs) / 1000)),
     })),
     references: message.context
-      ? redactContextCredentials(
-          yield* encodeReferences({
+      ? yield* encodeReferences(
+          redactReferences({
             questionReply: message.context.questionReply,
             records: references.map(({ record, matches }) => ({
               ...record,

@@ -44,7 +44,7 @@ const projection = {
     { id: RunId.make("previous"), ordinal: 1, threadId, status: "completed", topicId: topic.id },
     {
       id: RunId.make("current"),
-      ordinal: 2,
+      ordinal: 3,
       threadId,
       status: "starting",
       userMessageId: messageId,
@@ -74,8 +74,19 @@ const projection = {
       ],
       context: {
         version: 1,
-        records: [],
-        questionReply: { requestId: "q", items: [{ question: "Check stock?", answer: "Yes" }] },
+        records: [
+          {
+            version: 1,
+            kind: "topic",
+            topicId: TopicId.make("topic:missing"),
+            contextId: "ref",
+            label: 'token="mock-value" [link](https://host/?%74oken=hidden%20value)',
+          },
+        ],
+        questionReply: {
+          requestId: "q",
+          items: [{ question: "Check stock?", answer: 'Yes auth="mock-value"' }],
+        },
       },
     },
   ],
@@ -98,7 +109,23 @@ it.effect(
           {
             getTurnItem: () => Effect.succeed(null),
             listThreadTopics: () => Effect.succeed([topic, excluded]),
-            getThreadRecords: () => Effect.succeed(projection),
+            getThreadRecords: (_, _fields, filter) =>
+              Effect.succeed({
+                ...projection,
+                runs: [
+                  projection.runs[0]!,
+                  {
+                    ...projection.runs[0]!,
+                    ordinal: 2,
+                    id: RunId.make("empty"),
+                    status: "interrupted" as const,
+                  },
+                  run,
+                ],
+                turnItems: filter?.turnItemRunIds?.includes(RunId.make("previous"))
+                  ? projection.turnItems
+                  : [],
+              }),
             dispatch: (command) =>
               Effect.sync(() => {
                 commands.push(command);
@@ -117,7 +144,10 @@ it.effect(
       yield* route();
       expect(calls[0]?.message).toBe("");
       expect(calls[0]?.attachments).toEqual(message.attachments);
-      expect(calls[0]?.references).toContain("Check stock?");
+      expect(JSON.parse(calls[0]!.references!)).toMatchObject({
+        questionReply: { items: [{ question: "Check stock?", answer: "Yes auth=[withheld]" }] },
+        records: [{ label: "token=[withheld] [link](https://host/?token=[withheld])" }],
+      });
       expect(calls[0]?.previousConclusion).toContain("Stocks");
       expect(calls[0]?.previousConclusion).not.toContain("hidden");
       expect(calls[0]?.candidates.map((t) => t.id)).toEqual([topic.id]);

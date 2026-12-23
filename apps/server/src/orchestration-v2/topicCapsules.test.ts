@@ -38,38 +38,46 @@ it("routes explicit topics before indirect associations and skips excluded wake 
     threadId: topic.threadId,
     ordinal: 2,
   } as OrchestrationV2Run;
-  const result = assignTopic(
-    {
-      text: "Continue",
-      context: {
-        version: 1,
-        records: [
-          {
-            version: 1,
-            kind: "work-item",
-            workItemId: "work",
-            label: "Work",
-            contextId: ComposerContextId.make("w"),
-          },
-          {
-            version: 1,
-            kind: "topic",
-            topicId: other.id,
-            label: "Tests",
-            title: "Tests",
-            contextId: ComposerContextId.make("t"),
-          },
-        ],
+  const route = (workItemId: string, target: TopicId) =>
+    assignTopic(
+      {
+        text: "Continue",
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "work-item",
+              workItemId,
+              label: "Work",
+              contextId: ComposerContextId.make("w"),
+            },
+            {
+              version: 1,
+              kind: "topic",
+              topicId: target,
+              label: "Tests",
+              title: "Tests",
+              contextId: ComposerContextId.make("t"),
+            },
+          ],
+        },
       },
-    },
-    run,
-    [topic, other],
-    topic.id,
-    [],
-    [],
-    1,
-  );
+      run,
+      [topic, other],
+      topic.id,
+      [],
+      [],
+      1,
+      { decision: "existing", topicId: TopicId.make("topic:invented") },
+    );
+  const result = route("work", other.id);
   expect(result.topic?.id).toBe(other.id);
+  expect(result.explicit).toBe(true);
+  expect(route("missing", TopicId.make("topic:unknown"))).toMatchObject({
+    topic: { id: topic.id },
+    explicit: false,
+  });
   for (const owner of [
     { ...topic, status: "excluded" as const },
     {

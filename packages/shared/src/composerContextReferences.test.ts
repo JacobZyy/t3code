@@ -605,6 +605,7 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
     summary = "secret",
     opening = "hello",
     agents = 1,
+    newestId = itemId,
   ) =>
     projectComposerContextForProvider({
       text: records
@@ -639,7 +640,7 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
             },
             chainItems: Array.from({ length: 8 }, (_, ordinal) => ({
               ordinal,
-              itemId,
+              itemId: ordinal === 7 ? newestId : itemId,
               role: "user" as const,
               preview: "x".repeat(90),
             })),
@@ -647,6 +648,11 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
         ],
       ]),
     });
+  const oversized = render("active", "secret", "hello", 1, TurnItemId.make("z".repeat(2000)));
+  const entry = oversized.match(/<context kind="response".*?<\/context>/s)![0];
+  expect(entry.length).toBeLessThanOrEqual(1200);
+  expect(entry).toContain("run#6 item=item");
+  expect(entry).toContain("t3_thread_read");
   const crowded = render("active", "secret", "x".repeat(512), 20);
   const first = crowded.match(/<context kind="response".*?<\/context>/s)![0];
   expect(first.length).toBeLessThanOrEqual(1200);

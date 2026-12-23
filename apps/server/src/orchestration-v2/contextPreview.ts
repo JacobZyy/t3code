@@ -5,8 +5,16 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 export function redactContextCredentials(text: string) {
   return withoutWebhookUrlToken(text)
     .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
+    .replace(/([?&#])((?:[\w-]|%[\da-f]{2})+)(?==)/giu, (match, separator, key: string) => {
+      const decoded = key.replace(/%([\da-f]{2})/giu, (_, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      );
+      return /^(token|access_token|api_key|secret|auth)$/iu.test(decoded)
+        ? separator + decoded
+        : match;
+    })
     .replace(
-      /(\b(?:token|access_token|api_key|secret|auth)=)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu,
+      /(\b(?:token|access_token|api_key|secret|auth)=)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>)\]}]+)/giu,
       `$1${WITHHELD}`,
     );
 }

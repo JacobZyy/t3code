@@ -4735,7 +4735,7 @@ it.effect(
           attachedTopic?: TopicId,
         ) {
           const afterSequence = yield* sink.latestSequence({ threadId });
-          yield* orchestrator.dispatch({
+          const dispatched = yield* orchestrator.dispatch({
             type: "message.dispatch",
             freshContext,
             createdBy: originTopicId ? "agent" : "user",
@@ -4795,6 +4795,17 @@ it.effect(
             modelSelection,
             dispatchMode: { type: originTopicId ? "queue_after_active" : "start_immediately" },
           });
+          if (freshContext) {
+            assert.notInclude(classified, text);
+            assert.isTrue(
+              dispatched.storedEvents.some(
+                ({ event }) =>
+                  event.type === "topic.upserted" &&
+                  event.payload.id === id &&
+                  event.payload.status === "excluded",
+              ),
+            );
+          }
           yield* worker.drain();
           yield* sink.stream({ threadId, afterSequence }).pipe(
             Stream.filter(
@@ -5051,7 +5062,12 @@ it.effect(
         assert.notEqual(restarted.runs[0]?.topicId, id);
         yield* syncFirst(restarted.runs[0]!);
         const active = restarted.thread.activeTopicId;
-        const dispatch = (text: string, queued: boolean, freshContext = queued) =>
+        const dispatch = (
+          text: string,
+          queued: boolean,
+          freshContext = queued,
+          scheduledTaskId?: ScheduledTaskId,
+        ) =>
           orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(text),
@@ -5062,6 +5078,7 @@ it.effect(
             createdBy: "user",
             creationSource: "web",
             freshContext,
+            ...(scheduledTaskId && { scheduledTaskId }),
             dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
           });
         yield* dispatch("busy", false);
@@ -5083,12 +5100,13 @@ it.effect(
           active,
         );
         const afterSequence = yield* sink.latestSequence({ threadId });
+        yield* dispatch("scheduled fresh", true, true, ScheduledTaskId.make("scheduled"));
         yield* dispatch("queued fresh", true);
         yield* dispatch("Continue", true, false);
         assert.isUndefined(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicId,
         );
-        for (const message of ["busy", "queued fresh", "Continue"]) {
+        for (const message of ["busy", "scheduled fresh", "queued fresh", "Continue"]) {
           if (message !== "busy")
             yield* sink.stream({ threadId, afterSequence }).pipe(
               Stream.filter(
@@ -5099,6 +5117,12 @@ it.effect(
               ),
               Stream.runHead,
             );
+          if (message === "scheduled fresh" || message === "queued fresh") {
+            const older = (yield* orchestrator.listThreadTopics(threadId)).find(
+              (t) => t.id === active,
+            );
+            assert.equal(older?.status, message === "scheduled fresh" ? "active" : "excluded");
+          }
           yield* worker.drain();
           yield* sink.stream({ threadId, afterSequence }).pipe(
             Stream.filter(
@@ -5116,6 +5140,8 @@ it.effect(
           (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === active)?.status,
           "excluded",
         );
+        assert.notInclude(classified, "scheduled fresh");
+        assert.equal(final.runs.at(-3)?.topicRouting, "silent");
         assert.isDefined(final.runs.at(-2)?.topicId);
         assert.equal(final.runs.at(-1)?.topicId, final.runs.at(-2)?.topicId);
         yield* send("Continue from topic", undefined, undefined, false, final.thread.activeTopicId);
@@ -5147,6 +5173,7 @@ it.effect(
           Stream.filter(({ event }) => event.type === "thread.context-revision-updated"),
           Stream.runHead,
         );
+        yield* worker.drain();
         yield* sink.stream({ threadId, afterSequence: result.sequence }).pipe(
           Stream.filter(
             ({ event }) =>

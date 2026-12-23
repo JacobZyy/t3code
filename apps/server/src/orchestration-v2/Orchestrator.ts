@@ -3621,7 +3621,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           startingRun = { ...startingRun, excludedFromContext: true };
       }
       if (
-        queuedMessage.createdBy !== "user" &&
+        freshContext &&
+        queuedMessage.scheduledTaskId === undefined &&
+        isAssistantCoordinatorThreadId(threadId)
+      ) {
+        for (const older of yield* projectionStore.listThreadTopics(threadId)) {
+          if (older.latestRunOrdinal < ordinal)
+            topicEvents.push({
+              threadId,
+              providerInstanceId: queuedRun.providerInstanceId,
+              occurredAt: now,
+              type: "topic.upserted",
+              payload: governTopic(older, [], [], ordinal),
+            });
+        }
+      }
+      if (
+        (queuedMessage.createdBy !== "user" || isMachineMessage(queuedMessage)) &&
         !startingRun.topicId &&
         startingRun.topicRouting !== "silent" &&
         isAssistantCoordinatorThreadId(threadId)
@@ -3655,21 +3671,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: now,
           };
           if (!silent) {
-            if (freshContext)
-              for (const older of topics) {
-                if (
-                  older.latestRunOrdinal < ordinal ||
-                  projection.runs.some(
-                    (run) =>
-                      run.topicId === older.id && run.status !== "queued" && run.ordinal < ordinal,
-                  )
-                )
-                  topicEvents.push({
-                    ...base,
-                    type: "topic.upserted",
-                    payload: governTopic(older, [], [], ordinal),
-                  });
-              }
             selectedThread = { ...projection.thread, activeTopicId: topic.id, updatedAt: now };
             topicEvents.push({ ...base, type: "thread.metadata-updated", payload: selectedThread });
           }
@@ -8559,7 +8560,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     const cancellation = yield* dispatchMessageCore(command, events, effects);
     // User runs are routed by the start worker, outside this command's thread lock.
-    if (command.createdBy === "user" && !isMachineMessage(command)) return cancellation;
+    const classifyAtStart = command.createdBy === "user" && !isMachineMessage(command);
+    if (classifyAtStart && !command.freshContext) return cancellation;
     if (isAssistantCoordinatorThreadId(command.threadId)) {
       const pending = (yield* Ref.get(events)).filter((e) => e.threadId === command.threadId);
       const created = pending.find(
@@ -8594,6 +8596,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   mapDispatchError(command),
                 )
               : [];
+        const base = {
+          threadId: thread.id,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: created.occurredAt,
+        };
+        const send = emit(events, command);
+        if (fresh)
+          for (const older of topics)
+            if (older.latestRunOrdinal < created.payload.ordinal)
+              yield* send({
+                ...base,
+                type: "topic.upserted",
+                payload: governTopic(older, [], [], created.payload.ordinal),
+              });
+        if (classifyAtStart) return cancellation;
         const { runs, turnItems } =
           !newThread && needsLookup
             ? yield* projectionStore
@@ -8631,20 +8648,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
         )
           return cancellation;
-        const base = {
-          threadId: thread.id,
-          providerInstanceId: thread.providerInstanceId,
-          occurredAt: created.occurredAt,
-        };
-        const send = emit(events, command);
-        if (fresh)
-          for (const older of topics)
-            if (older.latestRunOrdinal < created.payload.ordinal)
-              yield* send({
-                ...base,
-                type: "topic.upserted",
-                payload: governTopic(older, [], [], created.payload.ordinal),
-              });
         yield* Ref.update(events, (list) =>
           list.map((e) =>
             e.type === "run.created" && e.payload.id === created.payload.id
@@ -19114,15 +19117,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (!assigned.topic) break;
           topic = assigned.topic;
           id = topic.id;
-          if (run.freshContext) {
-            for (const older of topics)
-              if (older.latestRunOrdinal < run.ordinal)
-                yield* send({
-                  ...base,
-                  type: "topic.upserted",
-                  payload: governTopic(older, [], [], run.ordinal),
-                });
-          }
           yield* send({
             ...base,
             type: "run.updated",

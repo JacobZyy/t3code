@@ -136,7 +136,7 @@ export function isMachineMessage(command: Partial<Message>) {
     command.manualContinuationOfRunId ||
     command.usageLimitContinuationOfRunId ||
     command.steerFollowUpOfRunId ||
-    (command.freshContext && command.scheduledTaskId !== undefined)
+    command.scheduledTaskId !== undefined
   );
 }
 
@@ -191,6 +191,8 @@ export function assignTopic(
 ) {
   const silent = isMachineMessage(command);
   if (!silent) topics = topicCandidates(topics, activeId, now);
+  if (decision?.decision === "existing" && !topics.some((t) => t.id === decision?.topicId))
+    decision = undefined;
   const records = silent || decision ? [] : (command.context?.records ?? []);
   const byId = (id: TopicId | undefined) => topics.find((t) => t.id === id);
   const byRun = (id: RunId | undefined | null) =>

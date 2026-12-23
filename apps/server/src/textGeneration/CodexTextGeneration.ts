@@ -206,6 +206,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
+  const configFingerprint = (directory: string) =>
+    fileSystem.stat(path.join(directory, "config.toml")).pipe(
+      Effect.map((info) => `${Option.getOrUndefined(info.mtime)?.getTime()}:${info.size}`),
+      Effect.orElseSucceed(() => "missing"),
+    );
   const mcpCache = new Map<string, { expires: number; names: string[] }>();
   // No override turns every MCP server off, so a run whose servers cannot be listed would leave
   // them able to act on the prompt; it fails instead.
@@ -216,11 +221,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     readonly env: NodeJS.ProcessEnv;
     readonly launchArgs: ReadonlyArray<string>;
   }) {
+    const home =
+      input.env.CODEX_HOME ||
+      path.join(input.env.HOME || (yield* HostProcess.HomeDirectory), ".codex");
     const key = yield* encodeJsonForOperation(input.operation, [
       input.binary,
       input.cwd,
       input.launchArgs,
-      input.env.CODEX_HOME,
+      home,
+      yield* configFingerprint(home),
+      yield* configFingerprint(path.join(input.cwd, ".codex")),
     ]);
     const now = yield* Clock.currentTimeMillis;
     const cached = mcpCache.get(key);
