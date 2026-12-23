@@ -137,34 +137,39 @@ export function useBugOverview(enabled = true): BugStoreState {
 // Match jtao-bridge's IdentifyResolveTextFields before sending only unfinished extras.
 function additionalFields(fields: readonly BugResolveFieldSpec[]) {
   const keys = new Set<string>();
-  let cause = false;
-  let solution = false;
-  const extras = [];
+  const textFields: { key: string; name: string }[] = [];
   for (const field of fields) {
     if (!field?.fieldKey?.trim() || keys.has(field.fieldKey) || !field.fieldType) return;
     keys.add(field.fieldKey);
     if (field.fieldType === "multi-text") {
-      const name = field.fieldName + " " + field.fieldKey;
-      const isCause = /原因|(^|[^a-z])root[ _-]*cause([^a-z]|$)/i.test(name);
-      const isSolution = /方案|(^|[^a-z])solution([^a-z]|$)/i.test(name);
-      if (isCause && isSolution) return;
-      if (isCause) {
-        if (cause) return;
-        cause = true;
-        continue;
-      }
-      if (isSolution) {
-        if (solution) return;
-        solution = true;
-        continue;
-      }
+      textFields.push({ key: field.fieldKey, name: field.fieldName + " " + field.fieldKey });
     }
-    if (field.required === false) continue;
-    if (["tree-select", "select", "radio"].includes(field.fieldType) && !field.options?.length)
+    if (
+      field.required !== false &&
+      ["tree-select", "select", "radio"].includes(field.fieldType) &&
+      !field.options?.length
+    )
       return;
-    extras.push(field);
   }
-  return cause && solution ? extras : undefined;
+
+  function uniqueKey(primary: RegExp, fallback: RegExp) {
+    const preferred = textFields.filter(({ name }) => primary.test(name));
+    const matches = preferred.length
+      ? preferred
+      : textFields.filter(({ name }) => fallback.test(name));
+    return matches.length === 1 ? matches[0]?.key : undefined;
+  }
+
+  const causeKey = uniqueKey(
+    /缺陷产生原因|缺陷原因|bug原因|(^|[^a-z])root[ _-]*cause([^a-z]|$)/i,
+    /原因/,
+  );
+  const solutionKey = uniqueKey(/解决方案|处理方案|(^|[^a-z])solution([^a-z]|$)/i, /方案/);
+  if (!causeKey || !solutionKey || causeKey === solutionKey) return;
+  return fields.filter(
+    (field) =>
+      field.required !== false && field.fieldKey !== causeKey && field.fieldKey !== solutionKey,
+  );
 }
 
 interface ResolveFieldState {

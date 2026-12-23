@@ -913,6 +913,27 @@ it("re-triages the open bug and refreshes its workspace matches, column and live
   expect(detail).toHaveBeenCalledTimes(2);
 });
 
+it("keeps 延期原因 as a required extra alongside the primary resolution fields", async () => {
+  const fields = [
+    { fieldKey: "delay", fieldName: "延期原因", fieldType: "multi-text", required: true },
+    ...RESOLUTION_FIELDS,
+  ];
+  using _fetch = stubBugRequests(() => bugSnapshot([BUG]), {
+    "/api/jtao-bridge/bugs/resolve-fields": () =>
+      Response.json({ ok: true, bugId: BUG.id, fields }),
+  });
+  await using screen = await render(<JtaoBugKanbanBoard focusedBugId={undefined} canOperate />);
+  await screen.getByRole("button", { name: "Resolve" }).click();
+  const dialog = page.getByRole("dialog", { name: "Resolve Feishu bug" });
+  await expect.element(dialog.getByRole("textbox", { name: "延期原因" })).toBeVisible();
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Root cause" }))
+    .toHaveValue(BUG.rootCauseDraft);
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Solution" }))
+    .toHaveValue(BUG.solutionDraft);
+});
+
 it("loads fresh requirements and current values for each issue in a project", async () => {
   await page.viewport(1280, 900);
   const fields = Promise.withResolvers<Response>();

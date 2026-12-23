@@ -517,6 +517,7 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
   request_user_input: "AskUserQuestion",
   request_user_input_async: "AskUserQuestion",
   write_stdin: "write_stdin",
+  bug_record_triage: "bug_record_triage",
   web__run: "WebFetch",
 };
 export const normalizeToolName = (name: string) => {
@@ -2597,6 +2598,13 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const found = searchTools(base, valueText(input.query), max);
     if (found.length === 0) return toolResult(call.id, "No matching deferred tools found");
     return loadTools(tools, call.id, found);
+  }
+  if (
+    name === "bug_record_triage" &&
+    typeof input.columnStatus === "string" &&
+    input.columnStatus.trim().toLowerCase() === "resolved"
+  ) {
+    return failed('invalid bug column transition: invalid columnStatus "resolved"');
   }
   // T3 refuses a page call without exactly one source before any mocked result.
   const sources = [input.html, input.path].filter(
