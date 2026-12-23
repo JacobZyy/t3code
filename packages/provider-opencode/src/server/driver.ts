@@ -226,6 +226,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateBranchName(input),
         v2: v2.generateBranchName(input),
       }),
+    classifyAssistantTopic: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.classifyAssistantTopic(input),
+        v2: v2.classifyAssistantTopic(input),
+      }),
     matchContextTopic: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.matchContextTopic(input),

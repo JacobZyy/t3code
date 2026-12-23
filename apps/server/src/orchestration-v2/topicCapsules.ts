@@ -16,7 +16,7 @@ import { dynamicWorkItemId } from "@t3tools/shared/contextReplyChain";
 import { isContextEligibleRun } from "@t3tools/shared/contextBoundary";
 import type { OverviewSnapshot } from "../jtao/JtaoOverviewService.ts";
 import { jtaoState } from "./assistantCoordinator.ts";
-import { extractKeywords } from "./ContextTopicMatcher.ts";
+import type { AssistantTopicDecision } from "@t3tools/provider-core/server/textGeneration";
 
 const liveStates = new Set<unknown>([
   "active",
@@ -96,27 +96,48 @@ export function topicRetirements(
 }
 
 type Message = Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
-export function automaticTitle(text: string) {
-  return contextPreview(text, 120) || "Topic";
+export function topicText(text: string) {
+  return text
+    .replace(/(?:Ultrathink:\s*)?\[User attached one or more files[^\]]*(?:\]|$)/giu, "")
+    .trim();
 }
 
-function switchesTopic(text: string, active: Topic, now: number) {
-  const prompt = text.trim();
-  if (
-    /^(?:换个?话题|切换话题|另一个问题|新话题|说点别的|new topic\b|switch topics?\b|unrelated question\b)/i.test(
-      prompt,
+export function automaticTitle(text: string) {
+  return contextPreview(topicText(text), 120) || "Topic";
+}
+
+export function topicCandidates(
+  topics: readonly Topic[],
+  activeId: TopicId | undefined,
+  now: number,
+  referenced?: ReadonlySet<string>,
+) {
+  return topics
+    .filter(
+      (t) =>
+        t.status !== "excluded" &&
+        t.pendingStatus?.status !== "excluded" &&
+        (t.status !== "completed" || now - t.updatedAtMs <= 600_000),
     )
-  )
-    return true;
-  if (
-    now - active.updatedAtMs <= 4 * 3600000 ||
-    /^(?:好|继续|确认|方案\s*\d+|ok|yes|continue|go ahead)[。.!！\s]*$/i.test(prompt)
-  )
-    return false;
-  const previous = extractKeywords(active.title + " " + (active.summary ?? ""));
-  const keywords = extractKeywords(prompt);
-  const hits = Array.from(keywords).filter((token) => previous.has(token)).length;
-  return hits < 2 && !(hits === 1 && keywords.size === 1);
+    .sort(
+      (a, b) =>
+        Number(referenced?.has(b.id) ?? false) - Number(referenced?.has(a.id) ?? false) ||
+        Number(b.id === activeId) - Number(a.id === activeId) ||
+        b.updatedAtMs - a.updatedAtMs,
+    )
+    .slice(0, 8);
+}
+
+export function isMachineMessage(command: Partial<Message>) {
+  return !!(
+    command.notification ||
+    command.delegatedCompletion ||
+    command.restartContinuationOfRunId ||
+    command.manualContinuationOfRunId ||
+    command.usageLimitContinuationOfRunId ||
+    command.steerFollowUpOfRunId ||
+    (command.freshContext && command.scheduledTaskId !== undefined)
+  );
 }
 
 const newTopicId = (run: Run) =>
@@ -166,8 +187,11 @@ export function assignTopic(
   runs: readonly Run[],
   items: readonly Item[],
   now: number,
+  decision?: AssistantTopicDecision,
 ) {
-  const records = command.context?.records ?? [];
+  const silent = isMachineMessage(command);
+  if (!silent) topics = topicCandidates(topics, activeId, now);
+  const records = silent || decision ? [] : (command.context?.records ?? []);
   const byId = (id: TopicId | undefined) => topics.find((t) => t.id === id);
   const byRun = (id: RunId | undefined | null) =>
     byId(runs.find((r) => r.id === id && r.status !== "rolled_back")?.topicId);
@@ -205,9 +229,6 @@ export function assignTopic(
     command.steerFollowUpOfRunId;
   const origin =
     command.delegatedCompletion?.parentRunId ?? command.notification?.sourceRunId ?? continuation;
-  const silent =
-    (command.freshContext && command.scheduledTaskId !== undefined) ||
-    (!target && !!(source || origin));
   if (silent) {
     if (source?.kind === "background_task")
       target =
@@ -220,7 +241,13 @@ export function assignTopic(
       );
     target ??= byRun(origin);
   }
-  const explicit = !!target && !silent;
+  const explicit =
+    !silent &&
+    (!!target ||
+      (decision?.decision === "existing" &&
+        command.context?.records.some((r) =>
+          ["response", "topic", "work-item", "bug", "thread"].includes(r.kind),
+        ) === true));
   const active = byId(activeId);
   const sourcelessWake =
     source?.kind === "background_task" && !source.originTopicId && !source.workItemId;
@@ -228,24 +255,22 @@ export function assignTopic(
     if (active?.status !== "active") return { topic: undefined, silent, explicit };
     target = active;
   }
-  if (
-    !target &&
-    !silent &&
-    !command.freshContext &&
-    active &&
-    active.status !== "excluded" &&
-    active.status !== "completed" &&
-    !switchesTopic(command.text, active, now)
-  )
-    target = active;
+  if (!silent && !command.freshContext && decision?.decision !== "new") {
+    target ??= topics.find((t) => t.id === decision?.topicId);
+    if (!target && active?.status === "active") target = active;
+  }
+  const title =
+    decision?.decision === "new" ? contextPreview(topicText(decision.title ?? ""), 120) : "";
+  const clean =
+    Array.from(title).length >= 6 && Array.from(title).length <= 24 && !placeholder.test(title);
   if (silent && (target?.status === "excluded" || target?.pendingStatus?.status === "excluded"))
     return { topic: undefined, silent, explicit };
   const topic: Topic = {
     ...(target ?? {
       id: newTopicId(run),
       threadId: run.threadId,
-      title: automaticTitle(command.text),
-      titleLocked: false,
+      title: clean ? title : automaticTitle(command.text),
+      titleLocked: clean,
       anchorItemIds: [],
       workItemIds: [],
       childThreadIds: [],
@@ -263,7 +288,7 @@ export function assignTopic(
   );
   return {
     topic: target?.summary
-      ? { ...enriched, summary: contextPreview(target.summary, 320) }
+      ? { ...enriched, summary: contextPreview(topicText(target.summary), 320) }
       : enriched,
     silent,
     explicit,
@@ -307,7 +332,8 @@ export function collectTopicEvidence(
   }
   return {
     ...topic,
-    summary: topicSummary(topic, items, [...work, ...bugs, ...children]),
+    title: topicText(topic.title) || "Topic",
+    summary: topicSummary(topic, items),
     workItemIds: [...work],
     bugIds: [...bugs],
     childThreadIds: [...children],
@@ -315,14 +341,15 @@ export function collectTopicEvidence(
   };
 }
 
-function topicSummary(topic: Topic, items: readonly Item[], links: string[]) {
-  const goal = items.find((i) => i.type === "user_message" && i.text.trim());
+function topicSummary(topic: Topic, items: readonly Item[]) {
+  const goal = items.find((i) => i.type === "user_message" && topicText(i.text));
   const answer = items.findLast((i) => i.type === "assistant_message" && i.text.trim());
-  const takeaway = answer?.type === "assistant_message" ? contextPreview(answer.text, 165) : "";
+  const takeaway =
+    answer?.type === "assistant_message" ? contextPreview(topicText(answer.text), 165) : "";
   return [
-    contextPreview(goal?.type === "user_message" ? goal.text : "", 120) ||
-      contextPreview(topic.title, 120),
-    takeaway || contextPreview(links.slice(-3).join(", "), 165),
+    contextPreview(goal?.type === "user_message" ? topicText(goal.text) : "", 120) ||
+      contextPreview(topicText(topic.title), 120),
+    takeaway,
   ]
     .filter(Boolean)
     .join(": ");
@@ -330,6 +357,10 @@ function topicSummary(topic: Topic, items: readonly Item[], links: string[]) {
 
 const placeholder =
   /^(?:Topic|Background task\b.*|【跨项目上下文交接.*|continue(?: where you left off)?|go ahead|继续|好|ok|yes)[。.!！…\s]*$/iu;
+
+export function hasEstablishedTitle(topic: Topic) {
+  return !!topicText(topic.title) && !placeholder.test(topic.title);
+}
 
 export function canRefineTitle(topic: Topic, items: readonly Item[]) {
   if (topic.pendingStatus || topic.titleLocked) return false;
@@ -351,21 +382,17 @@ export function topicTitlePrompt(
     run.status !== "completed" ||
     run.excludedFromContext ||
     !runs.some((r) => r.id === run.id && r.ordinal === run.ordinal && r.topicId === topic.id) ||
+    (hasEstablishedTitle(topic) &&
+      runs.some((r) => r.topicId === topic.id && r.id !== run.id && r.status !== "rolled_back")) ||
     !canRefineTitle(topic, items)
   )
     return;
   const user = items.find((i) => i.type === "user_message" && i.runId === run.id);
   const answer = items.findLast((i) => i.type === "assistant_message" && i.runId === run.id);
   if (user?.type !== "user_message" || answer?.type !== "assistant_message") return;
-  const question = contextPreview(user.text, 800);
-  const reply = contextPreview(answer.text, 800);
-  if (
-    !question ||
-    !reply ||
-    placeholder.test(question) ||
-    (question.length < 16 && extractKeywords(question).size < 2)
-  )
-    return;
+  const question = contextPreview(topicText(user.text), 800);
+  const reply = contextPreview(topicText(answer.text), 800);
+  if (!question || !reply || placeholder.test(question) || question.length < 4) return;
   return question + "\n" + reply;
 }
 
@@ -390,7 +417,7 @@ export function governTopic(
     excluded.size > 0 &&
     items.some((item) => item.runId && excluded.has(item.runId) && matchesTitle(item)) &&
     !retained.some(matchesTitle);
-  const first = retained.find((i) => i.type === "user_message" && i.text.trim());
+  const first = retained.find((i) => i.type === "user_message" && topicText(i.text));
   const status =
     topic.status === "excluded" ? (topic.statusBeforeExclude ?? "active") : topic.status;
   return collectTopicEvidence(

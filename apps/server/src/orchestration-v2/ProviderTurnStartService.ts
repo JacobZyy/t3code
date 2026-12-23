@@ -1,3 +1,6 @@
+import { routeAssistantTopic, recalledTopic } from "./assistantTopicRouting.ts";
+import { OrchestratorV2 } from "./Orchestrator.ts";
+import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { preserveProviderThreadContextRevision } from "@t3tools/shared/contextBoundary";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
@@ -6,6 +9,8 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
+  isAssistantCoordinatorThreadId,
+  type TopicId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
   isBugInvestigationThreadId,
@@ -447,6 +452,8 @@ export class ProviderTurnStartServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
+  | OrchestratorV2
+  | TextGeneration
   | BackgroundCompactionService.BackgroundCompactions
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
@@ -469,6 +476,8 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    const engine = yield* OrchestratorV2;
+    const generator = yield* TextGeneration;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -980,6 +989,7 @@ export const layer: Layer.Layer<
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
       leaseProject: Project | undefined,
+      recallId: TopicId | undefined,
     ) {
       const { runId, threadId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
@@ -1808,16 +1818,22 @@ export const layer: Layer.Layer<
         supportsReceipts: session.supportsRestartSteerReceipts?.() === true,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       const coordinatorTurn = { providerMessage, promptText, slashCommand, goalCommand };
-      const coordinatedPrompt = appendAssistantVolatileBlocks(
-        coordinatorTurn,
-        isAssistantCoordinatorTurn(coordinatorTurn)
-          ? yield* readActiveTasks(
-              projection.thread,
-              leaseProject,
-              providerMessage.createdBy === "user",
-            )
-          : undefined,
-      );
+      const tasks = isAssistantCoordinatorTurn(coordinatorTurn)
+        ? yield* readActiveTasks(
+            projection.thread,
+            leaseProject,
+            providerMessage.createdBy === "user",
+          )
+        : undefined;
+      const recall =
+        recallId &&
+        tasks &&
+        "topic" in tasks &&
+        tasks.topic?.id === recallId &&
+        run.topicId === recallId
+          ? recalledTopic(tasks.topic)
+          : "";
+      const coordinatedPrompt = appendAssistantVolatileBlocks(coordinatorTurn, tasks) + recall;
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
@@ -3411,9 +3427,38 @@ export const layer: Layer.Layer<
                 )
               : undefined;
           const cwd = thread.worktreePath ?? project?.workspaceRoot;
+          const recallId = isAssistantCoordinatorThreadId(thread.id)
+            ? yield* Effect.gen(function* () {
+                const run = yield* projectionStore.getRun(thread.id, input.runId);
+                if (!run || run.topicId || run.topicRouting === "silent") return;
+                const { messages } = yield* projectionStore.getThreadRecords(
+                  thread.id,
+                  ["messages"],
+                  { messageIds: [run.userMessageId] },
+                );
+                const message = messages.find((m) => m.id === run.userMessageId);
+                if (!message) return;
+                return yield* routeAssistantTopic(
+                  thread,
+                  run,
+                  message,
+                  cwd ?? ".",
+                  engine,
+                  generator.classifyAssistantTopic,
+                );
+              }).pipe(
+                Effect.catchCauseIf(
+                  (cause) => !Cause.hasInterruptsOnly(cause),
+                  (cause) =>
+                    Effect.logWarning("Assistant topic routing failed", cause).pipe(
+                      Effect.as(undefined),
+                    ),
+                ),
+              )
+            : undefined;
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startAttempt = () => start(input, captureStartingRun, project);
+          const startAttempt = () => start(input, captureStartingRun, project, recallId);
           const startSettled = startAttempt().pipe(
             Effect.filterOrElse((started) => started !== CUT_TURN_SETTLED, startAttempt),
             Effect.filterOrElse((started) => started !== CUT_TURN_SETTLED, startAttempt),

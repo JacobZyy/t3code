@@ -1,6 +1,8 @@
 import {
   topicRetirementId,
+  isMachineMessage,
   canRefineTitle,
+  hasEstablishedTitle,
   workOwners,
   assignTopic,
   governTopic,
@@ -527,6 +529,7 @@ export type DispatchCommand =
       readonly autoRetire?: boolean;
     })
   | (Extract<OrchestrationV2ServerCommand, { type: "thread.topic.upsert" }> & {
+      readonly route?: { runId: RunId; messageId: MessageId; existing: boolean; explicit: boolean };
       readonly syncRunId?: RunId;
       readonly syncMessageId?: MessageId;
       readonly distilled?: boolean;
@@ -3618,6 +3621,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           startingRun = { ...startingRun, excludedFromContext: true };
       }
       if (
+        queuedMessage.createdBy !== "user" &&
         !startingRun.topicId &&
         startingRun.topicRouting !== "silent" &&
         isAssistantCoordinatorThreadId(threadId)
@@ -8554,6 +8558,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     const cancellation = yield* dispatchMessageCore(command, events, effects);
+    // User runs are routed by the start worker, outside this command's thread lock.
+    if (command.createdBy === "user" && !isMachineMessage(command)) return cancellation;
     if (isAssistantCoordinatorThreadId(command.threadId)) {
       const pending = (yield* Ref.get(events)).filter((e) => e.threadId === command.threadId);
       const created = pending.find(
@@ -19028,28 +19034,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandType: command.type,
             cause: "Topics require an assistant coordinator thread.",
           });
+        const route = command.type === "thread.topic.upsert" ? command.route : undefined;
         const syncing = command.type === "thread.topic.upsert" && command.syncRunId;
         const { thread, runs, turnItems } = yield* projectionStore
           .getThreadRecords(
             threadId,
             ["runs", "turnItems"],
-            syncing || (command.type === "thread.topic.set-status" && !command.autoRetire)
+            route
               ? {
-                  turnItemTypes: [
-                    "user_message",
-                    "assistant_message",
-                    "notification",
-                    "subagent",
-                    "dynamic_tool",
-                  ],
+                  runIds: [route.runId],
+                  turnItemRunId: route.runId,
+                  turnItemTypes: ["user_message"],
                 }
-              : { runIds: [], turnItemTypes: [] },
+              : syncing || (command.type === "thread.topic.set-status" && !command.autoRetire)
+                ? {
+                    turnItemTypes: [
+                      "user_message",
+                      "assistant_message",
+                      "notification",
+                      "subagent",
+                      "dynamic_tool",
+                    ],
+                  }
+                : { runIds: [], turnItemTypes: [] },
           )
           .pipe(mapDispatchError(command));
         const topics = yield* projectionStore
           .listThreadTopics(threadId)
           .pipe(mapDispatchError(command));
-        const id = command.type === "thread.topic.upsert" ? command.topic.id : command.topicId;
+        let id = command.type === "thread.topic.upsert" ? command.topic.id : command.topicId;
         const current = topics.find((t) => t.id === id);
         const now = yield* DateTime.now;
         const base = { threadId, providerInstanceId: thread.providerInstanceId, occurredAt: now };
@@ -19071,6 +19084,62 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandType: command.type,
             cause: "Invalid thread topic.",
           });
+        if (route) {
+          const run = runs.find((r) => r.id === route.runId);
+          if (
+            !run ||
+            run.status !== "starting" ||
+            run.userMessageId !== route.messageId ||
+            run.topicId ||
+            run.excludedFromContext
+          )
+            break;
+          // Re-read membership under the lock. A topic can expire or be excluded while Codex runs.
+          const user = turnItems.find(
+            (item) => item.type === "user_message" && item.messageId === run.userMessageId,
+          );
+          if (user?.type !== "user_message" || (!route.existing && current)) break;
+          const assigned = assignTopic(
+            { text: user.text, freshContext: run.freshContext },
+            run,
+            route.existing && current ? [current] : [],
+            undefined,
+            [],
+            [user],
+            DateTime.toEpochMillis(now),
+            route.existing
+              ? { decision: "existing", topicId: id }
+              : { decision: "new", title: topic.titleLocked ? topic.title : null },
+          );
+          if (!assigned.topic) break;
+          topic = assigned.topic;
+          id = topic.id;
+          if (run.freshContext) {
+            for (const older of topics)
+              if (older.latestRunOrdinal < run.ordinal)
+                yield* send({
+                  ...base,
+                  type: "topic.upserted",
+                  payload: governTopic(older, [], [], run.ordinal),
+                });
+          }
+          yield* send({
+            ...base,
+            type: "run.updated",
+            runId: run.id,
+            payload: {
+              ...run,
+              topicId: id,
+              topicRouting: route.explicit && current?.id === id ? "explicit" : "automatic",
+            },
+          });
+          yield* send({
+            ...base,
+            type: "run.topic-assigned",
+            runId: run.id,
+            payload: { runId: run.id, topicId: id },
+          });
+        }
         if (command.type === "thread.topic.set-status" && command.autoRetire) {
           // The user may have replied or excluded the topic since the reactor read it.
           if (
@@ -19166,6 +19235,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (command.distilled) {
             if (
               command.revision !== (thread.contextRevision ?? 0) ||
+              (retained.size > 1 && hasEstablishedTitle(topic)) ||
               topic.titleLocked ||
               topic.pendingStatus
             )

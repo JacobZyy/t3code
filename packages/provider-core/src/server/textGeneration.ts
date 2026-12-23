@@ -129,7 +129,34 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface AssistantTopicInput {
+  cwd: string;
+  projectId: ProjectId;
+  message: string;
+  candidates: readonly {
+    id: string;
+    status: string;
+    title: string;
+    summary: string;
+    lastActivityAge: number;
+  }[];
+  activeTopicId?: string | undefined;
+  references?: string | undefined;
+  previousConclusion?: string | undefined;
+  attachments?: readonly ChatAttachment[] | undefined;
+}
+
+export interface AssistantTopicDecision {
+  readonly decision: "existing" | "new";
+  readonly topicId?: string | null | undefined;
+  readonly title?: string | null | undefined;
+}
+
 export interface ProviderTextGeneration {
+  readonly classifyAssistantTopic: (
+    input: AssistantTopicInput & { modelSelection: ModelSelection },
+  ) => Effect.Effect<AssistantTopicDecision, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

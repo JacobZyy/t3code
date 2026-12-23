@@ -2,7 +2,7 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { plainSearchText } from "./messageSearchIndex.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
-function redactContextCredentials(text: string) {
+export function redactContextCredentials(text: string) {
   return withoutWebhookUrlToken(text)
     .replace(/(\/\/)[^/\s?#@]+:[^/\s?#@]*@/gu, `$1${WITHHELD}@`)
     .replace(

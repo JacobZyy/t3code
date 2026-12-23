@@ -1,0 +1,176 @@
+import { it } from "@effect/vitest";
+import {
+  ComposerContextId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  TopicId,
+  TurnItemId,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TopicCapsule,
+} from "@t3tools/contracts";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import type { AssistantTopicInput } from "@t3tools/provider-core/server/textGeneration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
+import { expect } from "vite-plus/test";
+import { createAttachmentId } from "../attachmentStore.ts";
+import { routeAssistantTopic, recalledTopic } from "./assistantTopicRouting.ts";
+import type { DispatchCommand } from "./Orchestrator.ts";
+import { readReplyTopics } from "./restartSteerPrompt.ts";
+import { topicTitlePrompt } from "./topicCapsules.ts";
+
+const threadId = ThreadId.make("thread:assistant:routing");
+const topic: OrchestrationV2TopicCapsule = {
+  id: TopicId.make("topic:one"),
+  threadId,
+  status: "deferred",
+  title: "Inventory report",
+  summary: "Check inventory",
+  latestRunOrdinal: 1,
+  updatedAtMs: 0,
+  childThreadIds: [ThreadId.make("child")],
+  workItemIds: ["work"],
+  bugIds: [],
+  anchorItemIds: [],
+};
+const excluded = { ...topic, id: TopicId.make("topic:excluded"), status: "excluded" as const };
+const messageId = MessageId.make("current");
+const projection = {
+  thread: { id: threadId, projectId: ProjectId.make("project") },
+  runs: [
+    { id: RunId.make("previous"), ordinal: 1, threadId, status: "completed", topicId: topic.id },
+    {
+      id: RunId.make("current"),
+      ordinal: 2,
+      threadId,
+      status: "starting",
+      userMessageId: messageId,
+    },
+  ],
+  turnItems: [
+    {
+      id: TurnItemId.make("answer"),
+      type: "assistant_message",
+      runId: RunId.make("previous"),
+      text: "Stocks at https://host/?token=hidden",
+    },
+  ],
+  messages: [
+    {
+      id: messageId,
+      createdBy: "user",
+      text: ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      attachments: [
+        {
+          type: "image",
+          id: createAttachmentId(threadId),
+          name: "stock.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        },
+      ],
+      context: {
+        version: 1,
+        records: [],
+        questionReply: { requestId: "q", items: [{ question: "Check stock?", answer: "Yes" }] },
+      },
+    },
+  ],
+} as unknown as OrchestrationV2ThreadProjection;
+const run = projection.runs[1]!;
+const message = projection.messages[0]!;
+
+it.effect(
+  "routes images and confirmation facts, bypasses silent wakes and commits a fallback after timeout",
+  () =>
+    Effect.gen(function* () {
+      const calls: AssistantTopicInput[] = [];
+      const commands: DispatchCommand[] = [];
+      const route = (silent = false) =>
+        routeAssistantTopic(
+          projection.thread,
+          silent ? { ...run, topicRouting: "silent" } : run,
+          message,
+          "/tmp",
+          {
+            getTurnItem: () => Effect.succeed(null),
+            listThreadTopics: () => Effect.succeed([topic, excluded]),
+            getThreadRecords: () => Effect.succeed(projection),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return { sequence: 1, storedEvents: [] };
+              }),
+          },
+          (input) => {
+            calls.push(input);
+            return calls.length === 1
+              ? Effect.succeed({ decision: "existing", topicId: topic.id })
+              : Effect.never;
+          },
+        );
+      yield* route(true);
+      expect(calls).toHaveLength(0);
+      yield* route();
+      expect(calls[0]?.message).toBe("");
+      expect(calls[0]?.attachments).toEqual(message.attachments);
+      expect(calls[0]?.references).toContain("Check stock?");
+      expect(calls[0]?.previousConclusion).toContain("Stocks");
+      expect(calls[0]?.previousConclusion).not.toContain("hidden");
+      expect(calls[0]?.candidates.map((t) => t.id)).toEqual([topic.id]);
+      expect(commands[0]).toMatchObject({ topic: { id: topic.id, status: "active" } });
+      const fiber = yield* route().pipe(Effect.forkChild);
+      yield* TestClock.adjust("12 seconds");
+      yield* Fiber.join(fiber);
+      expect(commands[1]).toMatchObject({ topic: { title: "Topic", titleLocked: false } });
+      expect(recalledTopic(excluded)).toBe("");
+      expect(recalledTopic({ ...topic, status: "active" })).toContain("Check inventory");
+    }),
+);
+
+it.effect(
+  "redacts reply-chain previews before restart and skips title generation for locked topics",
+  () =>
+    Effect.gen(function* () {
+      const replies = yield* readReplyTopics(
+        {
+          getThreadRecords: () => Effect.succeed(projection),
+          getTopicById: () => Effect.succeed(topic),
+          getTurnItem: () => Effect.succeed(null),
+        },
+        threadId,
+        [
+          {
+            version: 1,
+            kind: "topic",
+            contextId: ComposerContextId.make("ref"),
+            label: "stock",
+            topicId: topic.id,
+          },
+        ],
+        [],
+      );
+      const preview = replies.get("topic:" + topic.id)?.chainItems[0]?.preview;
+      expect(preview).toContain("[withheld]");
+      expect(preview).not.toContain("hidden");
+      const first = projection.runs[0]!;
+      expect(
+        topicTitlePrompt(
+          { ...topic, titleLocked: true },
+          first,
+          [first],
+          [
+            {
+              ...projection.turnItems[0]!,
+              type: "user_message",
+              text: "Change this entire subject",
+            } as (typeof projection.turnItems)[number],
+            ...projection.turnItems,
+          ],
+        ),
+      ).toBeUndefined();
+    }),
+);

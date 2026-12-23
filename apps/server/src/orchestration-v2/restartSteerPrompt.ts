@@ -1,3 +1,4 @@
+import { contextPreview } from "./contextPreview.ts";
 import {
   type ComposerContextRecord,
   type MessageId,
@@ -18,7 +19,10 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { isProviderCommand } from "./runOutput.ts";
 
 export const readReplyTopics = Effect.fn("readReplyTopics")(function* (
-  store: ProjectionStore.ProjectionStoreV2Shape,
+  store: Pick<
+    ProjectionStore.ProjectionStoreV2Shape,
+    "getThreadRecords" | "getTurnItem" | "getTopicById"
+  >,
   threadId: ThreadId,
   records: readonly ComposerContextRecord[],
   promptIds: readonly MessageId[],
@@ -51,7 +55,8 @@ export const readReplyTopics = Effect.fn("readReplyTopics")(function* (
     const run = eligible.find((r) => (topicId ? r.topicId === topicId : r.id === source?.runId));
     if (!run) continue;
     const capsule = run.topicId ? yield* store.getTopicById(threadId, run.topicId) : undefined;
-    if (!capsule || capsule.status === "excluded") continue;
+    if (!capsule || capsule.status === "excluded" || capsule.pendingStatus?.status === "excluded")
+      continue;
     let projection = cache.get(capsule.id);
     if (!projection) {
       const members = eligible
@@ -78,7 +83,7 @@ export const readReplyTopics = Effect.fn("readReplyTopics")(function* (
               ordinal,
               itemId: item.id,
               role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
-              preview: item.text,
+              preview: contextPreview(item.text),
             },
           ];
         })

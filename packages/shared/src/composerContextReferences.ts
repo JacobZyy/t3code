@@ -495,20 +495,48 @@ function compactReply(text: string, limit: number) {
   return text.slice(0, Math.max(0, limit)).replace(/[\uD800-\uDBFF]$/u, "");
 }
 
-function replyTopicText({ capsule: t, chainItems }: ReplyTopicProjection) {
-  const short = (s: string, n: number) => compactReply(s.replace(/\s+/gu, " ").trim(), n);
-  const lines = [`topic: ${t.id} ${short(t.title, 80)}`];
-  if (t.status === "excluded") return lines.join("\n");
-  if (t.summary) lines.push("summary: " + short(t.summary, 350));
-  if (t.workItemIds.length) lines.push("work_items: " + short(t.workItemIds.join(", "), 100));
-  if (t.childThreadIds.length) lines.push("children: " + short(t.childThreadIds.join(", "), 100));
-  lines.push("chain_items:");
-  for (const item of chainItems.slice(-6).reverse()) {
-    lines.push(
-      `run#${item.ordinal} item=${item.itemId} [${item.role}]: ${short(item.preview, 60)}`,
+function replyTopicText(
+  { capsule: t, chainItems }: ReplyTopicProjection,
+  limit: number,
+  minimum = false,
+) {
+  const escape = escapeComposerContextPayloadText;
+  const short = (s: string, n: number) => compactReply(escape(s.replace(/\s+/gu, " ").trim()), n);
+  const header = escape("\ntopic: " + t.id) + " " + short(t.title, 80);
+  if (header.length > limit) return "";
+  if (t.status === "excluded") return header;
+  const chain = chainItems
+    .slice(-6)
+    .reverse()
+    .map(
+      (item) =>
+        escape(`\nrun#${item.ordinal} item=${item.itemId} [${item.role}]: `) +
+        short(item.preview, 60),
     );
+  let tail = chain.length ? "\nchain_items:" + chain[0] : "";
+  if (minimum) return header + tail;
+  let room = limit - header.length - tail.length;
+  if (room < 0) return "";
+  const ids = (label: string, values: readonly string[]) => {
+    let line = "";
+    for (const id of values) {
+      const next = (line ? ", " : "\n" + label + ": ") + escape(id);
+      if (next.length > room || (line && line.length + next.length > 160)) break;
+      line += next;
+      room -= next.length;
+    }
+    return line;
+  };
+  const links = ids("work_items", t.workItemIds) + ids("children", t.childThreadIds);
+  const summary =
+    t.summary && room > 15 ? "\nsummary: " + short(t.summary, Math.min(350, room - 10)) : "";
+  room -= summary.length;
+  for (const line of chain.slice(1)) {
+    if (line.length > room) break;
+    tail += line;
+    room -= line.length;
   }
-  return lines.join("\n");
+  return header + summary + links + tail;
 }
 
 function formatEnvelopeEntry(
@@ -523,21 +551,27 @@ function formatEnvelopeEntry(
   const suffix = `\n</${CONTEXT_ENTRY_TAG}>`;
   const prefix = open + ">\n";
   const limit = 1200 - prefix.length - suffix.length;
+  const id = topic?.capsule.id;
+  const repeated = id && seenTopics.has(id);
+  const reserve =
+    topic && !repeated
+      ? Math.min(limit, Math.max(360, replyTopicText(topic, limit, true).length))
+      : 0;
   const body =
     "payload" in record
       ? JSON.stringify(record.payload)
-      : formatComposerContextProviderPayload(record, limit);
+      : formatComposerContextProviderPayload(record, limit - reserve);
   const content = escapeComposerContextPayloadText(body);
   if (kind !== "response" && kind !== "topic") return prefix + content + suffix;
-  const source = compactReply(content, limit);
+  const source = compactReply(content, limit - reserve);
   if (!topic) return prefix + source + suffix;
-  const id = topic.capsule.id;
-  const reply = seenTopics.has(id) ? `topic_ref: ${id} (see above)` : replyTopicText(topic);
-  const extra = "\n" + escapeComposerContextPayloadText(reply);
   const room = limit - source.length;
-  if (extra.split("\n", 2)[1]!.length + 1 > room) return prefix + source + suffix;
-  seenTopics.add(id);
-  return prefix + source + compactReply(extra, room) + suffix;
+  const extra = repeated
+    ? escapeComposerContextPayloadText(`\ntopic_ref: ${id} (see above)`)
+    : replyTopicText(topic, room);
+  if (!extra || extra.length > room) return prefix + source + suffix;
+  seenTopics.add(topic.capsule.id);
+  return prefix + source + extra + suffix;
 }
 
 export function projectComposerContextForProvider(input: {

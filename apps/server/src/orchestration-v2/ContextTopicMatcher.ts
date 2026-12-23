@@ -47,7 +47,7 @@ const stopwords = new Set(
   ),
 );
 
-export function extractKeywords(text: string): Set<string> {
+function extractKeywords(text: string): Set<string> {
   const words = new Set<string>();
   for (const token of normalizeText(text).replace(commonPhrases, " ").match(KEYWORD_TOKEN_RE) ??
     []) {

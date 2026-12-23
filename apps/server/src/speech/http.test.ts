@@ -71,6 +71,7 @@ const dependencies = Layer.mergeAll(
       generateCommitMessage: () => Effect.die("not used"),
       generatePrContent: () => Effect.die("not used"),
       generateBranchName: () => Effect.die("not used"),
+      classifyAssistantTopic: () => Effect.die("unused"),
       matchContextTopic: () => Effect.die("unused"),
       generateThreadTitle: () => Effect.die("not used"),
       generateReviewGuide: () => Effect.die("not used"),

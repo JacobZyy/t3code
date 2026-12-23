@@ -783,10 +783,10 @@ it.layer(layerUpdate)("OpenCodeDriver updates", (it) => {
       Effect.gen(function* () {
         versionOutput.current = "1.18.18\n";
         const instance = yield* create({}, noHttp);
-        // Let the startup status check claim the refresh permit, then wait behind it so it
-        // cannot probe after the upgrade below.
-        yield* Effect.yieldNow;
-        yield* instance.snapshot.refresh;
+        yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter((snapshot) => snapshot.version === "1.18.18"),
+          Stream.runHead,
+        );
         serverStarts.length = 0;
         const openSession = instance.orchestrationAdapter
           .openSession({

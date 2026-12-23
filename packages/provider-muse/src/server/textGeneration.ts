@@ -402,6 +402,13 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
+    classifyAssistantTopic: () =>
+      Effect.fail(
+        new TextGenerationError({
+          operation: "classifyAssistantTopic",
+          detail: "Assistant topic routing requires Codex.",
+        }),
+      ),
     matchContextTopic: (input) =>
       runMuseJson({
         operation: "matchContextTopic",

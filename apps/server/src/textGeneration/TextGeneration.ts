@@ -11,7 +11,11 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  AssistantTopicInput,
+  AssistantTopicDecision,
+  ProviderTextGeneration,
+} from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -37,7 +41,13 @@ export type {
   TranscriptionPostProcessingResult,
 } from "@t3tools/provider-core/server/textGeneration";
 
-export class TextGeneration extends Context.Service<TextGeneration, ProviderTextGeneration>()(
+type GenerationService = Omit<ProviderTextGeneration, "classifyAssistantTopic"> & {
+  classifyAssistantTopic: (
+    input: AssistantTopicInput,
+  ) => Effect.Effect<AssistantTopicDecision, TextGenerationError>;
+};
+
+export class TextGeneration extends Context.Service<TextGeneration, GenerationService>()(
   "t3/textGeneration/TextGeneration",
 ) {}
 
@@ -190,6 +200,46 @@ export const make = Effect.gen(function* () {
         input.projectId,
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
       );
+    }),
+    classifyAssistantTopic: Effect.fn("TextGeneration.classifyAssistantTopic")(function* (input) {
+      const operation = "classifyAssistantTopic";
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({ operation, detail: "Could not read Codex settings.", cause }),
+        ),
+      );
+      for (const instance of yield* registry.listInstances) {
+        if (
+          !instance.enabled ||
+          instance.driverKind !== "codex" ||
+          !resolveProjectProviderInstanceEnabled(settings, input.projectId, instance.instanceId)
+        )
+          continue;
+        const provider = yield* instance.snapshot.getSnapshot;
+        if (
+          !provider.enabled ||
+          !provider.installed ||
+          provider.auth.status === "unauthenticated" ||
+          provider.status === "error"
+        )
+          continue;
+        return yield* installationGate.execute(
+          instance.instanceId,
+          instance.textGeneration.classifyAssistantTopic({
+            ...input,
+            modelSelection: {
+              instanceId: instance.instanceId,
+              model: "gpt-6-luna",
+              options: [
+                { id: "reasoningEffort", value: "low" },
+                { id: "serviceTier", value: "priority" },
+              ],
+            },
+          }),
+        );
+      }
+      return yield* new TextGenerationError({ operation, detail: "No enabled Codex instance." });
     }),
     matchContextTopic: Effect.fn("TextGeneration.matchContextTopic")(function (input) {
       return generate(

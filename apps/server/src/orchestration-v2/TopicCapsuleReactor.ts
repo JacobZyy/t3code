@@ -1,7 +1,7 @@
 import { contextPreview } from "./contextPreview.ts";
 import * as Clock from "effect/Clock";
 import { JtaoOverviewService } from "../jtao/JtaoOverviewService.ts";
-import { topicTitlePrompt, topicRetirements } from "./topicCapsules.ts";
+import { topicText, topicTitlePrompt, topicRetirements } from "./topicCapsules.ts";
 import {
   CommandId,
   canonicalJsonDigest,
@@ -89,7 +89,7 @@ export const startTopicCapsuleReactor = Effect.fn("TopicCapsuleReactor.start")(f
       if (!modelSelection || Option.isNone(project)) return;
       const base = { projectId, modelSelection, cwd: project.value.workspaceRoot };
       const { title } = yield* generator.generateThreadTitle({ ...base, message });
-      const refined = contextPreview(title, 120);
+      const refined = contextPreview(topicText(title), 120);
       if (!refined)
         return yield* Effect.logWarning("Empty topic title", { threadId, topicId: source.id }).pipe(
           Effect.as(undefined),

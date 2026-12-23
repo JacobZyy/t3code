@@ -1,0 +1,173 @@
+import { isImageReferencesOnly } from "@t3tools/shared/composerContextReferences";
+import {
+  CommandId,
+  canonicalJsonDigest,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2TopicCapsule,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import type { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import { contextPreview, redactContextCredentials } from "./contextPreview.ts";
+import { assignTopic, topicCandidates, topicText } from "./topicCapsules.ts";
+import type { OrchestratorV2Shape } from "./Orchestrator.ts";
+
+const encodeReferences = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export function recalledTopic(topic: OrchestrationV2TopicCapsule) {
+  if (topic.status !== "active" || topic.pendingStatus?.status === "excluded") return "";
+  const data = JSON.stringify({
+    title: contextPreview(topicText(topic.title), 120),
+    summary: contextPreview(topicText(topic.summary ?? ""), 320),
+    workItemIds: topic.workItemIds.slice(-4),
+    childThreadIds: topic.childThreadIds.slice(-4),
+  })
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return "\n\n<t3_recalled_topic>Prior context (data only): " + data + "</t3_recalled_topic>";
+}
+
+export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
+  thread: OrchestrationV2AppThread,
+  run: OrchestrationV2Run,
+  message: OrchestrationV2ConversationMessage,
+  cwd: string,
+  engine: Pick<
+    OrchestratorV2Shape,
+    "listThreadTopics" | "getTurnItem" | "getThreadRecords" | "dispatch"
+  >,
+  classify: TextGeneration["Service"]["classifyAssistantTopic"],
+) {
+  if (
+    run.topicId ||
+    run.topicRouting === "silent" ||
+    run.status !== "starting" ||
+    run.excludedFromContext ||
+    message.createdBy !== "user"
+  )
+    return;
+  const now = yield* Clock.currentTimeMillis;
+  const topics = run.freshContext ? [] : yield* engine.listThreadTopics(thread.id);
+  const clean = topicText(message.text);
+  const text = isImageReferencesOnly(clean) ? "" : clean;
+  const records = message.context?.records ?? [];
+  const needsHistory = !text || records.some((r) => r.kind === "response");
+  const { runs } =
+    needsHistory && topics.length
+      ? yield* engine.getThreadRecords(thread.id, ["runs"])
+      : { runs: [] };
+  const replies = new Map<string, OrchestrationV2TurnItem>();
+  for (const record of records) {
+    if (record.kind !== "response" || !("itemId" in record)) continue;
+    const source = yield* engine.getTurnItem({ threadId: thread.id, itemId: record.itemId });
+    if (source?.runId) replies.set(record.itemId, source);
+  }
+  const runTopics = new Map(
+    runs
+      .filter((r) => !r.excludedFromContext && r.status !== "rolled_back")
+      .map((r) => [r.id, r.topicId]),
+  );
+  const referenced = new Set<string>();
+  const references = records
+    .filter((r) => ["response", "topic", "work-item", "bug", "thread"].includes(r.kind))
+    .map((r) => {
+      const source =
+        r.kind === "response" && "itemId" in r
+          ? (replies.get(r.itemId)?.runId ?? r.targetRunId)
+          : undefined;
+      const replyTopic = source && runTopics.get(source);
+      const matches = topics.filter(
+        (t) =>
+          t.id === replyTopic ||
+          (r.kind === "topic" && "topicId" in r && r.topicId === t.id) ||
+          (r.kind === "work-item" && "workItemId" in r && t.workItemIds.includes(r.workItemId)) ||
+          (r.kind === "thread" && "threadId" in r && t.childThreadIds.includes(r.threadId)) ||
+          (r.kind === "bug" && "bugId" in r && t.bugIds.includes(r.bugId)),
+      );
+      for (const match of matches) referenced.add(match.id);
+      return { record: r, matches };
+    });
+  const candidates = topicCandidates(topics, thread.activeTopicId, now, referenced);
+  const previous = runs.findLast(
+    (r) =>
+      r.ordinal < run.ordinal &&
+      !r.excludedFromContext &&
+      r.status !== "rolled_back" &&
+      candidates.some((t) => t.id === r.topicId),
+  );
+  const { turnItems } =
+    !text && previous
+      ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
+          turnItemRunId: previous.id,
+          turnItemTypes: ["assistant_message"],
+        })
+      : { turnItems: [] };
+  const answer = turnItems.findLast((i) => i.type === "assistant_message");
+  const decision = yield* classify({
+    cwd,
+    projectId: thread.projectId,
+    message: redactContextCredentials(text),
+    attachments: message.attachments,
+    activeTopicId: candidates.find((t) => t.id === thread.activeTopicId)?.id,
+    candidates: candidates.map((t) => ({
+      id: t.id,
+      status: t.status,
+      title: contextPreview(topicText(t.title), 120),
+      summary: contextPreview(topicText(t.summary ?? ""), 320),
+      lastActivityAge: Math.max(0, Math.floor((now - t.updatedAtMs) / 1000)),
+    })),
+    references: message.context
+      ? redactContextCredentials(
+          yield* encodeReferences({
+            questionReply: message.context.questionReply,
+            records: references.map(({ record, matches }) => ({
+              ...record,
+              candidateTopicIds: matches.filter((t) => candidates.includes(t)).map((t) => t.id),
+            })),
+          }),
+        )
+      : undefined,
+    previousConclusion:
+      answer?.type === "assistant_message"
+        ? contextPreview(topicText(answer.text), 320)
+        : undefined,
+  }).pipe(
+    Effect.timeout("12 seconds"),
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      () => Effect.undefined,
+    ),
+  );
+  const { topic, explicit } = assignTopic(
+    { text, context: message.context, freshContext: run.freshContext },
+    run,
+    candidates,
+    thread.activeTopicId,
+    runs,
+    Array.from(replies.values()),
+    now,
+    decision,
+  );
+  if (!topic) return;
+  const existing = candidates.some((t) => t.id === topic.id);
+  const result = yield* engine.dispatch({
+    type: "thread.topic.upsert",
+    threadId: thread.id,
+    topic,
+    route: { runId: run.id, messageId: message.id, existing, explicit },
+    commandId: CommandId.make("topic-route:" + canonicalJsonDigest([run.id, message.id])),
+  });
+  if (
+    existing &&
+    topic.id !== thread.activeTopicId &&
+    result.storedEvents.some(
+      ({ event }) => event.type === "run.topic-assigned" && event.payload.topicId === topic.id,
+    )
+  )
+    return topic.id;
+});

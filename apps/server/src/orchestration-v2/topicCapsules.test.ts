@@ -1,3 +1,4 @@
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import {
   automaticTitle,
+  topicCandidates,
   assignTopic,
   topicRetirements,
   governTopic,
@@ -224,7 +226,7 @@ it("removes credentials and markup before summarizing or naming topics", () => {
   expect(automaticTitle("See https://example.com/" + "x".repeat(150))).toBe("See...");
 });
 
-it("splits stale generic matches and refines a continuation only on a substantive exchange", () => {
+it("honors semantic changes within a minute and only refines placeholder titles", () => {
   const first = {
     id: RunId.make("old"),
     ordinal: 1,
@@ -234,22 +236,31 @@ it("splits stale generic matches and refines a continuation only on a substantiv
   } as OrchestrationV2Run;
   const next = { ...first, id: RunId.make("next"), ordinal: 2 };
   const old = { ...topic, title: "继续", summary: "帮我看看一下登录问题" };
-  expect(
-    assignTopic({ text: "帮我看看一下商品价格" }, next, [old], old.id, [first], [], 6 * 3600000)
-      .topic?.id,
-  ).not.toBe(old.id);
-  const dev = "Codex Claude 项目仓库代码最新新增修改更新优化排查调研方案需求分支提交测试";
-  const stale = { ...old, summary: dev + "商品库存" };
-  expect(
-    assignTopic({ text: dev + "商品价格" }, next, [stale], old.id, [first], [], 6 * 3600000).topic
-      ?.id,
-  ).not.toBe(old.id);
+  for (const [summary, text, title] of [
+    ["Token 消耗汇总", "另一个话题！dshmarket", "dshmarket 市场分析"],
+    ["Beetle 逆向流程", "上下文管理有没有达到目的", "上下文管理效果"],
+  ] as const) {
+    const result = assignTopic({ text }, next, [{ ...old, summary }], old.id, [first], [], 60_000, {
+      decision: "new",
+      title,
+    });
+    expect(result.topic?.id).not.toBe(old.id);
+    expect(result.topic).toMatchObject({ title, titleLocked: true });
+  }
   const items = [
     { runId: first.id, type: "user_message", text: "继续" },
     { runId: first.id, type: "assistant_message", text: "OK" },
     { runId: next.id, type: "user_message", text: "Investigate missing inventory records" },
     { runId: next.id, type: "assistant_message", text: "Found stale data" },
   ] as OrchestrationV2TurnItem[];
+  expect(
+    topicTitlePrompt(
+      { ...old, title: "Inventory audit", titleLocked: false },
+      next,
+      [first, next],
+      items,
+    ),
+  ).toBeUndefined();
   expect(topicTitlePrompt(old, first, [first, next], items)).toBeUndefined();
   expect(topicTitlePrompt(old, next, [first, next], items)).toContain("inventory");
   expect(
@@ -263,4 +274,51 @@ it("splits stale generic matches and refines a continuation only on a substantiv
       0,
     ),
   ).toMatchObject({ latestRunOrdinal: 1, updatedAtMs: 42 });
+});
+
+it("reactivates eligible matches and ignores old completed or excluded capsules", () => {
+  const run = {
+    id: RunId.make("current"),
+    threadId: topic.threadId,
+    ordinal: 2,
+  } as OrchestrationV2Run;
+  for (const status of ["active", "deferred", "completed", "excluded"] as const) {
+    const result = assignTopic(
+      { text: "继续" },
+      run,
+      [{ ...topic, status }],
+      undefined,
+      [],
+      [],
+      600000,
+      { decision: "existing", topicId: topic.id },
+    );
+    expect(result.topic?.id === topic.id).toBe(status !== "excluded");
+    expect(result.topic?.status).toBe("active");
+  }
+  expect(topicCandidates([{ ...topic, status: "completed" }], undefined, 600001)).toEqual([]);
+  expect(
+    topicCandidates(
+      Array.from({ length: 10 }, (_, i) => ({ ...topic, id: TopicId.make("topic:" + i) })),
+      undefined,
+      0,
+    ),
+  ).toHaveLength(8);
+});
+
+it("keeps image bootstrap text out of summaries and automatic titles", () => {
+  const run = {
+    id: RunId.make("image"),
+    threadId: topic.threadId,
+    ordinal: 2,
+    status: "completed",
+    topicId: topic.id,
+  } as OrchestrationV2Run;
+  const items = [
+    { type: "user_message", runId: run.id, text: ATTACHMENT_ONLY_BOOTSTRAP_PROMPT },
+    { type: "assistant_message", runId: run.id, text: "Screenshot analysis" },
+  ] as OrchestrationV2TurnItem[];
+  expect(automaticTitle(ATTACHMENT_ONLY_BOOTSTRAP_PROMPT)).toBe("Topic");
+  expect(governTopic(topic, [run], items, 0).summary).toBe("raw: Screenshot analysis");
+  expect(topicTitlePrompt({ ...topic, titleLocked: false }, run, [run], items)).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -71,6 +72,7 @@ const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
 const CODEX_THREAD_SOURCE = {
+  classifyAssistantTopic: "assistant_topic",
   matchContextTopic: "context_topic",
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",
@@ -204,6 +206,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
+  const mcpCache = new Map<string, { expires: number; names: string[] }>();
   // No override turns every MCP server off, so a run whose servers cannot be listed would leave
   // them able to act on the prompt; it fails instead.
   const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
@@ -213,6 +216,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     readonly env: NodeJS.ProcessEnv;
     readonly launchArgs: ReadonlyArray<string>;
   }) {
+    const key = yield* encodeJsonForOperation(input.operation, [
+      input.binary,
+      input.cwd,
+      input.launchArgs,
+      input.env.CODEX_HOME,
+    ]);
+    const now = yield* Clock.currentTimeMillis;
+    const cached = mcpCache.get(key);
+    if (cached && cached.expires > now) return cached.names;
+    for (const [id, entry] of mcpCache) if (entry.expires <= now) mcpCache.delete(id);
     const failed = (reason: string, cause?: unknown) =>
       Effect.logWarning("codex mcp list failed; text generation stops", { reason }).pipe(
         Effect.andThen(
@@ -258,7 +271,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     const servers = yield* decodeCodexMcpServers(listed.value.stdout).pipe(
       Effect.catch((cause) => failed("decode", cause)),
     );
-    return servers.filter((server) => server.enabled).map((server) => server.name);
+    const names = servers.filter((server) => server.enabled).map((server) => server.name);
+    mcpCache.set(key, { expires: (yield* Clock.currentTimeMillis) + 60_000, names });
+    return names;
   });
 
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
@@ -322,7 +337,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier =
-        resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
+        (resolved && operation !== "classifyAssistantTopic") || fellBack
+          ? undefined
+          : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),

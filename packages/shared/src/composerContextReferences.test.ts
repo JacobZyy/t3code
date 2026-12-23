@@ -630,8 +630,10 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
               updatedAtMs: 1,
               status,
               summary,
-              workItemIds: ["work"],
-              childThreadIds: [threadId],
+              workItemIds: Array.from({ length: agents }, (_, i) => "work-" + i + "a".repeat(34)),
+              childThreadIds: Array.from({ length: agents }, (_, i) =>
+                ThreadId.make("12345678-1234-1234-1234-" + String(i).padStart(12, "0")),
+              ),
               anchorItemIds: [],
               bugIds: [],
             },
@@ -652,7 +654,14 @@ it("bounds reply topics inside the envelope, deduplicates and suppresses unsafe 
   expect(first.match(/about subagent:/g)?.length).toBe(
     first.match(/subagent threadId: reviewer/g)?.length,
   );
-  expect(crowded).not.toContain("see above");
+  expect(first).toContain("run#7 item=item");
+  for (const line of first.split("\n")) {
+    if (line.startsWith("work_items: "))
+      expect(line).toMatch(/^work_items: work-\d+a{34}(, work-\d+a{34})*$/);
+    if (line.startsWith("children: "))
+      expect(line).toMatch(/^children: [\da-f-]{36}(, [\da-f-]{36})*$/);
+  }
+  expect(first).toContain("children: 12345678-1234-1234-1234-000000000000");
   expect(crowded).toContain("topic: topic:a test");
   const longReply = render("active", "a".repeat(5000), "x".repeat(2000));
   expect(longReply).toContain("subagent threadId: reviewer");

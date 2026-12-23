@@ -1,3 +1,5 @@
+import * as TestClock from "effect/testing/TestClock";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   ProjectId,
@@ -49,6 +51,7 @@ interface FakeCodexInput {
   lifecycle?: { port: number; command: "exec" | "mcp list" };
   exitCode?: number;
   stderr?: string;
+  mcpLog?: string;
   requireImage?: boolean;
   requireServiceTier?: string;
   requireReasoningEffort?: string;
@@ -69,6 +72,7 @@ interface FakeCodexInput {
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
+    mcpLog: input.mcpLog,
     requireImage: input.requireImage ?? false,
     requireServiceTier: input.requireServiceTier ?? null,
     requireReasoningEffort: input.requireReasoningEffort ?? null,
@@ -113,6 +117,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
               "}",
             ]),
         "if (isMcpList) {",
+        '  if (check.mcpLog) { const first = !NodeFS.existsSync(check.mcpLog); NodeFS.appendFileSync(check.mcpLog, "x"); if (first) process.exit(1); }',
         '  if (typeof check.mcpServers === "number") process.exit(check.mcpServers);',
         "  process.stdout.write(JSON.stringify(check.mcpServers));",
         "  process.exit(0);",
@@ -239,7 +244,7 @@ function withFakeCodexEnv<A, E, R>(
     managedRuntime?: boolean;
     cliVersion?: string | null;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (textGeneration: ProviderTextGeneration) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -276,6 +281,70 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect(
+    "retries failed MCP discovery, caches successes for one minute and passes Fast classifier options",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mcpLog = path.join(yield* fs.makeTempDirectoryScoped(), "calls");
+        yield* withFakeCodexEnv(
+          {
+            mcpLog,
+            output: '{"decision":"new","title":"市场数据分析"}',
+            requireArg: "--model gpt-6-luna",
+            requireServiceTier: "priority",
+            requireReasoningEffort: "low",
+            stdinMustContain: "另一个话题！dshmarket",
+          },
+          (service) =>
+            Effect.gen(function* () {
+              const classify = service.classifyAssistantTopic({
+                cwd: process.cwd(),
+                projectId: ProjectId.make("a"),
+                message: "另一个话题！dshmarket",
+                candidates: [],
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("codex"),
+                  model: "gpt-6-luna",
+                  options: [
+                    { id: "reasoningEffort", value: "low" },
+                    { id: "serviceTier", value: "priority" },
+                  ],
+                },
+              });
+              expect(yield* Effect.isFailure(classify)).toBe(true);
+              expect(yield* classify).toEqual({
+                decision: "new",
+                title: "市场数据分析",
+                topicId: null,
+              });
+              yield* classify;
+              expect(yield* fs.readFileString(mcpLog)).toBe("xx");
+              yield* TestClock.adjust("60 seconds");
+              yield* classify;
+              expect(yield* fs.readFileString(mcpLog)).toBe("xxx");
+            }),
+        );
+      }).pipe(Effect.scoped),
+  );
+  it.effect("rejects malformed classifier output", () =>
+    withFakeCodexEnv({ output: '{"decision":"other"}' }, (service) =>
+      Effect.gen(function* () {
+        expect(
+          yield* Effect.isFailure(
+            service.classifyAssistantTopic({
+              cwd: process.cwd(),
+              projectId: ProjectId.make("a"),
+              message: "hi",
+              candidates: [],
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            }),
+          ),
+        ).toBe(true);
+      }),
+    ),
+  );
   it.effect.each(["exec"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>
@@ -646,19 +715,24 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         enabled: true,
         snapshot: { getSnapshot: Effect.succeed(snapshot) } as ProviderInstance["snapshot"],
         orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
+        textGeneration: {
           generateCommitMessage: () => Effect.die("unused"),
           generatePrContent: () => Effect.die("unused"),
           generateBranchName: () => Effect.die("unused"),
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          classifyAssistantTopic: ({ modelSelection }) =>
+            Effect.sync(() => {
+              calls.push(modelSelection);
+              return { decision: "new" as const };
+            }),
           matchContextTopic: () => Effect.die("unused"),
           generateThreadTitle: (input) =>
             Effect.sync(() => {
               calls.push(input.modelSelection);
               return { title: "Generated title" };
             }),
-        }),
+        } satisfies ProviderTextGeneration,
       };
     });
     const service = yield* TextGeneration.make.pipe(
@@ -693,6 +767,26 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ),
       ),
     );
+    if (primaryState === "ready" || primaryState === "disabled") {
+      const result = yield* Effect.exit(
+        service.classifyAssistantTopic({ cwd: "/tmp", message: "test", candidates: [], projectId }),
+      );
+      expect(Exit.isSuccess(result)).toBe(primaryState === "ready");
+      expect(calls.splice(0)).toEqual(
+        primaryState === "ready"
+          ? [
+              {
+                instanceId: primary,
+                model: "gpt-6-luna",
+                options: [
+                  { id: "reasoningEffort", value: "low" },
+                  { id: "serviceTier", value: "priority" },
+                ],
+              },
+            ]
+          : [],
+      );
+    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",
@@ -763,6 +857,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
           generateCommitMessage: () => Effect.die("unused"),
           generatePrContent: () => Effect.die("unused"),
           generateBranchName: () => Effect.die("unused"),
+          classifyAssistantTopic: () => Effect.die("unused"),
           matchContextTopic: () => Effect.die("unused"),
           generateThreadTitle: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
