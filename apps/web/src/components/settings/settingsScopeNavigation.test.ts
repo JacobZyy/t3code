@@ -36,6 +36,8 @@ function createSettingsRouter(initialEntry = "/settings/general") {
       }
     },
   });
+  const assistant = createRoute({ getParentRoute: () => root, path: "assistant" });
+  const threads = createRoute({ getParentRoute: () => settings, path: "threads" });
   const general = createRoute({ getParentRoute: () => settings, path: "general" });
   const projects = createRoute({ getParentRoute: () => settings, path: "projects" });
   const integrations = createRoute({ getParentRoute: () => settings, path: "integrations" });
@@ -65,12 +67,14 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     routeTree: root.addChildren([
       settings.addChildren([
         general,
+        threads,
         projects,
         integrations,
         sourceControl,
         providers,
         scheduledTasks,
       ]),
+      assistant,
       legacyProject,
     ]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
@@ -87,6 +91,35 @@ describe("settings scope navigation", () => {
     expect(() => redirectSettingsEntry({ location })).toThrow(
       expect.objectContaining({ options: expect.objectContaining({ to }) }),
     );
+  });
+
+  it.each([
+    ["/settings", "/settings/general"],
+    ["/settings/threads", "/settings/threads"],
+  ] as const)("opens %s without inheriting Assistant search", async (to, expected) => {
+    const router = createSettingsRouter("/assistant?project=foo&thread=bar&machine=m&checkout=c");
+    await router.load();
+    await router.navigate({ to });
+    expect(router.state.redirect?.options.href ?? router.state.location.href).toBe(expected);
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it("uses the project deep link target even when leaving Assistant", async () => {
+    const router = createSettingsRouter("/assistant?project=foo&thread=bar");
+    await router.load();
+    await router.navigate({
+      to: "/projects/$projectKey",
+      params: { projectKey: "repository:t3code" },
+    });
+    expect(router.state.redirect?.options.href).toBe(
+      "/settings/projects?project=repository%3At3code",
+    );
+  });
+
+  it("keeps an explicit missing project on the Settings entry redirect", async () => {
+    const router = createSettingsRouter("/settings?project=deleted");
+    await router.load();
+    expect(router.state.redirect?.options.href).toBe("/settings/general?project=deleted");
   });
 
   it("clears a checkout when selecting all environments and all projects", async () => {

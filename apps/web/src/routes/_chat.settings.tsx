@@ -47,7 +47,7 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
 }
 
 function SettingsScopeBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
-  const { scope, connectedEnvironments } = useSettingsScope();
+  const { scope, connectedEnvironments, selectScope } = useSettingsScope();
   const { environments } = useEnvironments();
   const gt = useGT();
   const m = useMessages();
@@ -125,6 +125,13 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
     return (
       <SettingsPageContainer>
         <p className="text-sm text-muted-foreground">{scope.message}</p>
+        {scope.reason === "project-missing" ? (
+          <div className="mt-3">
+            <Button size="sm" variant="outline" onClick={() => selectScope({})}>
+              {gt`All projects`}
+            </Button>
+          </div>
+        ) : null}
       </SettingsPageContainer>
     );
   if (scope.kind === "environment" && connectedEnvironments.length === 0) {

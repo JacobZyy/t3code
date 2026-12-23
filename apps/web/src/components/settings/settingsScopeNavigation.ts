@@ -3,7 +3,12 @@ import { redirect, type ParsedLocation, type SearchMiddleware } from "@tanstack/
 import { validateSettingsScopeSearch, type SettingsScopeSearch } from "./settingsScope";
 import { movedSettingsPath } from "./settingsSearch";
 
+// TanStack validates the source search before passing that object to destination
+// middleware. Track its identity because the middleware receives no source path.
+const settingsSearches = new WeakSet<object>();
+
 export function validateSettingsRouteSearch(raw: Record<string, unknown>) {
+  settingsSearches.add(raw);
   const scope = validateSettingsScopeSearch(raw);
   if (
     typeof raw.environmentId === "string" &&
@@ -25,6 +30,7 @@ const TARGET_INPUT_KEYS = [...SCOPE_KEYS, "environmentId"];
 
 export const retainSettingsScope: SearchMiddleware<SettingsScopeSearch> = ({ search, next }) => {
   const result = next(search);
+  if (!settingsSearches.has(search)) return result;
   if (TARGET_INPUT_KEYS.some((key) => Object.hasOwn(result, key))) return result;
   const previousScope = Object.fromEntries(
     SCOPE_KEYS.filter((key) => search[key] !== undefined).map((key) => [key, search[key]]),
