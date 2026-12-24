@@ -10,6 +10,7 @@ import {
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import { protectManagedCodexGeneration } from "../provider/Drivers/CodexManagedProvider.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -368,7 +369,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         );
       }).pipe(Effect.scoped),
   );
-  it.effect("marks MCP discovery timeouts for topic routing", () =>
+  it.effect("preserves MCP discovery timeouts through managed Codex topic routing", () =>
     Effect.gen(function* () {
       const probe = yield* makeProcessProbe;
       yield* withFakeCodexEnv(
@@ -383,7 +384,11 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
                 candidates: [],
                 modelSelection: DEFAULT_TEST_MODEL_SELECTION,
               })
-              .pipe(Effect.flip, Effect.forkScoped);
+              .pipe(
+                protectManagedCodexGeneration("classifyAssistantTopic"),
+                Effect.flip,
+                Effect.forkScoped,
+              );
             yield* probe.started;
             yield* TestClock.adjust("11 seconds");
             expect((yield* Fiber.join(fiber)).timedOut).toBe(true);

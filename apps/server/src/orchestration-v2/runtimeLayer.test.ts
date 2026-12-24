@@ -15,6 +15,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { protectManagedCodexGeneration } from "../provider/Drivers/CodexManagedProvider.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -4697,7 +4698,7 @@ function contextReplayHarness(cwd: string, finishTurns: boolean) {
               operation: "classifyAssistantTopic",
               detail: "MCP discovery timed out",
               timedOut: true,
-            });
+            }).pipe(protectManagedCodexGeneration("classifyAssistantTopic"));
           if (message === "review project tests")
             return {
               decision: "new" as const,

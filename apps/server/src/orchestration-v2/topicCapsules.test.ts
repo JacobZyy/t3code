@@ -223,6 +223,33 @@ it("grounds background notifications in the creator even before the capsule is s
   expect(governTopic(topic, [creator, wake], items, 0).workItemIds).toEqual([]);
 });
 
+it("preserves Bearer labels and prose while withholding credentials", () => {
+  expect(redactContextCredentials("Bearer token: EXAMPLE-DUMMY")).toBe("Bearer token: [withheld]");
+  expect(redactContextCredentials("Authorization: Bearer EXAMPLE-DUMMY")).toBe(
+    "Authorization: Bearer [withheld]",
+  );
+  for (const prose of [
+    "How do I refresh a bearer token?",
+    "Use bearer authentication.",
+    "Bearer headers，示例",
+  ]) {
+    expect(redactContextCredentials(prose)).toBe(prose);
+  }
+});
+
+it("treats # and & as value boundaries only in URL parameters", () => {
+  expect(redactContextCredentials("password=#Example2026")).toBe("password=[withheld]");
+  expect(redactContextCredentials("password=Spring&Summer")).toBe("password=[withheld]");
+  for (const separator of ["?", "&", "#", "%3F", "%26", "%23"]) {
+    const prefix = "https://x" + separator + "password=";
+    expect(redactContextCredentials(prefix + "abc&next=1")).toBe(prefix + "[withheld]&next=1");
+    expect(redactContextCredentials(prefix + "abc#frag")).toBe(prefix + "[withheld]#frag");
+  }
+  expect(redactContextCredentials("[link](https://x?token=abc&foo=1)")).toBe(
+    "[link](https://x?token=[withheld]&foo=1)",
+  );
+});
+
 it("removes credentials and markup before summarizing or naming topics", () => {
   expect(redactContextCredentials("text=token%3D%22mock-value%22")).toBe("text=token%3D[withheld]");
   expect(

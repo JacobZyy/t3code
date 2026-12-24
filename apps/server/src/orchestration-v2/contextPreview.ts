@@ -40,12 +40,21 @@ export function redactContextCredentials(text: string) {
         : match;
     });
   const credentials =
-    /(?:\b|%(?:3F|26|23|20|0A|0D|22|27|28|3B))(?:bearer[ \t]+|(?:token|access_token|api_key|secret|auth|password)(?:[ \t]*[=:][ \t]*|%3D)(?:bearer[ \t]+)?)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu;
+    /(?:([?&#]|%(?:3F|26|23))|\b|%(?:20|0A|0D|22|27|28|3B))(?:(bearer[ \t]+)|(?:token|access_token|api_key|secret|auth|password)(?:[ \t]*[=:][ \t]*|%3D)(?:bearer[ \t]+)?)/giu;
+  const bearerNoun =
+    /(?:tokens?|auth|authentication|headers?|scheme|flow|credentials?|prefix|type|value|key)(?=$|\s|[=:?!,，。！？;；)]|\.(?=\s|$))/iuy;
+  const queryValue = /"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+/uy;
+  const textValue = /"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s"'<>]+/uy;
   let result = "";
   let cursor = 0;
   for (let match = credentials.exec(source); match; match = credentials.exec(source)) {
-    const value = match[1]!;
-    const start = credentials.lastIndex - value.length;
+    const start = credentials.lastIndex;
+    bearerNoun.lastIndex = start;
+    if (match[2] && bearerNoun.test(source)) continue;
+    const pattern = match[1] ? queryValue : textValue;
+    pattern.lastIndex = start;
+    const value = pattern.exec(source)?.[0];
+    if (!value) continue;
     result += source.slice(cursor, start) + WITHHELD;
     const markdown =
       value.includes(")") && !/^["']/u.test(value) && inMarkdownDestination(source, match.index);

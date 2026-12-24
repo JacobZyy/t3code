@@ -51,6 +51,18 @@ const manualMaintenance = makeManualOnlyProviderMaintenanceCapabilities({
   packageName: null,
 });
 
+export const protectManagedCodexGeneration =
+  (operation: string) =>
+  <A>(effect: Effect.Effect<A, TextGenerationError | ProviderSetupError, Scope.Scope>) =>
+    effect.pipe(
+      Effect.scoped,
+      Effect.mapError((cause) =>
+        cause._tag === "TextGenerationError"
+          ? cause
+          : new TextGenerationError({ operation, detail: cause.detail, cause }),
+      ),
+    );
+
 export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(function* (
   input: ProviderDriverCreateInput<CodexSettings>,
 ) {
@@ -360,16 +372,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     resolveRuntime,
   );
   const protect = <A>(operation: string, effect: Effect.Effect<A, TextGenerationError>) =>
-    runtime.auth.controller.withAccess!(effect).pipe(
-      Effect.scoped,
-      Effect.mapError(
-        (cause) =>
-          new TextGenerationError({
-            operation,
-            detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
-          }),
-      ),
-    );
+    runtime.auth.controller.withAccess!(effect).pipe(protectManagedCodexGeneration(operation));
   const textGeneration: ProviderInstance["textGeneration"] = {
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
