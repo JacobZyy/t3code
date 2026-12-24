@@ -11,6 +11,7 @@ import {
 import * as Schema from "effect/Schema";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { NO_CODEX_INSTANCE, type TextGeneration } from "../textGeneration/TextGeneration.ts";
@@ -69,22 +70,22 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
   const clean = topicText(message.text);
   const text = isImageReferencesOnly(clean) ? "" : clean;
   const records = message.context?.records ?? [];
-  const needsHistory = !text || records.some((r) => r.kind === "response");
-  const { runs } =
-    needsHistory && topics.length
-      ? yield* engine.getThreadRecords(thread.id, ["runs"])
-      : { runs: [] };
+  const { runs } = topics.length
+    ? yield* engine.getThreadRecords(thread.id, ["runs"])
+    : { runs: [] };
   const replies = new Map<string, OrchestrationV2TurnItem>();
   for (const record of records) {
     if (record.kind !== "response" || !("itemId" in record)) continue;
     const source = yield* engine.getTurnItem({ threadId: thread.id, itemId: record.itemId });
     if (source?.runId) replies.set(record.itemId, source);
   }
-  const runTopics = new Map(
-    runs
-      .filter((r) => !r.excludedFromContext && r.status !== "rolled_back")
-      .map((r) => [r.id, r.topicId]),
-  );
+  const runTopics = records.some((r) => r.kind === "response")
+    ? new Map(
+        runs
+          .filter((r) => !r.excludedFromContext && r.status !== "rolled_back")
+          .map((r) => [r.id, r.topicId]),
+      )
+    : undefined;
   const referenced = new Set<string>();
   const references = records
     .filter((r) => ["response", "topic", "work-item", "bug", "thread"].includes(r.kind))
@@ -93,7 +94,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
         r.kind === "response" && "itemId" in r
           ? (replies.get(r.itemId)?.runId ?? r.targetRunId)
           : undefined;
-      const replyTopic = source && runTopics.get(source);
+      const replyTopic = source && runTopics?.get(source);
       const matches = topics.filter(
         (t) =>
           t.id === replyTopic ||
@@ -106,21 +107,26 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
       return { record: r, matches };
     });
   const candidates = topicCandidates(topics, thread.activeTopicId, now, referenced);
-  const previous = runs.filter(
+  const previous = runs.findLast(
     (r) =>
       r.ordinal < run.ordinal &&
       !r.excludedFromContext &&
       r.status !== "rolled_back" &&
       candidates.some((t) => t.id === r.topicId),
   );
-  const { turnItems } =
-    !text && previous.length
-      ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
-          turnItemRunIds: previous.slice(-8).map((r) => r.id),
-          turnItemTypes: ["assistant_message"],
-        })
-      : { turnItems: [] };
+  const { turnItems } = previous
+    ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
+        turnItemRunIds: [previous.id],
+        turnItemTypes: ["user_message", "assistant_message"],
+      })
+    : { turnItems: [] };
+  const question = turnItems.find((i) => i.type === "user_message");
   const answer = turnItems.findLast((i) => i.type === "assistant_message" && i.text.trim());
+  const userText =
+    question?.type === "user_message" && contextPreview(topicText(question.text), 200);
+  const assistantReply =
+    answer?.type === "assistant_message" && contextPreview(topicText(answer.text), 500);
+  const timestamp = previous?.completedAt ?? previous?.startedAt ?? previous?.requestedAt;
   const started = yield* Clock.currentTimeMillis;
   let fallbackReason: "timeout" | "unavailable" | "error" | undefined;
   const verdict = yield* classify({
@@ -148,12 +154,17 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
           }),
         )
       : undefined,
-    previousConclusion:
-      answer?.type === "assistant_message"
-        ? contextPreview(topicText(answer.text), 320)
+    lastVisibleTurn:
+      previous?.topicId && timestamp
+        ? {
+            topicId: previous.topicId,
+            ageSeconds: Math.max(0, Math.floor((now - DateTime.toEpochMillis(timestamp)) / 1000)),
+            ...(userText && { userText }),
+            ...(assistantReply && { assistantReply }),
+          }
         : undefined,
   }).pipe(
-    Effect.timeout("20 seconds"),
+    Effect.timeout("25 seconds"),
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),
       (cause) => {

@@ -39,7 +39,7 @@ it("routes explicit topics before indirect associations and skips excluded wake 
     threadId: topic.threadId,
     ordinal: 2,
   } as OrchestrationV2Run;
-  const route = (workItemId: string, target: TopicId) =>
+  const route = (workItemId: string, target: TopicId, now = 1) =>
     assignTopic(
       {
         text: "Continue",
@@ -69,13 +69,14 @@ it("routes explicit topics before indirect associations and skips excluded wake 
       topic.id,
       [],
       [],
-      1,
+      now,
       { decision: "existing", topicId: TopicId.make("topic:invented") },
     );
   const result = route("work", other.id);
   expect(result.topic?.id).toBe(other.id);
   expect(result.explicit).toBe(true);
   expect(result.action).toBe("match");
+  expect(route("missing", topic.id, 25 * 3600_000).topic?.id).toBe(topic.id);
   expect(route("missing", TopicId.make("topic:unknown"))).toMatchObject({
     topic: { id: topic.id },
     action: "continue",
@@ -106,6 +107,21 @@ it("routes explicit topics before indirect associations and skips excluded wake 
     );
     expect(wake.topic).toBeUndefined();
   }
+});
+
+it("limits unreferenced classifier fallback to four hours of inactivity", () => {
+  const run = {
+    id: RunId.make("next"),
+    threadId: topic.threadId,
+    ordinal: 2,
+  } as OrchestrationV2Run;
+  const route = (now: number) =>
+    assignTopic({ text: "Continue" }, run, [topic], topic.id, [], [], now);
+  const hour = 3600_000;
+  expect(route(hour).action).toBe("continue");
+  expect(route(4 * hour).action).toBe("continue");
+  expect(route(4 * hour + 1).action).toBe("new");
+  expect(route(25 * hour).topic?.id).not.toBe(topic.id);
 });
 
 it("retires only idle non-current strands with no live work", () => {
@@ -155,6 +171,25 @@ it("summarizes only retained messages within the preview budget", () => {
   expect(result.summary).toContain("Fix API: Shipped");
   expect(result.summary!.length).toBeLessThanOrEqual(320);
   expect(governTopic(result, runs, items, 2).summary).not.toContain("Shipped");
+  const table = [
+    "| Repository | Migration status |",
+    "| :------------------------------ | -----------------------------------: |",
+    "| acme-api | " + "verified ".repeat(14) + "|",
+    "| acme-web | ready for release |",
+  ].join("\n");
+  const summary = governTopic(
+    topic,
+    runs,
+    [
+      { ...items[0]!, type: "user_message", text: "Migrate both projects ".repeat(8) },
+      { ...items[1]!, type: "assistant_message", text: table },
+    ] as OrchestrationV2TurnItem[],
+    0,
+  ).summary!;
+  expect(summary).toContain("acme-api verified");
+  expect(summary).toContain("acme-web ready for release");
+  expect(summary).not.toContain("|");
+  expect(summary.length).toBeLessThanOrEqual(320);
 });
 
 it("replaces only titles derived exclusively from excluded messages", () => {

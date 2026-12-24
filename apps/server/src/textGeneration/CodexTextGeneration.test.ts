@@ -59,7 +59,7 @@ interface FakeCodexInput {
   forbidReasoningEffort?: boolean;
   requireArg?: string;
   forbidArg?: string;
-  stdinMustContain?: string;
+  stdinMustContain?: readonly string[];
   stdinMustNotContain?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
@@ -80,7 +80,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     forbidReasoningEffort: input.forbidReasoningEffort ?? false,
     requireArg: input.requireArg ?? null,
     forbidArg: input.forbidArg ?? null,
-    stdinMustContain: input.stdinMustContain ?? null,
+    stdinMustContain: input.stdinMustContain ?? [],
     stdinMustNotContain: input.stdinMustNotContain ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
@@ -215,8 +215,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidReasoningEffort && seenReasoningEffort.length > 0) {",
         '  fail("reasoning effort config should be omitted: " + seenReasoningEffort, 7);',
         "}",
-        "if (check.stdinMustContain !== null && !stdinContent.includes(check.stdinMustContain)) {",
-        '  fail("stdin missing expected content", 3);',
+        "for (const expected of check.stdinMustContain) {",
+        '  if (!stdinContent.includes(expected)) fail("stdin missing " + expected, 3);',
         "}",
         "if (check.stdinMustNotContain !== null && stdinContent.includes(check.stdinMustNotContain)) {",
         '  fail("stdin contained forbidden content", 4);',
@@ -309,7 +309,14 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             requireArg: "--model gpt-6-luna",
             requireServiceTier: "priority",
             requireReasoningEffort: "low",
-            stdinMustContain: "另一个话题！dshmarket",
+            stdinMustContain: [
+              "另一个话题！dshmarket",
+              "downstream stages of the same work choose existing",
+              "follow the release workflow",
+              "genuinely unrelated task or subject",
+              "use 'Luna topic classification', never 'Release workflow'",
+              '"lastVisibleTurn":{"topicId":"migration","ageSeconds":42}',
+            ],
           },
           (service) =>
             Effect.gen(function* () {
@@ -318,7 +325,16 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
                   cwd,
                   projectId: ProjectId.make("a"),
                   message: "另一个话题！dshmarket",
-                  candidates: [],
+                  candidates: [
+                    {
+                      id: "migration",
+                      title: "Migration",
+                      status: "active",
+                      summary: "Done",
+                      lastActivityAge: 42,
+                    },
+                  ],
+                  lastVisibleTurn: { topicId: "migration", ageSeconds: 42 },
                   modelSelection: {
                     instanceId: ProviderInstanceId.make("codex"),
                     model: "gpt-6-luna",

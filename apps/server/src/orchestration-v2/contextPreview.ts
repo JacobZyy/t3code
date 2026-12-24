@@ -88,7 +88,11 @@ export function previewBoundary(text: string, end: number) {
 }
 
 export function contextPreview(text: string, limit = 240) {
-  const clean = contextText(text).replace(/\s+/gu, " ").trim();
+  const clean = contextText(text)
+    .replace(/^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-+:?[ \t]*\|?[ \t]*$/gmu, "")
+    .replace(/^[ \t]*\|(.+)\|[ \t]*$/gmu, (_, row: string) => row.replaceAll("|", " "))
+    .replace(/\s+/gu, " ")
+    .trim();
   if (clean.length <= limit) return clean;
   return clean.slice(0, previewBoundary(clean, limit - 3)).trimEnd() + "...";
 }

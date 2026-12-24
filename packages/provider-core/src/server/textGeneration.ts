@@ -142,7 +142,14 @@ export interface AssistantTopicInput {
   }[];
   activeTopicId?: string | undefined;
   references?: string | undefined;
-  previousConclusion?: string | undefined;
+  lastVisibleTurn?:
+    | {
+        topicId: string;
+        ageSeconds: number;
+        userText?: string;
+        assistantReply?: string;
+      }
+    | undefined;
   attachments?: readonly ChatAttachment[] | undefined;
 }
 

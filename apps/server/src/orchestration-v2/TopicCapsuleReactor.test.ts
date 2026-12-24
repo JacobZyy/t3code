@@ -15,6 +15,7 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import type { AssistantTopicInput } from "@t3tools/provider-core/server/textGeneration";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
@@ -43,7 +44,14 @@ const messageId = MessageId.make("current");
 const projection = {
   thread: { id: threadId, projectId: ProjectId.make("project") },
   runs: [
-    { id: RunId.make("previous"), ordinal: 1, threadId, status: "completed", topicId: topic.id },
+    {
+      id: RunId.make("previous"),
+      ordinal: 1,
+      threadId,
+      status: "completed",
+      topicId: topic.id,
+      completedAt: DateTime.makeUnsafe(-42000),
+    },
     {
       id: RunId.make("current"),
       ordinal: 3,
@@ -119,7 +127,8 @@ it.effect(
                   {
                     ...projection.runs[0]!,
                     ordinal: 2,
-                    id: RunId.make("empty"),
+                    id: RunId.make("excluded"),
+                    excludedFromContext: true,
                     status: "interrupted" as const,
                   },
                   run,
@@ -150,12 +159,12 @@ it.effect(
         questionReply: { items: [{ question: "Check stock?", answer: "Yes auth=[withheld]" }] },
         records: [{ label: "token=[withheld] [link](https://host/?token=[withheld])" }],
       });
-      expect(calls[0]?.previousConclusion).toContain("Stocks");
-      expect(calls[0]?.previousConclusion).not.toContain("hidden");
+      expect(calls[0]?.lastVisibleTurn?.assistantReply).toContain("Stocks");
+      expect(calls[0]?.lastVisibleTurn?.assistantReply).not.toContain("hidden");
       expect(calls[0]?.candidates.map((t) => t.id)).toEqual([topic.id]);
       expect(commands[0]).toMatchObject({ topic: { id: topic.id, status: "active" } });
       const fiber = yield* route().pipe(Effect.forkChild);
-      yield* TestClock.adjust("12 seconds");
+      yield* TestClock.adjust("25 seconds");
       yield* Fiber.join(fiber);
       expect(commands[1]).toMatchObject({ topic: { title: "Topic", titleLocked: false } });
       for (const text of ["https://x?token=mock-value", "https://x?a=1&token=secret"]) {
@@ -175,6 +184,60 @@ it.effect(
       }
       expect(recalledTopic(excluded)).toBe("");
       expect(recalledTopic({ ...topic, status: "active" })).toContain("Check inventory");
+    }),
+);
+
+it.effect(
+  "routes a text follow-up with the silent summary above it and the separate active topic",
+  () =>
+    Effect.gen(function* () {
+      const active = { ...topic, id: TopicId.make("topic:other"), status: "active" as const };
+      const previous = { ...projection.runs[0]!, topicRouting: "silent" as const };
+      const calls: AssistantTopicInput[] = [];
+      yield* routeAssistantTopic(
+        { ...projection.thread, activeTopicId: active.id },
+        run,
+        { ...message, text: "Release both projects", attachments: [] },
+        "/tmp",
+        {
+          getTurnItem: () => Effect.succeed(null),
+          listThreadTopics: () => Effect.succeed([active, topic]),
+          getThreadRecords: (_, _fields, filter) =>
+            Effect.succeed({
+              ...projection,
+              runs: [previous, run],
+              turnItems: filter?.turnItemRunIds?.includes(previous.id)
+                ? ([
+                    {
+                      ...projection.turnItems[0]!,
+                      type: "user_message",
+                      text: "Migrate token=hidden " + "x".repeat(220),
+                    },
+                    {
+                      ...projection.turnItems[0]!,
+                      type: "assistant_message",
+                      text: "Both migrated password=hidden " + "y".repeat(510),
+                    },
+                  ] as OrchestrationV2ThreadProjection["turnItems"])
+                : [],
+            }),
+          dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
+        },
+        (input) => {
+          calls.push(input);
+          return Effect.succeed({ decision: "existing", topicId: topic.id });
+        },
+      );
+      expect(calls[0]).toMatchObject({
+        message: "Release both projects",
+        activeTopicId: active.id,
+        lastVisibleTurn: { topicId: topic.id, ageSeconds: 42 },
+      });
+      const last = calls[0]!.lastVisibleTurn!;
+      expect(last.userText).toContain("Migrate token=[withheld]");
+      expect(last.userText!.length).toBeLessThanOrEqual(200);
+      expect(last.assistantReply).toContain("Both migrated password=[withheld]");
+      expect(last.assistantReply!.length).toBeLessThanOrEqual(500);
     }),
 );
 

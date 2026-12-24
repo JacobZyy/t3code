@@ -4919,7 +4919,7 @@ it.effect(
           ),
           Stream.runHead,
         );
-        yield* TestClock.adjust("19 seconds");
+        yield* TestClock.adjust("24 seconds");
         assert.equal(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.startupPhase,
           "classifying_topic",
@@ -4930,7 +4930,7 @@ it.effect(
         assert.deepInclude(second.runs.at(-1)!.topicRoutingMeta!, {
           source: "fallback",
           fallbackReason: "timeout",
-          elapsedMs: 20000,
+          elapsedMs: 25000,
         });
         const b = second.runs[1]!;
         assert.equal(b.topicId, id);

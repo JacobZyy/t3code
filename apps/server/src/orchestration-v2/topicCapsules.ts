@@ -259,7 +259,8 @@ export function assignTopic(
   }
   if (!silent && !command.freshContext && decision?.decision !== "new") {
     target ??= topics.find((t) => t.id === decision?.topicId);
-    if (!target && active?.status === "active") target = active;
+    if (!target && !decision && active?.status === "active" && now - active.updatedAtMs <= 4 * hour)
+      target = active;
   }
   const title =
     decision?.decision === "new" ? contextPreview(topicText(decision.title ?? ""), 120) : "";
@@ -352,10 +353,11 @@ function topicSummary(topic: Topic, items: readonly Item[]) {
   const goal = items.find((i) => i.type === "user_message" && topicText(i.text));
   const answer = items.findLast((i) => i.type === "assistant_message" && i.text.trim());
   const takeaway =
-    answer?.type === "assistant_message" ? contextPreview(topicText(answer.text), 165) : "";
+    answer?.type === "assistant_message" ? contextPreview(topicText(answer.text), 240) : "";
+  const goalLimit = Math.min(120, 320 - takeaway.length - 2);
   return [
-    contextPreview(goal?.type === "user_message" ? topicText(goal.text) : "", 120) ||
-      contextPreview(topicText(topic.title), 120),
+    contextPreview(goal?.type === "user_message" ? topicText(goal.text) : "", goalLimit) ||
+      contextPreview(topicText(topic.title), goalLimit),
     takeaway,
   ]
     .filter(Boolean)
