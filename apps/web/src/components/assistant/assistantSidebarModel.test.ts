@@ -428,38 +428,27 @@ function activeRows(input: Parameters<typeof buildAssistantSidebarModel>[0]) {
 }
 
 describe("AssistantSidebar project actions", () => {
-  it.each([true, false])("syncs only the bound story when archived is %s", async (archived) => {
-    const update = vi.fn(async () => ({ _tag: "Success" }));
-    const sync = vi.fn(async () => undefined);
-    const stories = [
-      { id: "nested", storyWorkspaceRoot: project.workspaceRoot + "/nested" },
-      { id: "bound", storyWorkspaceRoot: project.workspaceRoot + "/" },
-    ];
-    expect(
-      await setAssistantProjectArchived(project, archived, {
-        update,
-        sync,
-        stories,
-        onSyncFailure: vi.fn(),
-      }),
-    ).toBe(true);
-    expect(update).toHaveBeenCalledWith({
-      environmentId: project.environmentId,
-      input: { projectId: project.id, archived },
-    });
-    expect(sync.mock.calls).toEqual([[{ projectId: "bound", archived }]]);
-  });
-  it("does not stop polling if T3 rejects Done", async () => {
-    const sync = vi.fn(async () => undefined);
+  it.each([true, false])(
+    "updates the environment project when archived is %s",
+    async (archived) => {
+      const update = vi.fn(async () => ({ _tag: "Success" }));
+      expect(
+        await setAssistantProjectArchived(project, archived, {
+          update,
+        }),
+      ).toBe(true);
+      expect(update).toHaveBeenCalledWith({
+        environmentId: project.environmentId,
+        input: { projectId: project.id, archived },
+      });
+    },
+  );
+  it("reports failure if T3 rejects Done", async () => {
     expect(
       await setAssistantProjectArchived(project, true, {
         update: async () => ({ _tag: "Failure" }),
-        sync,
-        stories: [{ id: "bound", storyWorkspaceRoot: project.workspaceRoot }],
-        onSyncFailure: vi.fn(),
       }),
     ).toBe(false);
-    expect(sync).not.toHaveBeenCalled();
   });
 });
 

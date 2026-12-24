@@ -42,7 +42,6 @@ import type {
   BugRepoRole,
 } from "./bugTypes";
 import { DELIVERY_MODE_LABELS, formatDeliveryModeLabel } from "./format";
-import { useEnsureBugStoryProject } from "./useT3JtaoBridge";
 
 const REPO_ROLES = {
   frontend: msg("Frontend"),
@@ -724,7 +723,6 @@ export function BugConfigDrawer({
   readonly quickBind?: boolean;
 }) {
   const gt = useGT();
-  const ensureBugStoryProject = useEnsureBugStoryProject();
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<ConfigLoad>({ status: "loading" });
   const [pending, setPending] = useState<ConfigMutation>(null);
@@ -842,7 +840,6 @@ export function BugConfigDrawer({
               : config.projects.toSpliced(index, 1, result.project);
           return { status: "ready", config: { ...config, projects } };
         });
-        await ensureBugStoryProject(result.project);
         await loadConfig({ background: true });
         onSaved();
         return result;

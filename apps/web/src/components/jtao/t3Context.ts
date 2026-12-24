@@ -3,7 +3,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { normalizeRepoPath } from "@t3tools/shared/jtaoBugProject";
 export {
   normalizeRepoPath,
-  buildBugStoryProjectPlan,
   resolveBugStoryProjectPlan,
   resolveBugProjectMapping,
 } from "@t3tools/shared/jtaoBugProject";

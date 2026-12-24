@@ -30,16 +30,19 @@ const ALLOWED_GET_PATHS = new Set([
   "/bugs/config",
   "/bot/register/status",
 ]);
+const PROJECT_POST_PATHS = new Set([
+  "/bugs/config",
+  "/bugs/projects/bind",
+  "/bugs/projects/unbind",
+  "/bugs/projects/archive",
+]);
 const ALLOWED_POST_PATHS = new Set([
+  ...PROJECT_POST_PATHS,
   "/bugs/sync",
   "/bugs/triage",
   "/bugs/dispatch-fix",
   "/bugs/move",
   "/bugs/resolve",
-  "/bugs/config",
-  "/bugs/projects/bind",
-  "/bugs/projects/unbind",
-  "/bugs/projects/archive",
   "/bugs/threads/link",
   "/bugs/threads/unlink",
   "/bugs/workitems/link",
@@ -109,10 +112,14 @@ const handler = Effect.fn("JtaoBridgeHttp.handle")(
       .execute(upstreamRequest)
       .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
 
+    const ok = response.status >= 200 && response.status < 300;
+    if (ok && method === "POST" && PROJECT_POST_PATHS.has(path)) {
+      yield* triage.syncProjects().pipe(Effect.timeout("3 seconds"), Effect.ignore);
+    }
     const sessions = yield* SessionStore.SessionStore;
     const invalidated = sessions.awaitInvalidation(session.sessionId).pipe(Effect.ignore);
     const contentType = response.headers["content-type"];
-    const cacheImage = path === "/bugs/image" && response.status >= 200 && response.status < 300;
+    const cacheImage = path === "/bugs/image" && ok;
     return HttpServerResponse.stream(response.stream.pipe(Stream.interruptWhen(invalidated)), {
       status: response.status,
       ...(contentType ? { contentType } : {}),

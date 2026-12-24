@@ -1,0 +1,308 @@
+import { CommandId, ProjectId, type Project, type ProjectTrackedFolder } from "@t3tools/contracts";
+import {
+  buildBugStoryProjectPlan,
+  normalizeRepoPath,
+  type BugProjectConfig as Story,
+} from "@t3tools/shared/jtaoBugProject";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { FetchHttpClient } from "effect/http";
+import type * as ProjectService from "../project/ProjectService.ts";
+import { WorkspaceRootNotExistsError } from "../workspace/WorkspacePaths.ts";
+import {
+  JTAO_BRIDGE_SYNC_COMMAND_PREFIX,
+  type ProjectLifecycleEvent,
+} from "./ProjectReactivation.ts";
+
+type StoryPlan = NonNullable<ReturnType<typeof buildBugStoryProjectPlan>>;
+interface ObservedStory {
+  readonly archived: boolean;
+  readonly version: string;
+  readonly updated: number;
+  readonly awaitingEcho?: boolean;
+}
+const isBridgeStoryArchived = (p: Story) => p.archived === true || !p.enabled;
+
+const encodeVersion = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const missingRoot = Schema.is(WorkspaceRootNotExistsError);
+
+type Snapshot = { readonly projects: readonly Story[] };
+function preferLocal(project: Project, story: Story) {
+  const localArchived = project.archivedAt != null;
+  if (localArchived === isBridgeStoryArchived(story)) return false;
+  const updated = Date.parse(story.updatedAt ?? "");
+  return Number.isFinite(updated) ? Date.parse(project.updatedAt) > updated : localArchived;
+}
+
+function isStaleSnapshot(snapshot: Snapshot, observed: ReadonlyMap<string, ObservedStory>) {
+  return snapshot.projects.some((story) => {
+    const previous = observed.get(normalizeRepoPath(story.storyWorkspaceRoot ?? ""));
+    if (!previous) return false;
+    return (
+      (previous.awaitingEcho && previous.archived !== isBridgeStoryArchived(story)) ||
+      previous.updated > Date.parse(story.updatedAt ?? "")
+    );
+  });
+}
+
+function isSupersededEcho(
+  previous: ObservedStory | undefined,
+  archived: boolean,
+  project: Project | undefined,
+) {
+  // An archive response can arrive after the user has already undone it.
+  return (
+    previous?.awaitingEcho &&
+    previous.archived === archived &&
+    (!project || (project.archivedAt != null) !== archived)
+  );
+}
+
+type ProjectAccess = Pick<
+  ProjectService.ProjectService["Service"],
+  "update" | "getById" | "getByWorkspaceRoot" | "getShell" | "create"
+>;
+type LatestDeletedAt = (workspaceRoot: string) => Effect.Effect<string | null>;
+
+const makeStoryProjects = Effect.fn("JtaoProjectSync.makeStoryProjects")(function* (
+  projects: ProjectAccess,
+  latestDeletedAt: LatestDeletedAt,
+) {
+  const uuid = (yield* SecureRandom.SecureRandom).uuidV4();
+  const fileSystem = yield* FileSystem.FileSystem;
+  const syncId = uuid.pipe(
+    Effect.map((id) => CommandId.make(JTAO_BRIDGE_SYNC_COMMAND_PREFIX + id)),
+  );
+  const lookup = (root: string) =>
+    projects.getByWorkspaceRoot(normalizeRepoPath(root)).pipe(
+      Effect.catchIf(
+        (error) => missingRoot(error.cause),
+        () => Effect.succeedNone,
+      ),
+    );
+  const withExistingFolders = (
+    folders: readonly ProjectTrackedFolder[],
+    write: (
+      folders: readonly ProjectTrackedFolder[],
+    ) => Effect.Effect<Project, ProjectService.ProjectServiceError>,
+  ) =>
+    write(folders).pipe(
+      Effect.catchTags({
+        ProjectInvalidError: Effect.fn("JtaoProjectSync.retryFolders")(function* (
+          error: ProjectService.ProjectInvalidError,
+        ) {
+          const existing = yield* Effect.filter(folders, (folder) =>
+            fileSystem.stat(folder.path).pipe(
+              Effect.map((info) => info.type === "Directory"),
+              Effect.orElseSucceed(() => false),
+            ),
+          );
+          if (existing.length === folders.length) return yield* error;
+          return yield* write(existing);
+        }),
+      }),
+    );
+
+  const ensureStoryProject = Effect.fn("JtaoProjectSync.ensureStoryProject")(function* (
+    plan: StoryPlan,
+    project: Project | undefined,
+    story: Story,
+  ) {
+    const commandId = yield* syncId;
+    if (!project) {
+      const deleted = yield* latestDeletedAt(plan.workspaceRoot);
+      if (deleted && !(Date.parse(story.updatedAt ?? "") >= Date.parse(deleted))) return;
+      const projectId = ProjectId.make(yield* uuid);
+      return yield* withExistingFolders(plan.trackedFolders, (trackedFolders) =>
+        projects.create({
+          ...plan,
+          trackedFolders,
+          projectId,
+          commandId,
+          createWorkspaceRootIfMissing: true,
+        }),
+      );
+    }
+    const tracked = new Set(
+      project.trackedFolders?.map((folder) => normalizeRepoPath(folder.path)),
+    );
+    const missing = plan.trackedFolders.filter(
+      (folder) => !tracked.has(normalizeRepoPath(folder.path)),
+    );
+    const shell = Option.getOrUndefined(yield* projects.getShell(project.id));
+    const rename = shell && !shell.hasCustomTitle && shell.title !== plan.title;
+    return yield* withExistingFolders(missing, (trackFolders) =>
+      project.archivedAt == null && !rename && !trackFolders.length
+        ? Effect.succeed(project)
+        : projects.update({
+            projectId: project.id,
+            commandId,
+            ...(project.archivedAt != null ? { archived: false } : {}),
+            ...(rename ? { title: plan.title } : {}),
+            ...(trackFolders.length ? { trackFolders } : {}),
+          }),
+    );
+  });
+  return { lookup, ensureStoryProject, syncId };
+});
+
+export const makeProjectSync = Effect.fn("JtaoProjectSync.make")(function* <E, F>(
+  projects: ProjectAccess,
+  latestDeletedAt: LatestDeletedAt,
+  overview: () => Effect.Effect<Snapshot, E>,
+  post: (path: string, body: object) => Effect.Effect<void, F>,
+) {
+  const { lookup, ensureStoryProject, syncId } = yield* makeStoryProjects(
+    projects,
+    latestDeletedAt,
+  );
+  let initialized = false;
+  const projectSyncGate = yield* Semaphore.make(1);
+  const pendingT3ArchiveSync = new Map<ProjectId, boolean>();
+  const observedProjects = new Map<string, ObservedStory>();
+  const pushArchive = Effect.fn("JtaoProjectSync.pushArchive")(function* (
+    story: Story,
+    archived: boolean,
+  ) {
+    if (isBridgeStoryArchived(story) === archived) return;
+    yield* post("/api/bugs/projects/archive", { projectId: story.id, archived }).pipe(
+      Effect.timeout("5 seconds"),
+    );
+    const root = normalizeRepoPath(story.storyWorkspaceRoot ?? "");
+    const previous = observedProjects.get(root);
+    if (previous) observedProjects.set(root, { ...previous, archived, awaitingEcho: true });
+  });
+  const syncProjectLifecycle = Effect.fn("JtaoProjectSync.syncProjectLifecycle")(function* (
+    event: ProjectLifecycleEvent,
+  ) {
+    const project = Option.getOrUndefined(
+      yield* projects.getById(event.projectId, { includeDeleted: true }),
+    );
+    if (!project) return;
+    const desiredArchived =
+      event.type === "deleted" || project.deletedAt !== null || project.archivedAt != null;
+    const root = normalizeRepoPath(project.workspaceRoot);
+    pendingT3ArchiveSync.set(project.id, desiredArchived);
+    yield* Effect.gen(function* () {
+      const story = (yield* overview()).projects.find(
+        (p) => normalizeRepoPath(p.storyWorkspaceRoot ?? "") === root,
+      );
+      if (story) yield* pushArchive(story, desiredArchived);
+    }).pipe(
+      Effect.timeout("5 seconds"),
+      Effect.ensuring(Effect.sync(() => pendingT3ArchiveSync.delete(project.id))),
+    );
+  }, projectSyncGate.withPermit);
+
+  const reconcileStory = Effect.fn("JtaoProjectSync.reconcileStory")(function* (
+    story: Story,
+    plan: StoryPlan,
+    initial: boolean,
+    pendingWrites: ReadonlyMap<ProjectId, boolean>,
+  ) {
+    const root = normalizeRepoPath(plan.workspaceRoot);
+    const previous = observedProjects.get(root);
+    const archived = isBridgeStoryArchived(story);
+    const version = encodeVersion([story.id, story.updatedAt, plan]);
+    if (
+      !initial &&
+      previous?.archived === archived &&
+      previous.version === version &&
+      !previous.awaitingEcho
+    )
+      return;
+    const project = Option.getOrUndefined(yield* lookup(plan.workspaceRoot));
+    const observed = { archived, version, updated: Date.parse(story.updatedAt ?? "") };
+    if (!initial && isSupersededEcho(previous, archived, project)) {
+      observedProjects.set(root, observed);
+      return;
+    }
+    if (project && pendingWrites.has(project.id) && pendingWrites.get(project.id) !== archived)
+      return;
+    if (initial && project && preferLocal(project, story)) {
+      yield* pushArchive(story, !archived);
+      observedProjects.set(root, { ...observed, archived: !archived, awaitingEcho: true });
+      if (archived) yield* ensureStoryProject(plan, project, story);
+      return;
+    }
+    if (!archived) yield* ensureStoryProject(plan, project, story);
+    else if (project && project.archivedAt == null)
+      yield* projects.update({ projectId: project.id, commandId: yield* syncId, archived: true });
+    observedProjects.set(root, observed);
+  });
+  const reconcileProjects = Effect.fn("JtaoProjectSync.reconcileProjects")(function* (
+    snapshot: Snapshot,
+    initial: boolean,
+    pendingWrites: ReadonlyMap<ProjectId, boolean>,
+  ) {
+    initialized = true;
+    const seen = new Set<string>();
+    for (const story of snapshot.projects) {
+      const plan = buildBugStoryProjectPlan(story);
+      if (!plan) continue;
+      const root = normalizeRepoPath(plan.workspaceRoot);
+      seen.add(root);
+      yield* reconcileStory(story, plan, initial, pendingWrites).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not sync Bridge story", story.id, cause),
+        ),
+      );
+    }
+    for (const [root, previous] of observedProjects) {
+      if (seen.has(root)) continue;
+      yield* Effect.gen(function* () {
+        if (!previous.archived) {
+          const project = Option.getOrUndefined(yield* lookup(root));
+          if (project && project.archivedAt == null)
+            yield* projects.update({
+              projectId: project.id,
+              commandId: yield* syncId,
+              archived: true,
+            });
+        }
+        observedProjects.delete(root);
+      }).pipe(
+        Effect.catch((cause) => Effect.logWarning("Could not archive removed Bridge story", cause)),
+      );
+    }
+  });
+  const syncProjects = Effect.fn("JtaoProjectSync.syncProjects")(
+    function* () {
+      yield* reconcileProjects(yield* overview(), !initialized, pendingT3ArchiveSync);
+    },
+    projectSyncGate.withPermit,
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.catch((cause) => Effect.logWarning("Could not sync Bridge projects", cause)),
+      ),
+  );
+
+  const inspectProjects = Effect.fn("JtaoProjectSync.inspect")(function* (
+    snapshot: Snapshot,
+    initial: boolean,
+  ) {
+    // Capture in-flight writes before waiting for the gate that clears them.
+    const pendingWrites = new Map(pendingT3ArchiveSync);
+    yield* projectSyncGate.withPermit(
+      Effect.gen(function* () {
+        const stale = isStaleSnapshot(snapshot, observedProjects);
+        const current = stale ? yield* overview().pipe(Effect.timeout("5 seconds")) : snapshot;
+        yield* reconcileProjects(current, initial, pendingWrites);
+      }),
+    );
+  });
+  const forInvestigation = Effect.fn("JtaoProjectSync.forInvestigation")(function* (
+    plan: StoryPlan,
+    story: Story,
+  ) {
+    const current = Option.getOrUndefined(yield* lookup(plan.workspaceRoot));
+    if (isBridgeStoryArchived(story) || current?.archivedAt != null) return;
+    return yield* ensureStoryProject(plan, current, story);
+  }, projectSyncGate.withPermit);
+  return { syncProjects, syncProjectLifecycle, inspectProjects, forInvestigation };
+});

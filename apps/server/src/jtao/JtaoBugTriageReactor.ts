@@ -23,7 +23,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -32,11 +31,17 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { makeReactivation, needsReactivation, restoredProjects } from "./ProjectReactivation.ts";
+import {
+  makeReactivation,
+  needsReactivation,
+  projectLifecycleEvents,
+} from "./ProjectReactivation.ts";
+import { makeProjectSync } from "./JtaoProjectSync.ts";
 import * as JtaoBridgeRuntime from "./JtaoBridgeRuntime.ts";
 
 const optionalString = Schema.optional(Schema.String);
@@ -67,6 +72,8 @@ const Overview = Schema.Struct({
       id: Schema.String,
       name: Schema.String,
       enabled: Schema.Boolean,
+      archived: Schema.optional(Schema.Boolean),
+      updatedAt: optionalString,
       workspaceRoot: Schema.String,
       meegleProjectKey: Schema.String,
       feishuChatIds: Schema.Array(Schema.String),
@@ -101,6 +108,7 @@ export class JtaoBugTriageReactor extends Context.Service<
       },
       InvestigationError
     >;
+    readonly syncProjects: () => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/jtao/JtaoBugTriageReactor") {}
@@ -120,9 +128,13 @@ const encodeBugId = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const isInvestigationError = Schema.is(InvestigationError);
 
 export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
-  projects: Pick<ProjectService.ProjectService["Service"], "bootstrap" | "update" | "getById">,
+  projects: Pick<
+    ProjectService.ProjectService["Service"],
+    "bootstrap" | "update" | "getById" | "getByWorkspaceRoot" | "getShell" | "create"
+  >,
   orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch" | "streamDomainEvents">,
-  restored: Effect.Success<typeof restoredProjects>,
+  lifecycle: Effect.Success<typeof projectLifecycleEvents>,
+  latestDeletedAt: (workspaceRoot: string) => Effect.Effect<string | null>,
 ) {
   const bridge = yield* JtaoBridgeRuntime.JtaoBridgeRuntime;
   const rawClient = yield* HttpClient.HttpClient;
@@ -139,6 +151,15 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
     const response = yield* client.get(`${origin}/api/bugs/overview`);
     return yield* decodeOverview(yield* response.json);
   });
+  const post = Effect.fn("JtaoBugTriageReactor.post")(function* (path: string, body: object) {
+    const origin = yield* bridge.ensureBackend;
+    const response = yield* client.execute(
+      HttpClientRequest.post(origin + path).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
+    );
+    yield* response.arrayBuffer.pipe(Effect.ignore);
+  });
+  const { syncProjects, syncProjectLifecycle, inspectProjects, forInvestigation } =
+    yield* makeProjectSync(projects, latestDeletedAt, overview, post);
   const liveThread = Effect.fn("JtaoBugTriageReactor.liveThread")(function* (
     card: typeof Card.Type,
   ) {
@@ -162,28 +183,19 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
     const workspaceRoot = plan?.workspaceRoot || mapping?.workspaceRoot || card.workspaceRoot;
     if (!workspaceRoot)
       return yield* new InvestigationError({ message: "No workspace bound to this bug." });
-    const { project } = yield* projects.bootstrap({
-      projectId: ProjectId.make(yield* uuid),
-      commandId: CommandId.make(yield* uuid),
-      workspaceRoot,
-      title: plan?.title || mapping?.name || workspaceRoot,
-      trackedFolders: plan?.trackedFolders ?? [],
-      createWorkspaceRootIfMissing: !!plan,
-    });
-    if (plan) {
-      const paths = new Set(
-        (project.trackedFolders ?? []).map((folder) => normalizeRepoPath(folder.path)),
-      );
-      const missing = plan.trackedFolders.filter(
-        (folder) => !paths.has(normalizeRepoPath(folder.path)),
-      );
-      if (missing.length)
-        yield* projects.update({
-          projectId: project.id,
-          commandId: CommandId.make(yield* uuid),
-          trackFolders: missing,
-        });
-    }
+    const project =
+      plan && mapping
+        ? yield* forInvestigation(plan, mapping)
+        : (yield* projects.bootstrap({
+            projectId: ProjectId.make(yield* uuid),
+            commandId: CommandId.make(yield* uuid),
+            workspaceRoot,
+            title: mapping?.name || workspaceRoot,
+          })).project;
+    if (!project)
+      return yield* new InvestigationError({
+        message: "The story project is archived or deleted.",
+      });
     const defaults = resolveProjectSettings(
       yield* settings.getSettings,
       project.id,
@@ -319,7 +331,9 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
   });
   const inspect = Effect.fn("JtaoBugTriageReactor.inspect")(function* (
     snapshot: typeof Overview.Type,
+    initial = false,
   ) {
+    yield* inspectProjects(snapshot, initial);
     for (const card of snapshot.cards) {
       if (!eligible(card) || pending.has(card.id) || (yield* liveThread(card))) continue;
       pending.add(card.id);
@@ -338,29 +352,15 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
         HttpClientRequest.accept("text/event-stream"),
       ),
     );
-    yield* inspect(yield* overview());
+    yield* inspect(yield* overview(), true);
     yield* response.stream.pipe(
       Stream.decodeText(),
       Stream.splitLines,
       Stream.filter((line) => line.startsWith("data:")),
-      Stream.runForEach((line) => decodeSnapshot(line.slice(5)).pipe(Effect.flatMap(inspect))),
+      Stream.runForEach((line) =>
+        decodeSnapshot(line.slice(5)).pipe(Effect.flatMap((snapshot) => inspect(snapshot))),
+      ),
     );
-  });
-  const post = Effect.fn("JtaoBugTriageReactor.post")(function* (path: string, body: object) {
-    const origin = yield* bridge.ensureBackend;
-    yield* client.execute(
-      HttpClientRequest.post(origin + path).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
-    );
-  });
-  const restoreStory = Effect.fn("JtaoBugTriageReactor.restoreStory")(function* (id: ProjectId) {
-    const parent = yield* projects.getById(id);
-    if (Option.isNone(parent) || parent.value.archivedAt != null || parent.value.deletedAt !== null)
-      return;
-    const root = normalizeRepoPath(parent.value.workspaceRoot);
-    const story = (yield* overview()).projects.find(
-      (p) => p.storyWorkspaceRoot && normalizeRepoPath(p.storyWorkspaceRoot) === root,
-    );
-    if (story) yield* post("/api/bugs/projects/archive", { projectId: story.id, archived: false });
   });
   const activateParent = yield* makeReactivation(projects, projections);
   const reactivate = Effect.fn("JtaoBugTriageReactor.reactivate")(function* (
@@ -380,8 +380,12 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
   });
   const start = Effect.fn("JtaoBugTriageReactor.start")(function* () {
     yield* forkParked(
-      Stream.runForEach(restored, (id) =>
-        restoreStory(id).pipe(Effect.timeout("5 seconds"), Effect.ignore),
+      Stream.runForEach(lifecycle, (event) =>
+        syncProjectLifecycle(event).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not sync project lifecycle", event.projectId, cause),
+          ),
+        ),
       ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
     );
     yield* forkParked(
@@ -404,15 +408,36 @@ export const make = Effect.fn("JtaoBugTriageReactor.make")(function* (
       ),
     );
   });
-  return JtaoBugTriageReactor.of({ start, investigate });
+  return JtaoBugTriageReactor.of({ start, investigate, syncProjects });
+});
+export const makeFromStores = Effect.fn("JtaoBugTriageReactor.makeFromStores")(function* (
+  orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch" | "streamDomainEvents">,
+) {
+  const store = yield* ProjectStore.ProjectStoreV2;
+  return yield* make(
+    yield* ProjectService.ProjectService,
+    orchestrator,
+    yield* projectLifecycleEvents,
+    (workspaceRoot) =>
+      store.list({ includeDeleted: true }).pipe(
+        Effect.map((rows) => {
+          const root = normalizeRepoPath(workspaceRoot);
+          let latest: string | null = null;
+          for (const row of rows) {
+            if (
+              row.deletedAt &&
+              normalizeRepoPath(row.workspaceRoot) === root &&
+              (!latest || Date.parse(row.deletedAt) > Date.parse(latest))
+            )
+              latest = row.deletedAt;
+          }
+          return latest;
+        }),
+        Effect.orDie,
+      ),
+  );
 });
 export const layer = Layer.effect(
   JtaoBugTriageReactor,
-  Effect.gen(function* () {
-    return yield* make(
-      yield* ProjectService.ProjectService,
-      yield* Orchestrator.OrchestratorV2,
-      yield* restoredProjects,
-    );
-  }),
-);
+  Orchestrator.OrchestratorV2.use(makeFromStores),
+).pipe(Layer.provide(ProjectStore.layer));

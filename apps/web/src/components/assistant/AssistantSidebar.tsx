@@ -14,7 +14,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
-import { archiveBugProject, reopenBug } from "../jtao/bugApi";
+import { reopenBug } from "../jtao/bugApi";
 import {
   setAssistantProjectArchived,
   onAssistantReveal,
@@ -314,7 +314,6 @@ function useAssistantActions(
   rows: AssistantSidebarProject[],
   projects: readonly EnvironmentProject[],
   writable: ReadonlySet<EnvironmentId>,
-  bridge: ReturnType<typeof useBugOverview>,
 ) {
   const gt = useGT();
   const router = useRouter();
@@ -322,32 +321,12 @@ function useAssistantActions(
   const { unarchiveThread, archiveThread, confirmAndDeleteThread } = useThreadActions();
   const clear = useClearThread();
   const location = useLocation();
-  const pendingSync = useRef(new Map<string, Promise<void>>());
   function replace(next: AssistantRouteSearch) {
     if (router.state.location === location)
       void router.navigate({ to: "/assistant", search: next, replace: true });
   }
   function setArchived(project: EnvironmentProject, archived: boolean) {
-    return setAssistantProjectArchived(project, archived, {
-      update,
-      stories: bridge.connection === "live" ? bridge.snapshot?.projects : undefined,
-      sync: async (request) => {
-        // A quick Undo must reach the bridge after its archive request.
-        const pending = pendingSync.current;
-        const previous = pending.get(request.projectId);
-        const write = (previous ?? Promise.resolve()).then(async () => {
-          await archiveBugProject(request);
-        });
-        const settled = write.catch(noop);
-        pending.set(request.projectId, settled);
-        await settled;
-        if (pending.get(request.projectId) === settled) pending.delete(request.projectId);
-        await write;
-        await refreshBugOverview();
-      },
-      onSyncFailure: () =>
-        toastManager.add({ type: "error", title: gt`Could not update story archive status` }),
-    });
+    return setAssistantProjectArchived(project, archived, { update });
   }
   async function archiveProject(project: EnvironmentProject, archived: boolean) {
     const success = await setArchived(project, archived);
@@ -1041,7 +1020,7 @@ export function AssistantSidebar() {
     threadLastVisitedAtById: visits,
     query,
   });
-  const { actions } = useAssistantActions(search, rows, projects, writable, bridge);
+  const { actions } = useAssistantActions(search, rows, projects, writable);
 
   function historyRow(thread: EnvironmentThreadShell | null, project?: EnvironmentProject) {
     const controls = actions(thread, project, undefined, {});

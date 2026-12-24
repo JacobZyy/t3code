@@ -1,4 +1,4 @@
-import { CommandId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import { CommandId, type ProjectId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,20 +8,31 @@ import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { OrchestrationEventStore } from "../persistence/OrchestrationEventStore.ts";
 import type { ProjectService } from "../project/ProjectService.ts";
 
-export const restoredProjects = Effect.gen(function* () {
+export const JTAO_BRIDGE_SYNC_COMMAND_PREFIX = "server:jtao-bridge-sync:";
+export interface ProjectLifecycleEvent {
+  readonly type: "archived" | "unarchived" | "deleted";
+  readonly projectId: ProjectId;
+}
+
+export const projectLifecycleEvents = Effect.gen(function* () {
   const store = yield* OrchestrationEventStore;
   return Stream.unwrap(
     store.latestApplicationSequence.pipe(
       Effect.map((afterSequence) => store.streamApplicationEvents({ afterSequence })),
     ),
   ).pipe(
-    Stream.filterMap((event) =>
-      !("event" in event) &&
-      event.type === "project.meta-updated" &&
-      event.payload.archivedAt === null
-        ? Result.succeed(event.payload.projectId)
-        : Result.failVoid,
-    ),
+    Stream.filterMap((event): Result.Result<ProjectLifecycleEvent, void> => {
+      if ("event" in event || event.commandId?.startsWith(JTAO_BRIDGE_SYNC_COMMAND_PREFIX))
+        return Result.failVoid;
+      if (event.type === "project.deleted")
+        return Result.succeed({ type: "deleted", projectId: event.payload.projectId });
+      if (event.type !== "project.meta-updated" || event.payload.archivedAt === undefined)
+        return Result.failVoid;
+      return Result.succeed({
+        type: event.payload.archivedAt === null ? "unarchived" : "archived",
+        projectId: event.payload.projectId,
+      });
+    }),
   );
 });
 

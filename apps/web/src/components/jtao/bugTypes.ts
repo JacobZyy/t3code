@@ -65,6 +65,7 @@ export interface BugProjectConfig {
   readonly boundRepos?: readonly BugBoundRepo[];
   readonly enabled: boolean;
   readonly archived?: boolean;
+  readonly updatedAt?: string;
 }
 
 export interface BugBridgeConfig {

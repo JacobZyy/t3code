@@ -1,3 +1,21 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import { TestClock } from "effect/testing";
+import { CommandId } from "@t3tools/contracts";
+import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
+import { OrchestrationEventStore } from "../persistence/OrchestrationEventStore.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
+import * as ProjectFavicon from "../project/ProjectFaviconResolver.ts";
+import * as Projects from "../project/ProjectService.ts";
+import * as RepositoryIdentity from "../project/RepositoryIdentityResolver.ts";
+import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -47,14 +65,14 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
     const reopened = yield* Deferred.make<void>();
     const posts: unknown[] = [];
     const received = Promise.withResolvers<void>();
-    let archived = true;
+    let archived = false;
     let resolved = false;
     const snapshot = () => ({
       projects: [
         {
           id: "p",
           name: "Story",
-          enabled: true,
+          enabled: !resolved,
           workspaceRoot: "/repo",
           storyWorkspaceRoot: "/story",
           meegleStoryId: "1",
@@ -98,6 +116,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
       id,
       workspaceRoot: "/story",
       title: "Story",
+      trackedFolders: [{ name: "repo", path: "/repo" }],
       defaultModelSelection: null,
       scripts: [],
       createdAt: DateTime.formatIso(at),
@@ -109,6 +128,9 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
       Triage.JtaoBugTriageReactor,
       Triage.make(
         {
+          getByWorkspaceRoot: () => Effect.succeedSome(parent(ProjectId.make("story"))),
+          getShell: (id) => Effect.succeedSome(parent(id)),
+          create: () => Effect.die("Unexpected duplicate project"),
           getById: (id) => Effect.succeedSome(parent(id)),
           update: (input) =>
             Effect.gen(function* () {
@@ -118,22 +140,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
               yield* Deferred.succeed(reopened, undefined);
               return parent(input.projectId);
             }),
-          bootstrap: (input) => {
-            expect(input.workspaceRoot).toBe("/story");
-            expect(input.trackedFolders).toEqual([{ name: "repo", path: "/repo" }]);
-            return Effect.succeed({
-              created: true,
-              project: {
-                ...input,
-                id: input.projectId,
-                defaultModelSelection: null,
-                scripts: [],
-                createdAt: DateTime.formatIso(at),
-                updatedAt: DateTime.formatIso(at),
-                deletedAt: null,
-              },
-            });
-          },
+          bootstrap: () => Effect.die("Unexpected bootstrap"),
         },
         {
           streamDomainEvents: Stream.fromEffect(
@@ -165,13 +172,20 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
             }),
         },
         Stream.fromEffect(
-          Deferred.await(reopened).pipe(Effect.map(() => ProjectId.make(links[0]!.projectId))),
+          Deferred.await(reopened).pipe(
+            Effect.map(() => ({
+              type: "unarchived" as const,
+              projectId: ProjectId.make(links[0]!.projectId),
+            })),
+          ),
         ),
+        () => Effect.succeed(null),
       ),
     ).pipe(
       Layer.provide(
         Layer.mergeAll(
           NodeCrypto.layerSecureRandom,
+          NodeFileSystem.layer,
           FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
           Layer.succeed(Bridge.JtaoBridgeRuntime, {
             restart: Effect.succeed(origin),
@@ -232,6 +246,7 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
         { threadId: a.threadId, text: expect.stringContaining("new evidence") },
         { threadId: a.threadId, type: "message.dispatch" },
       ]);
+      archived = true;
       resolved = true;
       yield* Deferred.succeed(resume, undefined);
       yield* Effect.promise(() => received.promise);
@@ -245,4 +260,251 @@ it.effect("rechecks stale snapshots, isolates teammates and reuses manual invest
       ]);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(makePersistenceLayers().layerStores)),
+);
+
+const projectLayer = Layer.mergeAll(
+  RuntimeLayer.layerProjectService,
+  ProjectionStore.layer,
+  RuntimeLayer.layerEventInfrastructure,
+  ProjectStore.layer,
+  Layer.succeed(ServerEnvironment.ServerEnvironment, {
+    getDescriptor: Effect.die("unexpected descriptor"),
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("local")),
+  }),
+  Layer.succeed(Bridge.JtaoBridgeRuntime, {
+    ensureBackend: Effect.succeed("http://127.0.0.1:4321"),
+    restart: Effect.die("unexpected restart"),
+  }),
+).pipe(
+  Layer.provide(ProjectEnrichment.layer),
+  Layer.provide(WorkspacePaths.layer),
+  Layer.provide(
+    Layer.succeed(RepositoryIdentity.RepositoryIdentityResolver, {
+      resolve: () => Effect.succeed(null),
+    }),
+  ),
+  Layer.provide(
+    Layer.succeed(ProjectFavicon.ProjectFaviconResolver, {
+      resolvePath: () => Effect.succeed(null),
+      invalidate: () => Effect.void,
+    }),
+  ),
+  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "story-project-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const decodeArchive = Schema.decodeUnknownSync(
+  Schema.Struct({ projectId: Schema.String, archived: Schema.Boolean }),
+);
+const makeBinding = Effect.fn("makeBinding")(function* (archiveResponse?: Promise<void>) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fs.makeTempDirectoryScoped();
+  const root = path.join(folder, "story");
+  const story = {
+    id: "s",
+    name: "Checkout",
+    enabled: true,
+    archived: false,
+    storyWorkspaceRoot: root,
+    workspaceRoot: root + "/",
+    meegleProjectKey: "commerce",
+    meegleStoryId: "42",
+    feishuChatIds: [],
+    updatedAt: "2026-03-20T00:00:00Z",
+    boundRepos: Array<{ name: string; workspaceRoot: string }>(),
+  };
+  const snapshot = { projects: [story], cards: [] };
+  const posts = yield* Queue.unbounded<boolean>();
+  let reads = 0;
+  const channel = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = channel.writable.getWriter();
+  const emit = (data: typeof snapshot) =>
+    Effect.promise(() =>
+      writer.write(new TextEncoder().encode("data: " + JSON.stringify(data) + "\n\n")),
+    );
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/overview")) {
+      reads++;
+      return Response.json(snapshot);
+    }
+    if (String(url).endsWith("/events")) return new Response(channel.readable);
+    expect(String(url)).toMatch(/\/projects\/archive$/);
+    const body = decodeArchive(await new Response(init?.body).json());
+    expect(body.projectId).toBe(story.id);
+    story.archived = body.archived;
+    story.enabled = !body.archived;
+    Queue.offerUnsafe(posts, body.archived);
+    if (body.archived) await archiveResponse;
+    return Response.json({});
+  };
+  const layer = Layer.effect(
+    Triage.JtaoBugTriageReactor,
+    Triage.makeFromStores({
+      streamDomainEvents: Stream.empty,
+      dispatch: () => Effect.die("Unexpected triage"),
+    }),
+  ).pipe(
+    Layer.provide(
+      FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+    ),
+  );
+  const projects = yield* Projects.ProjectService;
+  const read = projects.getByWorkspaceRoot(root).pipe(Effect.map(Option.getOrThrow));
+  const service = yield* Triage.JtaoBugTriageReactor.pipe(Effect.provide(layer));
+  return {
+    fs,
+    path,
+    folder,
+    root,
+    story,
+    snapshot,
+    posts,
+    projects,
+    read,
+    service,
+    layer,
+    emit,
+    overviewReads: () => reads,
+  };
+});
+
+it.effect(
+  "materializes zero-bug Feishu bindings, retries missing repos and preserves custom titles",
+  () =>
+    Effect.gen(function* () {
+      const { fs, path, folder, story, snapshot, projects, read, service } = yield* makeBinding();
+      const repo = (name: string) => ({ name, workspaceRoot: path.join(folder, name) });
+      const empty = {
+        ...story,
+        id: "zero",
+        storyWorkspaceRoot: path.join(folder, "empty"),
+        workspaceRoot: path.join(folder, "empty"),
+      };
+      snapshot.projects.push(empty);
+      yield* fs.makeDirectory(repo("api").workspaceRoot);
+      yield* fs.makeDirectory(repo("web").workspaceRoot);
+      story.boundRepos = [repo("api"), repo("web"), repo("missing"), repo("api")];
+      yield* service.syncProjects();
+      const project = yield* read;
+      expect(project.trackedFolders?.map((f) => f.name)).toEqual(["api", "web"]);
+      expect(
+        Option.getOrThrow(yield* projects.getByWorkspaceRoot(empty.workspaceRoot)).trackedFolders,
+      ).toEqual([]);
+      story.name = "Checkout v2";
+      yield* service.syncProjects();
+      story.name = "Checkout v3";
+      yield* service.syncProjects();
+      expect((yield* read).title).toBe(story.name);
+      yield* projects.update({
+        projectId: project.id,
+        commandId: CommandId.make("manual"),
+        title: "Mine",
+      });
+      yield* fs.makeDirectory(repo("missing").workspaceRoot);
+      story.name = "Renamed";
+      story.boundRepos = [repo("missing")];
+      yield* service.syncProjects();
+      expect(yield* read).toMatchObject({
+        id: project.id,
+        title: "Mine",
+        trackedFolders: [{ name: "api" }, { name: "web" }, { name: "missing" }],
+      });
+      story.enabled = false;
+      yield* service.syncProjects();
+      expect((yield* read).archivedAt).toBeTruthy();
+      story.enabled = true;
+      yield* service.syncProjects();
+      expect(yield* read).toMatchObject({ id: project.id, archivedAt: null });
+      snapshot.projects.shift();
+      yield* service.syncProjects();
+      expect((yield* read).archivedAt).toBeTruthy();
+    }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("compares offline edits and requires a newer binding after deletion", () =>
+  Effect.gen(function* () {
+    const { story, projects, read, root, service, layer, posts } = yield* makeBinding();
+    yield* TestClock.setTime(Date.parse("2026-03-24T00:00:00Z"));
+    yield* service.syncProjects();
+    const projectId = (yield* read).id;
+    const restart = Triage.JtaoBugTriageReactor.use((s) => s.syncProjects()).pipe(
+      Effect.provide(layer),
+    );
+    yield* projects.update({ projectId, commandId: CommandId.make("archive"), archived: true });
+    yield* restart;
+    expect(yield* Queue.take(posts)).toBe(true);
+    story.archived = false;
+    story.enabled = true;
+    story.updatedAt = "2026-03-25T00:00:00Z";
+    yield* restart;
+    expect(yield* read).toMatchObject({ id: projectId, archivedAt: null });
+    yield* TestClock.setTime(Date.parse("2026-03-26T00:00:00Z"));
+    yield* projects.delete({ projectId, commandId: CommandId.make("delete") });
+    yield* restart;
+    expect(Option.isNone(yield* projects.getByWorkspaceRoot(root))).toBe(true);
+    story.updatedAt = "2026-03-27T00:00:00Z";
+    yield* service.syncProjects();
+    expect((yield* read).id).not.toBe(projectId);
+  }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("propagates T3 archive, undo and deletion without deleting the story", () =>
+  Effect.gen(function* () {
+    const release = Promise.withResolvers<void>();
+    const { service, projects, posts, read, story, snapshot, emit, folder, path, overviewReads } =
+      yield* makeBinding(release.promise);
+    const store = yield* OrchestrationEventStore;
+    yield* TestClock.setTime(Date.parse("2026-03-26T00:00:00Z"));
+    const afterSequence = yield* store.latestApplicationSequence;
+    yield* service.start();
+    const events = (cursor: number) =>
+      store
+        .streamApplicationEvents({ afterSequence: cursor })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    const created = yield* events(afterSequence);
+    expect(created).toMatchObject({ type: "project.created" });
+    const projectId = (yield* read).id;
+    story.archived = true;
+    yield* emit(snapshot);
+    const archived = yield* events(created.sequence);
+    expect(archived).toMatchObject({
+      type: "project.meta-updated",
+      payload: { projectId, archivedAt: expect.any(String) },
+    });
+    story.archived = false;
+    yield* emit(snapshot);
+    expect(yield* events(archived.sequence)).toMatchObject({
+      type: "project.meta-updated",
+      payload: { projectId, archivedAt: null },
+    });
+    yield* projects.update({ projectId, commandId: CommandId.make("archive"), archived: true });
+    expect(yield* Queue.take(posts)).toBe(true);
+    // Only the initial snapshot and the user archive should require an overview.
+    expect(overviewReads()).toBe(2);
+    const delayed = { ...story };
+    yield* projects.update({ projectId, commandId: CommandId.make("undo"), archived: false });
+    release.resolve();
+    expect(yield* Queue.take(posts)).toBe(false);
+    const cursor = yield* store.latestApplicationSequence;
+    const secondRoot = path.join(folder, "second");
+    const second = {
+      ...story,
+      id: "second",
+      storyWorkspaceRoot: secondRoot,
+      workspaceRoot: secondRoot,
+    };
+    snapshot.projects.push(second);
+    yield* emit({ cards: [], projects: [delayed, second] });
+    expect(yield* events(cursor)).toMatchObject({
+      type: "project.created",
+      payload: { workspaceRoot: secondRoot },
+    });
+    expect((yield* read).archivedAt).toBeNull();
+    yield* projects.delete({ projectId, commandId: CommandId.make("delete") });
+    expect(yield* Queue.take(posts)).toBe(true);
+    expect(story.archived).toBe(true);
+  }).pipe(Effect.provide(projectLayer)),
 );

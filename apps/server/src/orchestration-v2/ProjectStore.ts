@@ -9,6 +9,7 @@ import {
   ProjectTrackedFolders,
   ThreadEnvMode,
 } from "@t3tools/contracts";
+import { JTAO_BRIDGE_SYNC_COMMAND_PREFIX } from "../jtao/ProjectReactivation.ts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
@@ -301,7 +302,13 @@ export const make = Effect.gen(function* () {
       const payload = event.payload;
       yield* upsertRow({
         ...row,
-        ...(payload.title === undefined ? {} : { title: payload.title, hasCustomTitle: true }),
+        ...(payload.title === undefined
+          ? {}
+          : {
+              title: payload.title,
+              hasCustomTitle:
+                row.hasCustomTitle || !event.commandId?.startsWith(JTAO_BRIDGE_SYNC_COMMAND_PREFIX),
+            }),
         ...(payload.workspaceRoot === undefined ? {} : { workspaceRoot: payload.workspaceRoot }),
         ...(payload.defaultModelSelection === undefined
           ? {}

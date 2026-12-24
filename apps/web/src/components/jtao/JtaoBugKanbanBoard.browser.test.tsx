@@ -13,7 +13,6 @@ import {
   createRouter,
   useLocation,
 } from "@tanstack/react-router";
-import * as Effect from "effect/Effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page } from "vite-plus/test/browser";
@@ -1414,19 +1413,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
     "/api/jtao-bridge/bugs/overview": readOverview,
   });
   await using screen = await render(<LocalBugBoard canOperate={false} />);
-  const finishCreate = Promise.withResolvers<void>();
-  using create = vi.spyOn(projectEnvironment.create, "run").mockImplementation((_, { input }) =>
-    Effect.promise(async () => {
-      await finishCreate.promise;
-      return {
-        ...LOCAL_PROJECT,
-        id: input.projectId,
-        title: input.title,
-        workspaceRoot: input.workspaceRoot,
-        deletedAt: null,
-      };
-    }),
-  );
+  using create = vi.spyOn(projectEnvironment.create, "run");
   await screen.getByRole("button", { name: "Bug settings" }).click();
   const drawer = page.getByRole("dialog", { name: "Bug governance settings" });
   const form = drawer.getByRole("form", { name: "Quick bind story / group" });
@@ -1465,24 +1452,7 @@ it("binds a story and group, refreshes the mapping, and saves edits with the bin
   await expect
     .element(drawer.getByRole("link", { name: "Improve checkout" }))
     .toHaveAttribute("href", storyUrl);
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0]![1]).toEqual({
-    environmentId,
-    input: {
-      projectId: expect.any(String),
-      title: "Improve checkout",
-      workspaceRoot: "/stories/checkout",
-      trackedFolders: [
-        { path: "/repos/commerce", name: "checkout-web" },
-        { path: "/repos/shared", name: "shared" },
-      ],
-      createWorkspaceRootIfMissing: true,
-      defaultModelSelection: null,
-    },
-  });
-  expect(readConfig).toHaveBeenCalledTimes(1);
-  expect(readOverview).not.toHaveBeenCalled();
-  await act(() => finishCreate.resolve());
+  expect(create).not.toHaveBeenCalled();
   await expect.element(drawer.getByText("#123")).toBeVisible();
   await expect.element(drawer.getByText("checkout-web")).toBeVisible();
   await expect.element(drawer.getByText("Local match", { exact: true })).toBeVisible();

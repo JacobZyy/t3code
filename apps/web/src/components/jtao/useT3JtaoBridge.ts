@@ -5,7 +5,6 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, isBugInvestigationThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { primaryServerProvidersAtom } from "../../state/server";
@@ -41,15 +40,13 @@ import { getLastHomeThreadTarget, subscribeLastHomeThreadTarget } from "../sideb
 import { toastManager } from "../ui/toast";
 import { investigateBug } from "./bugApi";
 import { refreshBugOverview } from "./bugStore";
-import type { BugCard, BugProjectConfig } from "./bugTypes";
+import type { BugCard } from "./bugTypes";
 
 import type { JtaoRouteSearch } from "./routeState";
 import {
-  buildBugStoryProjectPlan,
   buildWorkItemSessionPrompt,
   findMatchingT3Project,
   jtaoProjectScopes,
-  normalizeRepoPath,
   resolveActiveRepoScope,
 } from "./t3Context";
 import type { NodeProgress, WorkItemProgress, WorkspaceSummary } from "./types";
@@ -126,58 +123,20 @@ export function useJtaoBoardScope(
 }
 
 type JtaoThreadTarget = Pick<WorkItemProgress, "projectPath" | "workspacePath" | "projectLabel">;
-type BugStoryProjectPlan = NonNullable<ReturnType<typeof buildBugStoryProjectPlan>>;
-
-function buildBugStoryProjectUpdate(project: EnvironmentProject, plan: BugStoryProjectPlan) {
-  const tracked = new Set(project.trackedFolders?.map((folder) => normalizeRepoPath(folder.path)));
-  const missingFolders = plan.trackedFolders.filter(
-    (folder) => !tracked.has(normalizeRepoPath(folder.path)),
-  );
-  const titleChanged = project.title !== plan.title;
-  if (!titleChanged && missingFolders.length === 0) return null;
-
-  return {
-    projectId: project.id,
-    ...(titleChanged ? { title: plan.title } : {}),
-    ...(missingFolders.length > 0 ? { trackFolders: missingFolders } : {}),
-  };
-}
-
 function useEnsureJtaoProject(projectScope: "all" | "primary") {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
-  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
 
-  return async (target: JtaoThreadTarget | BugStoryProjectPlan) => {
+  return async (target: JtaoThreadTarget) => {
     const projects = readProjects().filter((project) => project.archivedAt == null);
     const currentProjects =
       projectScope === "primary"
         ? projects.filter((project) => project.environmentId === primaryEnvironmentId)
         : projects;
-    const isStory = "trackedFolders" in target;
-    const repoPath = isStory ? target.workspaceRoot : target.projectPath || target.workspacePath;
-    const storyRoot = isStory ? normalizeRepoPath(repoPath) : null;
-    const matchedProject = isStory
-      ? currentProjects.find((project) => normalizeRepoPath(project.workspaceRoot) === storyRoot)
-      : findMatchingT3Project(target, currentProjects);
-
-    if (isStory && matchedProject) {
-      const input = buildBugStoryProjectUpdate(matchedProject, target);
-      if (input) {
-        const result = await updateProject({ environmentId: matchedProject.environmentId, input });
-        if (result._tag === "Failure") {
-          reportProjectFailure(
-            input.trackFolders
-              ? m(msg("Failed to add folder"))
-              : m(msg("Failed to rename project")),
-            result,
-          );
-          return null;
-        }
-      }
-    }
+    const repoPath = target.projectPath || target.workspacePath;
+    const matchedProject = findMatchingT3Project(target, currentProjects);
 
     if (!matchedProject && primaryEnvironmentId && repoPath) {
       const projectId = newProjectId();
@@ -185,13 +144,8 @@ function useEnsureJtaoProject(projectScope: "all" | "primary") {
         environmentId: primaryEnvironmentId,
         input: {
           projectId,
-          ...(isStory
-            ? target
-            : {
-                title: target.projectLabel || inferProjectTitleFromPath(repoPath),
-                workspaceRoot: repoPath,
-              }),
-          createWorkspaceRootIfMissing: isStory,
+          title: target.projectLabel || inferProjectTitleFromPath(repoPath),
+          workspaceRoot: repoPath,
           defaultModelSelection: null,
         },
       });
@@ -265,23 +219,11 @@ export function useStartDeliveryThread() {
   };
 }
 
-export function useEnsureBugStoryProject() {
-  const ensureProject = useEnsureJtaoProject("primary");
-  return async (mapping: BugProjectConfig) => {
-    const plan = buildBugStoryProjectPlan(mapping);
-    if (plan) await ensureProject(plan);
-  };
-}
-
 function useOpenAssistantCoordinator(projectScope: "all" | "primary", primaryCanOperate?: boolean) {
   const navigate = useNavigate();
   const ensureProject = useEnsureJtaoProject(projectScope);
 
-  return async (
-    target: JtaoThreadTarget | BugStoryProjectPlan,
-    prompt: string,
-    association: Association,
-  ) => {
+  return async (target: JtaoThreadTarget, prompt: string, association: Association) => {
     const project = await ensureProject(target);
     if (!project) return null;
     const { projectRef } = project;

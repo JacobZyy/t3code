@@ -8,11 +8,13 @@ interface BugCard {
   readonly sourceChatId?: string | undefined;
   readonly workspaceRoot: string;
 }
-interface BugProjectConfig {
+export interface BugProjectConfig {
   readonly id: string;
   readonly name: string;
   readonly workspaceRoot: string;
   readonly enabled: boolean;
+  readonly archived?: boolean | undefined;
+  readonly updatedAt?: string | undefined;
   readonly meegleProjectKey: string;
   readonly feishuChatIds: readonly string[];
   readonly meegleStoryId?: string | undefined;
@@ -88,6 +90,7 @@ export function buildBugStoryProjectPlan(mapping: BugProjectConfig | undefined) 
     const path = rawPath?.trim();
     if (!path || folders.size >= PROJECT_TRACKED_FOLDERS_MAX) return;
     const key = normalizeRepoPath(path);
+    if (key === normalizeRepoPath(workspaceRoot)) return;
     if (folders.has(key)) return;
     const name = (repoName?.trim() || fileBasename(path)).slice(0, 128).trimEnd();
     folders.set(key, { path, name });

@@ -128,6 +128,7 @@ const bridgeRouter = (
   platform = layerPlatform({ JTAO_BRIDGE_URL: origin }),
   triage = Layer.succeed(Triage.JtaoBugTriageReactor, {
     start: () => Effect.void,
+    syncProjects: () => Effect.void,
     investigate: () => Effect.die("Unexpected investigation"),
   }),
 ) =>
@@ -137,6 +138,35 @@ const bridgeRouter = (
   );
 
 it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoBridgeHttp", (it) => {
+  it.effect("only syncs projects after successful Bridge mutations", () =>
+    Effect.gen(function* () {
+      const syncProjects = vi.fn(() => Effect.void);
+      let status = 201;
+      const { request } = yield* bridgeRouter(
+        async () => Response.json({}, { status }),
+        undefined,
+        Layer.succeed(Triage.JtaoBugTriageReactor, {
+          start: () => Effect.void,
+          syncProjects,
+          investigate: () => Effect.die("Unexpected investigation"),
+        }),
+      );
+      const send = (path: string) =>
+        request("https://t3.test/api/jtao-bridge/bugs/" + path, {
+          method: "POST",
+          as: "operate",
+          body: "{}",
+        });
+      for (const path of ["projects/bind", "projects/archive", "projects/unbind", "config"]) {
+        syncProjects.mockClear();
+        expect((yield* send(path)).status).toBe(201);
+        expect(syncProjects).toHaveBeenCalledTimes(1);
+      }
+      yield* send("move");
+      for (status of [409, 503]) expect((yield* send("projects/bind")).status).toBe(status);
+      expect(syncProjects).toHaveBeenCalledTimes(1);
+    }),
+  );
   it.effect("authenticates and handles investigation locally", () =>
     Effect.gen(function* () {
       const result = {
@@ -151,7 +181,11 @@ it.layer(JtaoHttpTest.layer, { excludeTestServices: true })("JtaoBridgeHttp", (i
       const { request } = yield* bridgeRouter(
         upstream,
         undefined,
-        Layer.succeed(Triage.JtaoBugTriageReactor, { start: () => Effect.void, investigate }),
+        Layer.succeed(Triage.JtaoBugTriageReactor, {
+          start: () => Effect.void,
+          syncProjects: () => Effect.void,
+          investigate,
+        }),
       );
       const url = "https://t3.test/api/jtao-bridge/bugs/investigate";
       const input = { bugId: "b", retriage: true, extraContext: "details" };
