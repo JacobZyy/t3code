@@ -450,6 +450,17 @@ describe("deriveMessagesTimelineRows", () => {
       elapsedMs: 4200,
       reason: "Same review",
     } as const;
+    const activeRows = deriveMessagesTimelineRows({
+      ...input,
+      timelineEntries: [],
+      latestRun: { ...input.latestRun, status: "running", completedAt: null },
+      isWorking: true,
+      activeTurnStartedAt: input.latestRun.startedAt,
+      decisions: timelineTopicDecisions([{ id: runId, topicId, topicRoutingMeta }], []),
+      expandedWorkGroupIds: new Set(["collapsed-work:" + runId]),
+    });
+    expect(activeRows.map((row) => row.kind)).toEqual(["working", "thinking"]);
+    expect(activeRows[0]).toMatchObject({ agents: { expanded: false } });
     const routed = (title: string, expanded: boolean) =>
       deriveMessagesTimelineRows({
         ...input,

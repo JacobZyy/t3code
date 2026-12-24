@@ -225,6 +225,13 @@ it("grounds background notifications in the creator even before the capsule is s
 
 it("removes credentials and markup before summarizing or naming topics", () => {
   expect(redactContextCredentials("text=token%3D%22mock-value%22")).toBe("text=token%3D[withheld]");
+  expect(
+    redactContextCredentials(
+      "Authorization: Bearer EXAMPLE-DUMMY password=EXAMPLE-DUMMY api_key: EXAMPLE-DUMMY token: abc secret: def password: ghi",
+    ),
+  ).toBe(
+    "Authorization: Bearer [withheld] password=[withheld] api_key: [withheld] token: [withheld] secret: [withheld] password: [withheld]",
+  );
   expect(redactContextCredentials("token%3Dsecret")).toBe("token%3D[withheld]");
   for (const prefix of ["%3F", "%26", "%23", "%20", "%0a", "%0D", "%22", "%27", "%28", "%3b"]) {
     expect(redactContextCredentials(prefix + "token%3Dsecret")).toBe(prefix + "token%3D[withheld]");

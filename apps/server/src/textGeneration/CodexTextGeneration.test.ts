@@ -116,6 +116,10 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
               "await new Promise(() => {});",
               "}",
             ]),
+        'if (check.mcpLog && NodeFS.existsSync("../.codex/config.toml")) {',
+        '  check.mcpServers.push({ name: "project", enabled: true });',
+        '  check.requireMcpServersOff.push("project");',
+        "}",
         "if (isMcpList) {",
         '  if (check.mcpLog) { const first = !NodeFS.existsSync(check.mcpLog); NodeFS.appendFileSync(check.mcpLog, "x"); if (first) process.exit(1); }',
         '  if (typeof check.mcpServers === "number") process.exit(check.mcpServers);',
@@ -296,7 +300,11 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             mcpLog,
             environment: { CODEX_HOME: home },
             models: ["gpt-6-luna", "gpt-6.3-astra"],
-            output: '{"decision":"new","title":"市场数据分析","reason":"用户切换了话题。"}',
+            output: JSON.stringify({
+              decision: "new",
+              title: "市场数据分析",
+              reason: "x".repeat(200),
+            }),
             requireArg: "--model gpt-6-luna",
             requireServiceTier: "priority",
             requireReasoningEffort: "low",
@@ -324,7 +332,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               expect(yield* classify).toEqual({
                 decision: "new",
                 title: "市场数据分析",
-                reason: "用户切换了话题。",
+                reason: "x".repeat(200),
                 topicId: null,
               });
               yield* classify;
@@ -340,13 +348,49 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               yield* fs.utimes(config, 1000, 1000);
               yield* classify;
               expect(yield* fs.readFileString(mcpLog)).toBe("xxxx");
+              const repo = path.join(home, "repo");
+              const nested = path.join(repo, "nested");
+              yield* fs.makeDirectory(nested, { recursive: true });
+              yield* fs.makeDirectory(path.join(repo, ".codex"));
+              yield* fs.writeFileString(
+                path.join(repo, ".codex", "config.toml"),
+                "[mcp_servers.project]",
+              );
+              const alias = path.join(home, "alias");
+              yield* fs.symlink(nested, alias);
+              yield* classifyIn(alias);
+              expect(yield* fs.readFileString(mcpLog)).toBe("xxxxx");
               yield* fs.makeDirectory(path.join(home, ".codex"));
               yield* fs.writeFileString(path.join(home, ".codex", "config.toml"), "");
               yield* classifyIn(child);
-              expect(yield* fs.readFileString(mcpLog)).toBe("xxxxx");
+              expect(yield* fs.readFileString(mcpLog)).toBe("xxxxxx");
             }),
         );
       }).pipe(Effect.scoped),
+  );
+  it.effect("marks MCP discovery timeouts for topic routing", () =>
+    Effect.gen(function* () {
+      const probe = yield* makeProcessProbe;
+      yield* withFakeCodexEnv(
+        { output: "", lifecycle: { port: probe.port, command: "mcp list" } },
+        (service) =>
+          Effect.gen(function* () {
+            const fiber = yield* service
+              .classifyAssistantTopic({
+                cwd: process.cwd(),
+                projectId: ProjectId.make("a"),
+                message: "hi",
+                candidates: [],
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              })
+              .pipe(Effect.flip, Effect.forkScoped);
+            yield* probe.started;
+            yield* TestClock.adjust("11 seconds");
+            expect((yield* Fiber.join(fiber)).timedOut).toBe(true);
+            yield* probe.exited;
+          }),
+      );
+    }),
   );
   it.effect("rejects malformed classifier output", () =>
     withFakeCodexEnv({ output: '{"decision":"other"}' }, (service) =>

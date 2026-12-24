@@ -206,9 +206,7 @@ export function fromRunner(
       attachments,
       outputSchema: Schema.Struct({
         decision: Schema.Literals(["existing", "new"]),
-        reason: Schema.NullOr(Schema.String.check(Schema.isMaxLength(160))).pipe(
-          Schema.withDecodingDefault(Effect.succeed(null)),
-        ),
+        reason: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
         topicId: Schema.NullOr(Schema.String).pipe(
           Schema.withDecodingDefault(Effect.succeed(null)),
         ),

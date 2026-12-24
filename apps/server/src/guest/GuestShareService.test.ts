@@ -368,6 +368,70 @@ const ownerRun = Effect.gen(function* () {
   return runs[0]!.id;
 });
 
+it.effect("withholds routing metadata and startup phases from guest snapshots and live runs", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+    yield* ownerRun;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const sink = yield* EventSink.EventSinkV2;
+    const live = yield* guestShares.stream(token);
+    const id = RunId.make("private-run");
+    const occurredAt = yield* DateTime.now;
+    for (const type of ["run.created", "run.updated"] as const) {
+      yield* sink.write({
+        events: [
+          {
+            type,
+            id: EventId.make("private-" + type),
+            threadId,
+            runId: id,
+            providerInstanceId: instanceId,
+            occurredAt,
+            payload: {
+              ...run,
+              id,
+              ordinal: 2,
+              startupPhase: "classifying_topic",
+              topicRoutingMeta: { source: "luna", action: "new", reason: "private explanation" },
+            },
+          },
+        ],
+      });
+    }
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.topicRoutingMeta?.reason,
+      "private explanation",
+    );
+    const events = yield* live.pipe(Stream.drop(2), Stream.take(2), Stream.runCollect);
+    const check = (value: unknown) => {
+      const serialized = JSON.stringify(value);
+      assert.notMatch(
+        serialized,
+        /topicRoutingMeta|private explanation|startupPhase|classifying_topic/u,
+      );
+    };
+    assert.deepEqual(
+      Array.from(
+        events,
+        (e) => e.type === "thread" && e.item.kind === "event" && e.item.event.type,
+      ),
+      ["run.created", "run.updated"],
+    );
+    check(Array.from(events));
+    for (const compact of [false, true]) {
+      const opening = yield* guestShares.stream(token, {
+        compactTurnItems: compact,
+        dedupeBodies: compact,
+        compactIds: compact,
+      });
+      const snapshot = Array.from(yield* opening.pipe(Stream.take(2), Stream.runCollect))[1];
+      assert.include(JSON.stringify(snapshot), id);
+      check(snapshot);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 const writeItem = (
   id: string,
   fields:

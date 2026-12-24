@@ -512,6 +512,7 @@ const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 
 type ChatViewProps = {
+  topics?: ReturnType<typeof useThreadTopics> | undefined;
   headerSubBar?: import("react").ReactNode;
   topicMenu?: import("~/hooks/useThreadActionMenu").ThreadTopicMenu | undefined;
   onViewReplyChain?: ((runId: RunId, topicId?: TopicId, messageId?: string) => void) | undefined;
@@ -3020,11 +3021,13 @@ export default function ChatView(props: ChatViewProps) {
   const topicByRun = supportsTopics && projectionRuns ? indexTopicRuns(projectionRuns) : undefined;
   const previewTopicId =
     preview?.key === routeThreadKey && preview ? topicByRun?.get(preview.runId)?.id : undefined;
-  const previewTopics = useThreadTopics(
-    previewTopicId || (supportsTopics && isAssistantCoordinatorThreadId(threadId))
+  const loadedTopics = useThreadTopics(
+    props.topics === undefined &&
+      (previewTopicId || (supportsTopics && isAssistantCoordinatorThreadId(threadId)))
       ? routeThreadRef
       : null,
   );
+  const previewTopics = props.topics ?? loadedTopics;
   const previewTopic = previewTopics.find((topic) => topic.id === previewTopicId);
   const replyChainIndex =
     (contextExclusion || supportsTopics) && projectionRuns && projectionTurnItems

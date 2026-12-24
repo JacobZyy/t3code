@@ -2122,6 +2122,7 @@ export function deriveMessagesTimelineRows(
   const agentsByRun = new Map<RunId, TurnAgents>();
   const workingDecision =
     unsettledRunId && turnGroups ? input.decisions?.get(unsettledRunId) : undefined;
+  let collapsedActivity = false;
   let workingAgents: Extract<MessagesTimelineRow, { kind: "working" }>["agents"];
   for (const [runId, group] of turnGroups?.groupsByRunId ?? []) {
     const active =
@@ -2171,7 +2172,9 @@ export function deriveMessagesTimelineRows(
       if (last) agentDisclosures.set(last, { groupId: listId, count, expanded });
     }
     if (collapsed) {
+      collapsedActivity ||= agentIds.length > 0;
       for (const entry of group.entries) {
+        if (entry.kind === "work") collapsedActivity = true;
         if (
           entry.kind === "work" &&
           !workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds) &&
@@ -2924,7 +2927,7 @@ export function deriveMessagesTimelineRows(
   if (
     input.isWorking &&
     input.latestRun?.turnEnded !== true &&
-    workingAgents?.expanded !== false &&
+    !collapsedActivity &&
     !replyIsStreaming &&
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&

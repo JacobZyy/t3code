@@ -264,6 +264,7 @@ function CoordinatorChatView({
               {...threadRef}
               {...(draftId ? { routeKind: "draft", draftId } : { routeKind: "server" })}
               onSelectProject={selectProject}
+              topics={supportsTopics ? topics : undefined}
               entryFocus={focus}
               onViewReplyChain={
                 supportsTopics

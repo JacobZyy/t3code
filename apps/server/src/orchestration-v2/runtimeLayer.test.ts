@@ -3,7 +3,7 @@ import { topicSyncCommand } from "./TopicCapsuleReactor.ts";
 import * as Schema from "effect/Schema";
 import { assignTopic, topicRetirementId, topicRetirements } from "./topicCapsules.ts";
 import { buildRelatedContextSlice } from "./relatedContextSlice.ts";
-import { TopicId, OrchestrationV2Command } from "@t3tools/contracts";
+import { TextGenerationError, TopicId, OrchestrationV2Command } from "@t3tools/contracts";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -4502,6 +4502,24 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       });
       const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
       assert.equal(run.status, "starting");
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pending-classification"),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...run, startupPhase: "classifying_topic" },
+          },
+        ],
+      });
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).runs[0]?.startupPhase,
+        "classifying_topic",
+      );
 
       yield* threadManagement.interruptThread({
         projectId,
@@ -4509,6 +4527,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         threadId,
         runId: run.id,
       });
+      const stopped = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      assert.equal(stopped.status, "interrupted");
+      assert.isUndefined(stopped.startupPhase);
       yield* effectWorker.drain();
 
       // The web offers "Edit from here" on the first prompt only when this baseline exists.
@@ -4671,11 +4692,21 @@ function contextReplayHarness(cwd: string, finishTurns: boolean) {
           if (onStart) yield* onStart();
           classified.push(message);
           if (message === "继续" && !references) return yield* Effect.never;
+          if (message === "after reset")
+            return yield* new TextGenerationError({
+              operation: "classifyAssistantTopic",
+              detail: "MCP discovery timed out",
+              timedOut: true,
+            });
           if (message === "review project tests")
             return {
               decision: "new" as const,
               title: "Review tests",
-              reason: "New testing request.",
+              reason:
+                "  Authorization: Bearer EXAMPLE-DUMMY password=EXAMPLE-DUMMY api_key: EXAMPLE-DUMMY ".padEnd(
+                  200,
+                  "x",
+                ) + "  ",
             };
           if (message === "换个话题，聊聊发布")
             return { decision: "new" as const, title: "讨论发布计划" };
@@ -4852,7 +4883,11 @@ it.effect(
         assert.deepInclude(a.topicRoutingMeta!, {
           source: "luna",
           action: "new",
-          reason: "New testing request.",
+          reason:
+            "Authorization: Bearer [withheld] password=[withheld] api_key: [withheld] ".padEnd(
+              160,
+              "x",
+            ),
         });
         const updates = yield* sink.stream({ threadId, afterSequence: 0 }).pipe(
           Stream.filter(
@@ -5117,6 +5152,7 @@ it.effect(
         });
         const restarted = yield* send("after reset");
         assert.equal(restarted.runs[0]?.ordinal, 1);
+        assert.equal(restarted.runs[0]?.topicRoutingMeta?.fallbackReason, "timeout");
         assert.notEqual(restarted.runs[0]?.topicId, id);
         yield* syncFirst(restarted.runs[0]!);
         const active = restarted.thread.activeTopicId;

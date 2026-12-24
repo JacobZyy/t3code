@@ -15,6 +15,7 @@ import {
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2GetTurnItemResult,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   ThreadId,
@@ -232,6 +233,10 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
       return null;
   }
 };
+
+function guestRun({ topicRoutingMeta: _meta, startupPhase: _phase, ...run }: OrchestrationV2Run) {
+  return run;
+}
 
 /** A guest sees that a file changed, never the text of the change, whatever its status. */
 const withoutFileText = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
@@ -604,7 +609,9 @@ const make = Effect.gen(function* () {
           const shown =
             item.event.type === "turn-item.updated"
               ? { ...item, event: { ...item.event, payload: withoutFileText(item.event.payload) } }
-              : item;
+              : item.event.type === "run.created" || item.event.type === "run.updated"
+                ? { ...item, event: { ...item.event, payload: guestRun(item.event.payload) } }
+                : item;
           const updated = threadOf(item.event);
           const view = updated === null ? null : viewOf(updated);
           return view === null
@@ -626,6 +633,7 @@ const make = Effect.gen(function* () {
       snapshotSequence: snapshot.snapshotSequence,
       projection: projectThreadProjectionForWire({
         ...snapshot.projection,
+        runs: snapshot.projection.runs.map(guestRun),
         turnItems: snapshot.projection.turnItems.map(withoutFileText),
         visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
       }),

@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -246,7 +247,13 @@ export const make = Effect.gen(function* () {
       return {
         ...projection,
         runs: projection.runs.map((run) =>
-          unaccepted.has(run.id) ? { ...run, status: "starting" as const, startedAt: null } : run,
+          unaccepted.has(run.id)
+            ? {
+                ...Struct.omit(run, ["startupPhase"]),
+                status: "starting" as const,
+                startedAt: null,
+              }
+            : run,
         ),
       };
     },
@@ -493,7 +500,7 @@ export const make = Effect.gen(function* () {
           });
           continue;
         }
-        resentRuns.push(run);
+        resentRuns.push(Struct.omit(run, ["startupPhase"]));
         resends.push({
           id: `effect:restart-resend:${run.id}:${commandId}`,
           commandId: resendCommandId,
@@ -598,7 +605,7 @@ export const make = Effect.gen(function* () {
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: {
-            ...run,
+            ...Struct.omit(run, ["startupPhase"]),
             status: "queued",
             queueHeld: true,
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
@@ -699,7 +706,12 @@ export const make = Effect.gen(function* () {
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+          payload: {
+            ...Struct.omit(run, ["startupPhase"]),
+            status: "cancelled",
+            queuePosition: null,
+            completedAt: now,
+          },
         });
         for (const attempt of projection.attempts.filter(
           (candidate) =>

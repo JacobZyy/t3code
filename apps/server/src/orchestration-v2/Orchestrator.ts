@@ -162,6 +162,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -3516,7 +3517,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? "explicit-queue"
           : "automatic-queue";
       let startingRun: OrchestrationV2Run = {
-        ...queuedRun,
+        ...Struct.omit(queuedRun, ["startupPhase"]),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -6611,7 +6612,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const cancelledRuns = new Map<RunId, OrchestrationV2Run>();
       for (const run of runsToCancel) {
         const cancelled = {
-          ...run,
+          ...Struct.omit(run, ["startupPhase"]),
           status: "cancelled" as const,
           queuePosition: null,
           completedAt: now,
@@ -8233,7 +8234,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     const restartedRun: OrchestrationV2Run = {
-      ...targetRun,
+      ...Struct.omit(targetRun, ["startupPhase"]),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -15779,7 +15780,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       });
     }
-    const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } = run;
+    const {
+      delegatedCompletion: _delegatedCompletion,
+      startupPhase: _phase,
+      ...runWithoutDelegatedCompletion
+    } = run;
     yield* emitEvent({
       ...base,
       type: "run.updated",
@@ -16703,7 +16708,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: rootNode.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, status: "interrupted", completedAt: now },
+        payload: { ...Struct.omit(run, ["startupPhase"]), status: "interrupted", completedAt: now },
       });
       // Stop cancels a pending restart, so it must end the turn that restart could not stop.
       const supersededTurn = providerTurns.findLast(

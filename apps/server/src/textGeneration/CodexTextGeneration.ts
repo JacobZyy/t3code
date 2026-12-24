@@ -221,11 +221,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     readonly env: NodeJS.ProcessEnv;
     readonly launchArgs: ReadonlyArray<string>;
   }) {
-    const home =
+    const configuredHome =
       input.env.CODEX_HOME ||
       path.join(input.env.HOME || (yield* HostProcess.HomeDirectory), ".codex");
+    const cwd = yield* fileSystem.realPath(input.cwd).pipe(Effect.orElseSucceed(() => null));
+    const canonicalHome = yield* fileSystem
+      .realPath(configuredHome)
+      .pipe(Effect.orElseSucceed(() => null));
+    const home = canonicalHome ?? configuredHome;
     const localConfigs: string[] = [];
-    for (let dir = path.resolve(input.cwd); ; dir = path.dirname(dir)) {
+    for (let dir = cwd ?? path.resolve(input.cwd); ; dir = path.dirname(dir)) {
       const directory = path.join(dir, ".codex");
       if (directory !== home) {
         const fingerprint = yield* configFingerprint(directory);
@@ -235,7 +240,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }
     const key = yield* encodeJsonForOperation(input.operation, [
       input.binary,
-      localConfigs.length ? input.cwd : null,
+      cwd && canonicalHome && localConfigs.length === 0 ? null : input.cwd,
       input.launchArgs,
       home,
       yield* configFingerprint(home),
@@ -251,6 +256,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           Effect.fail(
             new TextGenerationError({
               operation: input.operation,
+              ...(reason === "timeout" && { timedOut: true }),
               detail: "Codex could not list its MCP servers to turn them off for this request.",
               ...(cause === undefined ? {} : { cause }),
             }),

@@ -159,7 +159,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
       (cause) => {
         const error = Option.getOrUndefined(Cause.findErrorOption(cause));
         fallbackReason =
-          error?._tag === "TimeoutError"
+          error?._tag === "TimeoutError" || error?.timedOut
             ? "timeout"
             : error?.detail === NO_CODEX_INSTANCE
               ? "unavailable"
@@ -194,6 +194,12 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
   );
   if (!topic) return;
   const existing = action !== "new";
+  const reason =
+    decision?.reason &&
+    redactContextCredentials(decision.reason.trim())
+      .slice(0, 160)
+      .replace(/[\uD800-\uDBFF]$/u, "")
+      .trimEnd();
   const result = yield* engine.dispatch({
     type: "thread.topic.upsert",
     threadId: thread.id,
@@ -207,9 +213,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
         source: decision ? "luna" : "fallback",
         action,
         elapsedMs,
-        ...(decision?.reason?.trim() && {
-          reason: redactContextCredentials(decision.reason.trim()).slice(0, 160).trim(),
-        }),
+        ...(reason && { reason }),
         ...(fallbackReason && { fallbackReason }),
       },
     },

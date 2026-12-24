@@ -35,12 +35,12 @@ export function redactContextCredentials(text: string) {
       const decoded = key.replace(/%([\da-f]{2})/giu, (_, hex) =>
         String.fromCharCode(parseInt(hex, 16)),
       );
-      return /^(token|access_token|api_key|secret|auth)$/iu.test(decoded)
+      return /^(token|access_token|api_key|secret|auth|password)$/iu.test(decoded)
         ? separator + decoded
         : match;
     });
   const credentials =
-    /(?:\b|%(?:3F|26|23|20|0A|0D|22|27|28|3B))(?:token|access_token|api_key|secret|auth)(?:=|%3D)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu;
+    /(?:\b|%(?:3F|26|23|20|0A|0D|22|27|28|3B))(?:bearer[ \t]+|(?:token|access_token|api_key|secret|auth|password)(?:[ \t]*[=:][ \t]*|%3D)(?:bearer[ \t]+)?)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s&#"'<>]+)/giu;
   let result = "";
   let cursor = 0;
   for (let match = credentials.exec(source); match; match = credentials.exec(source)) {
