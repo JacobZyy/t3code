@@ -25,8 +25,16 @@ interface ObservedStory {
   readonly version: string;
   readonly updated: number;
   readonly awaitingEcho?: boolean;
+  readonly awaitingOppositeEcho?: boolean;
+  readonly syncedLocalUpdatedAt?: string | undefined;
 }
 const isBridgeStoryArchived = (p: Story) => p.archived === true || !p.enabled;
+const storyObservation = (story: Story, version = "") => ({
+  id: story.id,
+  archived: isBridgeStoryArchived(story),
+  version,
+  updated: Date.parse(story.updatedAt ?? ""),
+});
 
 const encodeVersion = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const missingRoot = Schema.is(WorkspaceRootNotExistsError);
@@ -158,10 +166,15 @@ function preferLocal(
   if (localArchived === archived) return false;
   const updated = Date.parse(story.updatedAt ?? "");
   const localUpdated = Date.parse(project.updatedAt);
-  if (retry) return !(updated > localUpdated);
-  // A successful archive can echo after the user has already undone it.
-  if (previous?.id === story.id && previous.awaitingEcho && previous.archived === archived)
+  // An earlier POST can land after Undo, even if either response was lost.
+  if (
+    previous?.id === story.id &&
+    previous.awaitingEcho &&
+    (previous.archived === archived || (retry && previous.awaitingOppositeEcho))
+  )
     return true;
+  if (retry) return !(updated > localUpdated);
+  if (previous?.syncedLocalUpdatedAt === project.updatedAt) return false;
   return Number.isFinite(updated) ? localUpdated > updated : localArchived;
 }
 
@@ -184,12 +197,20 @@ const makeArchiveSync = Effect.fn("JtaoProjectSync.makeArchiveSync")(function* <
       return;
     }
     retryArchive.add(root);
+    const previous = observedProjects.get(root);
+    observedProjects.set(root, {
+      ...(previous ?? storyObservation(story)),
+      archived,
+      awaitingEcho: true,
+      awaitingOppositeEcho:
+        previous?.id === story.id &&
+        !!previous.awaitingEcho &&
+        (previous.archived !== archived || !!previous.awaitingOppositeEcho),
+    });
     yield* post("/api/bugs/projects/archive", { projectId: story.id, archived }).pipe(
       Effect.timeout("5 seconds"),
     );
     retryArchive.delete(root);
-    const previous = observedProjects.get(root);
-    if (previous) observedProjects.set(root, { ...previous, archived, awaitingEcho: true });
   });
   const syncProjectLifecycle = Effect.fn("JtaoProjectSync.syncProjectLifecycle")(function* (
     event: ProjectLifecycleEvent,
@@ -266,30 +287,30 @@ export const makeProjectSync = Effect.fn("JtaoProjectSync.make")(function* <E, F
     )
       return;
     const project = Option.getOrUndefined(yield* lookup(plan.workspaceRoot));
-    const observed = {
-      id: story.id,
-      archived,
-      version,
-      updated: Date.parse(story.updatedAt ?? ""),
-    };
     if (project && pendingWrites.get(project.id) === !archived && !retry) return;
+    const observed = storyObservation(story, version);
     if (project && preferLocal(project, story, previous, retry)) {
-      const localArchived = project.archivedAt != null;
-      yield* pushArchive(story, localArchived);
-      observedProjects.set(root, { ...observed, archived: localArchived, awaitingEcho: true });
-      if (!localArchived) yield* ensureStoryProject(plan, project);
-      return;
+      observed.archived = project.archivedAt != null;
+    } else if (!archived && !project && (yield* deletedAfterBinding(plan, story))) {
+      observed.archived = true;
     }
-    if (!archived && !project && (yield* deletedAfterBinding(plan, story))) {
-      yield* pushArchive(story, true);
-      observedProjects.set(root, { ...observed, archived: true, awaitingEcho: true });
-      return;
+    const awaitingEcho = observed.archived !== archived;
+    if (awaitingEcho) yield* pushArchive(story, observed.archived);
+    else retryArchive.delete(root);
+
+    let syncedLocalUpdatedAt = previous?.syncedLocalUpdatedAt;
+    if (!observed.archived) {
+      const ensured = yield* ensureStoryProject(plan, project);
+      if (ensured !== project) syncedLocalUpdatedAt = ensured.updatedAt;
+    } else if (project && project.archivedAt == null) {
+      const updated = yield* projects.update({
+        projectId: project.id,
+        commandId: yield* syncId,
+        archived: true,
+      });
+      syncedLocalUpdatedAt = updated.updatedAt;
     }
-    retryArchive.delete(root);
-    if (!archived) yield* ensureStoryProject(plan, project);
-    else if (project && project.archivedAt == null)
-      yield* projects.update({ projectId: project.id, commandId: yield* syncId, archived: true });
-    observedProjects.set(root, observed);
+    observedProjects.set(root, { ...observed, awaitingEcho, syncedLocalUpdatedAt });
   });
   const reconcileProjects = Effect.fn("JtaoProjectSync.reconcileProjects")(function* (
     snapshot: Snapshot,
@@ -298,10 +319,13 @@ export const makeProjectSync = Effect.fn("JtaoProjectSync.make")(function* <E, F
   ) {
     initialized = true;
     const seen = new Set<string>();
-    const seenIds = new Set(snapshot.projects.map((story) => story.id));
+    const unavailableIds = new Set<string>();
     for (const story of snapshot.projects) {
       const plan = buildBugStoryProjectPlan(story);
-      if (!plan) continue;
+      if (!plan) {
+        unavailableIds.add(story.id);
+        continue;
+      }
       const root = normalizeRepoPath(plan.workspaceRoot);
       seen.add(root);
       yield* reconcileStory(story, plan, initial, pendingWrites).pipe(
@@ -311,7 +335,7 @@ export const makeProjectSync = Effect.fn("JtaoProjectSync.make")(function* <E, F
       );
     }
     for (const [root, previous] of observedProjects) {
-      if (seen.has(root) || seenIds.has(previous.id)) continue;
+      if (seen.has(root) || unavailableIds.has(previous.id)) continue;
       retryArchive.delete(root);
       yield* Effect.gen(function* () {
         if (!previous.archived) {
@@ -362,7 +386,15 @@ export const makeProjectSync = Effect.fn("JtaoProjectSync.make")(function* <E, F
     const current = Option.getOrUndefined(yield* lookup(plan.workspaceRoot));
     if (isBridgeStoryArchived(story) || current?.archivedAt != null) return;
     if (!current && (yield* deletedAfterBinding(plan, story))) return;
-    return yield* ensureStoryProject(plan, current);
+    const ensured = yield* ensureStoryProject(plan, current);
+    if (ensured !== current) {
+      const root = normalizeRepoPath(plan.workspaceRoot);
+      observedProjects.set(root, {
+        ...(observedProjects.get(root) ?? storyObservation(story)),
+        syncedLocalUpdatedAt: ensured.updatedAt,
+      });
+    }
+    return ensured;
   }, projectSyncGate.withPermit);
   return { syncProjects, syncProjectLifecycle, inspectProjects, forInvestigation };
 });

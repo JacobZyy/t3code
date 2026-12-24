@@ -44,6 +44,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Bridge from "./JtaoBridgeRuntime.ts";
 import * as Triage from "./JtaoBugTriageReactor.ts";
+import { makeProjectSync } from "./JtaoProjectSync.ts";
 
 const Link = Schema.Struct({
   bugId: Schema.String,
@@ -494,12 +495,90 @@ it.effect("retries a failed lifecycle POST on an unchanged snapshot", () =>
   }).pipe(Effect.provide(projectLayer)),
 );
 
+const syncTime = (second: number) => Date.parse("2026-03-26T00:00:00Z") + second * 1000;
+
+it.effect("applies a Bridge restore dated before T3 processed the archive", () =>
+  Effect.gen(function* () {
+    const { service, story, read, posts } = yield* makeBinding();
+    yield* service.syncProjects();
+    story.archived = true;
+    story.updatedAt = DateTime.formatIso(DateTime.makeUnsafe(syncTime(10)));
+    yield* TestClock.setTime(syncTime(12));
+    yield* service.syncProjects();
+    expect((yield* read).archivedAt).toBeTruthy();
+    story.archived = false;
+    story.updatedAt = DateTime.formatIso(DateTime.makeUnsafe(syncTime(11)));
+    yield* TestClock.setTime(syncTime(13));
+    yield* service.syncProjects();
+    expect((yield* read).archivedAt).toBeNull();
+    expect(story.archived).toBe(false);
+    expect(yield* Queue.size(posts)).toBe(0);
+  }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("keeps Undo across a delayed archive after a dropped POST or a 503 Undo", () =>
+  Effect.gen(function* () {
+    for (const failure of ["dropped archive", "503 Undo"]) {
+      yield* TestClock.setTime(syncTime(0));
+      const { projects, story, snapshot, read } = yield* makeBinding();
+      const failedPost = failure === "dropped archive" ? 1 : 2;
+      const posts: boolean[] = [];
+      const sync = yield* makeProjectSync(
+        projects,
+        () => Effect.succeed(null),
+        () => Effect.succeed(snapshot),
+        (_, body) => {
+          const { archived } = decodeArchive(body);
+          posts.push(archived);
+          if (posts.length === failedPost) return Effect.fail(failure);
+          story.archived = archived;
+          return Effect.void;
+        },
+      );
+      yield* sync.syncProjects();
+      const projectId = (yield* read).id;
+      for (const archived of [true, false]) {
+        yield* TestClock.setTime(syncTime(archived ? 10 : 11));
+        const type = archived ? "archived" : "unarchived";
+        const commandId = CommandId.make(failure + type);
+        yield* projects.update({ projectId, commandId, archived });
+        yield* sync.syncProjectLifecycle({ projectId, type }).pipe(Effect.ignore);
+      }
+      expect(posts).toEqual(failure === "dropped archive" ? [true] : [true, false]);
+      yield* TestClock.setTime(syncTime(12));
+      story.archived = true;
+      story.updatedAt = DateTime.formatIso(DateTime.makeUnsafe(syncTime(12)));
+      yield* sync.inspectProjects(snapshot, false);
+      yield* sync.syncProjects();
+      expect((yield* read).archivedAt).toBeNull();
+      expect(story.archived).toBe(false);
+    }
+  }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("archives the old workspace when a Bridge binding moves", () =>
+  Effect.gen(function* () {
+    const { service, projects, story, folder, path } = yield* makeBinding();
+    const legacy = path.join(folder, "project-legacy");
+    const current = path.join(folder, "story-42");
+    story.storyWorkspaceRoot = legacy;
+    story.workspaceRoot = legacy;
+    yield* service.syncProjects();
+    story.storyWorkspaceRoot = current;
+    story.workspaceRoot = current;
+    yield* service.syncProjects();
+    expect(Option.getOrThrow(yield* projects.getByWorkspaceRoot(legacy)).archivedAt).toBeTruthy();
+    expect(Option.getOrThrow(yield* projects.getByWorkspaceRoot(current)).archivedAt).toBeNull();
+  }).pipe(Effect.provide(projectLayer)),
+);
+
 it.effect("keeps newer local archive and Undo across stale live snapshots", () =>
   Effect.gen(function* () {
     const { service, projects, read, story } = yield* makeBinding();
     yield* TestClock.setTime(Date.parse("2026-03-26T00:00:00Z"));
     yield* service.syncProjects();
     const projectId = (yield* read).id;
+    yield* TestClock.setTime(syncTime(10));
     yield* projects.update({ projectId, commandId: CommandId.make("archive"), archived: true });
     story.updatedAt = "2026-03-21T00:00:00Z";
     yield* service.syncProjects();
