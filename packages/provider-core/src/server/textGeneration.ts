@@ -147,6 +147,7 @@ export interface AssistantTopicInput {
 }
 
 export interface AssistantTopicDecision {
+  readonly reason?: string | null | undefined;
   readonly decision: "existing" | "new";
   readonly topicId?: string | null | undefined;
   readonly title?: string | null | undefined;

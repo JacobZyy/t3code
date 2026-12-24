@@ -12,7 +12,8 @@ import * as Schema from "effect/Schema";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import type { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import * as Option from "effect/Option";
+import { NO_CODEX_INSTANCE, type TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { contextPreview, redactContextCredentials } from "./contextPreview.ts";
 import { assignTopic, topicCandidates, topicText } from "./topicCapsules.ts";
 import type { OrchestratorV2Shape } from "./Orchestrator.ts";
@@ -52,6 +53,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
     "listThreadTopics" | "getTurnItem" | "getThreadRecords" | "dispatch"
   >,
   classify: TextGeneration["Service"]["classifyAssistantTopic"],
+  onStart?: () => Effect.Effect<void>,
 ) {
   if (
     run.topicId ||
@@ -119,7 +121,10 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
         })
       : { turnItems: [] };
   const answer = turnItems.findLast((i) => i.type === "assistant_message" && i.text.trim());
-  const decision = yield* classify({
+  const started = yield* Clock.currentTimeMillis;
+  let fallbackReason: "timeout" | "unavailable" | "error" | undefined;
+  const verdict = yield* classify({
+    ...(onStart && { onStart }),
     cwd,
     projectId: thread.projectId,
     message: redactContextCredentials(text),
@@ -148,13 +153,36 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
         ? contextPreview(topicText(answer.text), 320)
         : undefined,
   }).pipe(
-    Effect.timeout("12 seconds"),
+    Effect.timeout("20 seconds"),
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),
-      () => Effect.undefined,
+      (cause) => {
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        fallbackReason =
+          error?._tag === "TimeoutError"
+            ? "timeout"
+            : error?.detail === NO_CODEX_INSTANCE
+              ? "unavailable"
+              : "error";
+        return Effect.undefined;
+      },
     ),
   );
-  const { topic, explicit } = assignTopic(
+  const elapsedMs = (yield* Clock.currentTimeMillis) - started;
+  const decision =
+    verdict?.decision === "existing" && !candidates.some((t) => t.id === verdict.topicId)
+      ? undefined
+      : verdict;
+  if (!decision) {
+    fallbackReason ??= "error";
+    yield* Effect.logWarning("Assistant topic classification failed", {
+      threadId: thread.id,
+      runId: run.id,
+      reason: fallbackReason,
+      elapsedMs,
+    });
+  }
+  const { topic, explicit, action } = assignTopic(
     { text, context: message.context, freshContext: run.freshContext },
     run,
     candidates,
@@ -165,12 +193,26 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
     decision,
   );
   if (!topic) return;
-  const existing = candidates.some((t) => t.id === topic.id);
+  const existing = action !== "new";
   const result = yield* engine.dispatch({
     type: "thread.topic.upsert",
     threadId: thread.id,
     topic,
-    route: { runId: run.id, messageId: message.id, existing, explicit },
+    route: {
+      runId: run.id,
+      messageId: message.id,
+      existing,
+      explicit,
+      topicRoutingMeta: {
+        source: decision ? "luna" : "fallback",
+        action,
+        elapsedMs,
+        ...(decision?.reason?.trim() && {
+          reason: redactContextCredentials(decision.reason.trim()).slice(0, 160).trim(),
+        }),
+        ...(fallbackReason && { fallbackReason }),
+      },
+    },
     commandId: CommandId.make("topic-route:" + canonicalJsonDigest([run.id, message.id])),
   });
   if (

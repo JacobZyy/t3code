@@ -1,3 +1,4 @@
+import { topicRoutingLabels } from "@t3tools/client-runtime/state/thread-execution";
 import { AssistantChatAvatar, ChatMessageAvatarRow } from "./ChatAvatar";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
@@ -30,6 +31,7 @@ import {
   shouldFollowWorkGroupAppend,
   workEntryIsVisibleInGroup,
   type MessagesTimelineRow,
+  type TopicDecision,
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
@@ -435,6 +437,32 @@ export function AssistantActivitySlice({
   );
 }
 
+export function TopicDecisionRow({ decision }: { decision: TopicDecision }) {
+  const m = useMessages();
+  const gt = useGT();
+  const { source, action, title, elapsedMs, fallbackReason, reason } = decision;
+  const fallback =
+    fallbackReason === "timeout" || fallbackReason === "error" || fallbackReason === "unavailable"
+      ? m(topicRoutingLabels[fallbackReason])
+      : undefined;
+  const badge = [source === "luna" ? "Luna" : m(topicRoutingLabels[source]), fallback]
+    .filter(Boolean)
+    .join(" · ");
+  const seconds = elapsedMs === undefined ? undefined : (elapsedMs / 1000).toFixed(1);
+  return (
+    <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-xs leading-5 text-muted-foreground">
+      <span>{m(topicRoutingLabels[action])}</span>
+      <span className="min-w-0 max-w-full truncate text-foreground">{title || gt`Topic`}</span>
+      <span className="rounded bg-muted px-1.5 tabular-nums">
+        {badge}
+        {seconds && (fallback ? " " : " · ")}
+        {seconds && gt`${{ seconds }}s`}
+      </span>
+      {reason && <span className="wrap-anywhere">{reason}</span>}
+    </div>
+  );
+}
+
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const { onToggleWorkGroup } = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
@@ -481,6 +509,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
           <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
         ) : null}
       </div>
+      {row.decision && <TopicDecisionRow decision={row.decision} />}
     </div>
   );
 }

@@ -224,13 +224,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     const home =
       input.env.CODEX_HOME ||
       path.join(input.env.HOME || (yield* HostProcess.HomeDirectory), ".codex");
+    const localConfigs: string[] = [];
+    for (let dir = path.resolve(input.cwd); ; dir = path.dirname(dir)) {
+      const directory = path.join(dir, ".codex");
+      if (directory !== home) {
+        const fingerprint = yield* configFingerprint(directory);
+        if (fingerprint !== "missing") localConfigs.push(directory, fingerprint);
+      }
+      if (path.dirname(dir) === dir) break;
+    }
     const key = yield* encodeJsonForOperation(input.operation, [
       input.binary,
-      input.cwd,
+      localConfigs.length ? input.cwd : null,
       input.launchArgs,
       home,
       yield* configFingerprint(home),
-      yield* configFingerprint(path.join(input.cwd, ".codex")),
+      localConfigs,
     ]);
     const now = yield* Clock.currentTimeMillis;
     const cached = mcpCache.get(key);
@@ -282,7 +291,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       Effect.catch((cause) => failed("decode", cause)),
     );
     const names = servers.filter((server) => server.enabled).map((server) => server.name);
-    mcpCache.set(key, { expires: (yield* Clock.currentTimeMillis) + 60_000, names });
+    mcpCache.set(key, { expires: (yield* Clock.currentTimeMillis) + 30 * 60_000, names });
+    if (mcpCache.size > 64) mcpCache.delete(mcpCache.keys().next().value!);
     return names;
   });
 

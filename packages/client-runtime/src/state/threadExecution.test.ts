@@ -377,6 +377,31 @@ describe("thread execution presentation", () => {
     const projection = { ...v2Projection, runs: [startingRun], updatedAt: now };
     const instanceId = startingRun.providerInstanceId;
     const driver = ProviderDriverKind.make("acpRegistry");
+    for (const providerSessions of [
+      [],
+      [
+        {
+          id: ProviderSessionId.make("warm"),
+          driver,
+          providerInstanceId: instanceId,
+          status: "ready" as const,
+          cwd: "/repo",
+          model: null,
+          capabilities: {} as never,
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      ],
+    ]) {
+      const activity = deriveThreadActivityRun({
+        ...projection,
+        providerSessions,
+        runs: [{ ...startingRun, startupPhase: "classifying_topic" }],
+      });
+      expect(activity?.providerStartingLabelMsg).toBe("Classifying topic");
+      expect(activity?.providerStarting).toBeUndefined();
+    }
 
     expect(
       deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: "OMP" }])

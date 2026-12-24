@@ -529,7 +529,13 @@ export type DispatchCommand =
       readonly autoRetire?: boolean;
     })
   | (Extract<OrchestrationV2ServerCommand, { type: "thread.topic.upsert" }> & {
-      readonly route?: { runId: RunId; messageId: MessageId; existing: boolean; explicit: boolean };
+      readonly route?: {
+        runId: RunId;
+        messageId: MessageId;
+        existing: boolean;
+        explicit: boolean;
+        topicRoutingMeta?: OrchestrationV2Run["topicRoutingMeta"];
+      };
       readonly syncRunId?: RunId;
       readonly syncMessageId?: MessageId;
       readonly distilled?: boolean;
@@ -3643,7 +3649,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isAssistantCoordinatorThreadId(threadId)
       ) {
         const topics = yield* projectionStore.listThreadTopics(threadId);
-        const { topic, silent } = assignTopic(
+        const { topic, silent, action } = assignTopic(
           {
             text: queuedMessage.text,
             restartContinuationOfRunId: queuedRun.restartContinuationOfRunId,
@@ -3664,6 +3670,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...startingRun,
             topicId: topic.id,
             topicRouting: silent ? "silent" : "automatic",
+            ...(!silent && { topicRoutingMeta: { source: "deterministic", action } }),
           };
           const base = {
             threadId,
@@ -8627,7 +8634,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 .pipe(mapDispatchError(command))
             : { runs: [], turnItems: [] };
         const items = pending.flatMap((e) => (e.type === "turn-item.updated" ? [e.payload] : []));
-        const { topic, silent, explicit } = assignTopic(
+        const { topic, silent, explicit, action } = assignTopic(
           command,
           created.payload,
           command.freshContext ? [] : topics,
@@ -8658,6 +8665,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   payload: {
                     ...e.payload,
                     topicId: topic?.id,
+                    ...(!silent &&
+                      topic && {
+                        topicRoutingMeta: {
+                          source: "deterministic" as const,
+                          action,
+                        },
+                      }),
                     topicRouting: silent ? "silent" : explicit ? "explicit" : "automatic",
                   },
                 }
@@ -19117,15 +19131,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : { decision: "new", title: topic.titleLocked ? topic.title : null },
           );
           if (!assigned.topic) break;
+          const requestedId = id;
           topic = assigned.topic;
           id = topic.id;
+          const { startupPhase: _phase, ...routedRun } = run;
           yield* send({
             ...base,
             type: "run.updated",
             runId: run.id,
             payload: {
-              ...run,
+              ...routedRun,
               topicId: id,
+              ...(route.topicRoutingMeta && {
+                topicRoutingMeta:
+                  id === requestedId
+                    ? route.topicRoutingMeta
+                    : { source: "deterministic", action: "new" },
+              }),
               topicRouting: route.explicit && current?.id === id ? "explicit" : "automatic",
             },
           });

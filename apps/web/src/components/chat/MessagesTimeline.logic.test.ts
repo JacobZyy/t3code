@@ -25,10 +25,11 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, RunId } from "@t3tools/contracts";
+import { MessageId, RunId, TopicId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
+  timelineTopicDecisions,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
   type MessagesTimelineRow,
@@ -442,6 +443,33 @@ describe("deriveMessagesTimelineRows", () => {
       supportsConversationRollback: false,
     };
     const rows = deriveMessagesTimelineRows({ ...input, timelineEntries });
+    const topicId = TopicId.make("topic:review");
+    const topicRoutingMeta = {
+      action: "match",
+      source: "luna",
+      elapsedMs: 4200,
+      reason: "Same review",
+    } as const;
+    const routed = (title: string, expanded: boolean) =>
+      deriveMessagesTimelineRows({
+        ...input,
+        timelineEntries: timelineEntries.filter((entry) => entry.kind === "message"),
+        decisions: timelineTopicDecisions(
+          [{ id: runId, topicId, topicRoutingMeta }],
+          [{ id: topicId, title }],
+        ),
+        expandedRunIds: new Set(expanded ? [runId] : []),
+      })[0];
+    expect(routed("Review", false)).toMatchObject({
+      kind: "turn-fold",
+      expanded: false,
+      decision: undefined,
+    });
+    expect(routed("Renamed", true)).toMatchObject({
+      kind: "turn-fold",
+      expanded: true,
+      decision: { ...topicRoutingMeta, title: "Renamed" },
+    });
 
     expect(rows.map((row) => row.id)).toEqual(["turn-fold:turn-1", "assistant-final-entry"]);
     expect(rows[0]?.assistantTurnActivity).toEqual({ position: "single", runId, showAvatar: true });

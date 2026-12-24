@@ -128,6 +128,7 @@ import {
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
+  timelineTopicDecisions,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
@@ -154,6 +155,7 @@ import {
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
+  TopicDecisionRow,
   WorkGroupSection,
   AssistantActivitySlice,
   WorkingTimelineRow,
@@ -391,7 +393,11 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<
+    HandoffTimelineRun &
+      Pick<import("@t3tools/contracts").OrchestrationV2Run, "topicId" | "topicRoutingMeta">
+  >;
+  topics?: readonly import("@t3tools/contracts").OrchestrationV2TopicCapsule[];
   anchorMessageId: MessageId | null;
   onScreenClearReady?: () => void;
   onScreenClearFilled?: () => void;
@@ -523,6 +529,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   workspaceRoot,
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
+  topics,
   anchorMessageId,
   onScreenClearReady,
   onScreenClearFilled,
@@ -840,6 +847,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const avatars = useClientSettings((settings) => settings.chatBubbleSkin.avatars);
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
+    decisions: topics && timelineTopicDecisions(runsProp, topics),
     runMetaByRun,
     deriveReplyReferences: assistantBubbleMode,
     pendingApprovalRequestIds,
@@ -2692,6 +2700,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           className="ms-auto"
         />
       </div>
+      {row.decision && <TopicDecisionRow decision={row.decision} />}
       {loading ? <WorkHistorySkeleton /> : null}
     </div>
   );

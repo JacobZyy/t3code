@@ -41,9 +41,11 @@ export type {
   TranscriptionPostProcessingResult,
 } from "@t3tools/provider-core/server/textGeneration";
 
+export const NO_CODEX_INSTANCE = "No enabled Codex instance.";
+
 type GenerationService = Omit<ProviderTextGeneration, "classifyAssistantTopic"> & {
   classifyAssistantTopic: (
-    input: AssistantTopicInput,
+    input: AssistantTopicInput & { onStart?: () => Effect.Effect<void> },
   ) => Effect.Effect<AssistantTopicDecision, TextGenerationError>;
 };
 
@@ -203,6 +205,7 @@ export const make = Effect.gen(function* () {
     }),
     classifyAssistantTopic: Effect.fn("TextGeneration.classifyAssistantTopic")(function* (input) {
       const operation = "classifyAssistantTopic";
+      const { onStart, ...facts } = input;
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -226,20 +229,23 @@ export const make = Effect.gen(function* () {
           continue;
         return yield* installationGate.execute(
           instance.instanceId,
-          instance.textGeneration.classifyAssistantTopic({
-            ...input,
-            modelSelection: {
-              instanceId: instance.instanceId,
-              model: "gpt-6-luna",
-              options: [
-                { id: "reasoningEffort", value: "low" },
-                { id: "serviceTier", value: "priority" },
-              ],
-            },
-          }),
+          Effect.andThen(
+            onStart?.() ?? Effect.void,
+            instance.textGeneration.classifyAssistantTopic({
+              ...facts,
+              modelSelection: {
+                instanceId: instance.instanceId,
+                model: "gpt-6-luna",
+                options: [
+                  { id: "reasoningEffort", value: "low" },
+                  { id: "serviceTier", value: "priority" },
+                ],
+              },
+            }),
+          ),
         );
       }
-      return yield* new TextGenerationError({ operation, detail: "No enabled Codex instance." });
+      return yield* new TextGenerationError({ operation, detail: NO_CODEX_INSTANCE });
     }),
     matchContextTopic: Effect.fn("TextGeneration.matchContextTopic")(function (input) {
       return generate(

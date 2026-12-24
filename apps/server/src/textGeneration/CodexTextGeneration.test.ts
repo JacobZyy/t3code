@@ -282,7 +282,7 @@ function withFakeCodexEnv<A, E, R>(
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   it.effect(
-    "retries failed MCP discovery, caches successes for one minute and passes Fast classifier options",
+    "retries failed MCP discovery, caches successes for 30 minutes across unconfigured projects and passes Fast classifier options",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -296,7 +296,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             mcpLog,
             environment: { CODEX_HOME: home },
             models: ["gpt-6-luna", "gpt-6.3-astra"],
-            output: '{"decision":"new","title":"市场数据分析"}',
+            output: '{"decision":"new","title":"市场数据分析","reason":"用户切换了话题。"}',
             requireArg: "--model gpt-6-luna",
             requireServiceTier: "priority",
             requireReasoningEffort: "low",
@@ -304,29 +304,37 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           },
           (service) =>
             Effect.gen(function* () {
-              const classify = service.classifyAssistantTopic({
-                cwd: home,
-                projectId: ProjectId.make("a"),
-                message: "另一个话题！dshmarket",
-                candidates: [],
-                modelSelection: {
-                  instanceId: ProviderInstanceId.make("codex"),
-                  model: "gpt-6-luna",
-                  options: [
-                    { id: "reasoningEffort", value: "low" },
-                    { id: "serviceTier", value: "priority" },
-                  ],
-                },
-              });
+              const classifyIn = (cwd: string) =>
+                service.classifyAssistantTopic({
+                  cwd,
+                  projectId: ProjectId.make("a"),
+                  message: "另一个话题！dshmarket",
+                  candidates: [],
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("codex"),
+                    model: "gpt-6-luna",
+                    options: [
+                      { id: "reasoningEffort", value: "low" },
+                      { id: "serviceTier", value: "priority" },
+                    ],
+                  },
+                });
+              const classify = classifyIn(home);
               expect(yield* Effect.isFailure(classify)).toBe(true);
               expect(yield* classify).toEqual({
                 decision: "new",
                 title: "市场数据分析",
+                reason: "用户切换了话题。",
                 topicId: null,
               });
               yield* classify;
               expect(yield* fs.readFileString(mcpLog)).toBe("xx");
-              yield* TestClock.adjust("60 seconds");
+              const child = path.join(home, "project");
+              yield* fs.makeDirectory(child);
+              yield* TestClock.adjust("29 minutes");
+              yield* classifyIn(child);
+              expect(yield* fs.readFileString(mcpLog)).toBe("xx");
+              yield* TestClock.adjust("1 minute");
               yield* classify;
               expect(yield* fs.readFileString(mcpLog)).toBe("xxx");
               yield* fs.utimes(config, 1000, 1000);
@@ -334,7 +342,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               expect(yield* fs.readFileString(mcpLog)).toBe("xxxx");
               yield* fs.makeDirectory(path.join(home, ".codex"));
               yield* fs.writeFileString(path.join(home, ".codex", "config.toml"), "");
-              yield* classify;
+              yield* classifyIn(child);
               expect(yield* fs.readFileString(mcpLog)).toBe("xxxxx");
             }),
         );
@@ -780,9 +788,20 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       ),
     );
     if (primaryState === "ready" || primaryState === "disabled") {
+      let starts = 0;
       const result = yield* Effect.exit(
-        service.classifyAssistantTopic({ cwd: "/tmp", message: "test", candidates: [], projectId }),
+        service.classifyAssistantTopic({
+          cwd: "/tmp",
+          message: "test",
+          candidates: [],
+          projectId,
+          onStart: () =>
+            Effect.sync(() => {
+              starts++;
+            }),
+        }),
       );
+      expect(starts).toBe(primaryState === "ready" ? 1 : 0);
       expect(Exit.isSuccess(result)).toBe(primaryState === "ready");
       expect(calls.splice(0)).toEqual(
         primaryState === "ready"

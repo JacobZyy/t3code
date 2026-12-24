@@ -218,6 +218,19 @@ function runHasProviderOutput(projection: ThreadStructure, runId: RunId) {
   );
 }
 
+const classifyingTopic = msg("Classifying topic");
+
+export const topicRoutingLabels = {
+  new: msg({ context: "topic routing action" })`Created`,
+  match: msg({ context: "topic routing action" })`Matched`,
+  continue: msg({ context: "topic routing action" })`Continued`,
+  deterministic: msg({ context: "topic routing source" })`Rules`,
+  fallback: msg({ context: "topic routing source" })`Fallback`,
+  timeout: msg({ context: "topic routing fallback" })`Timeout`,
+  error: msg({ context: "topic routing fallback" })`Error`,
+  unavailable: msg({ context: "topic routing fallback" })`Unavailable`,
+};
+
 function summarizeThreadRun(
   projection: ThreadStructure,
   run: OrchestrationV2ThreadProjection["runs"][number],
@@ -244,10 +257,15 @@ function summarizeThreadRun(
     // session reaches its turn at once unless it reports a slow step, and some providers
     // keep reporting that step after their turn opens, until the first output.
     ...(turnStatus === undefined
-      ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
-        (phase !== undefined || sessionNeedsLaunch(session))
-        ? providerStarting(run, session, phase, providers)
-        : {}
+      ? run.status === "starting" && run.startupPhase === "classifying_topic"
+        ? {
+            providerStartingLabel: markedTextEnglish([classifyingTopic]),
+            providerStartingLabelMsg: classifyingTopic,
+          }
+        : PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
+            (phase !== undefined || sessionNeedsLaunch(session))
+          ? providerStarting(run, session, phase, providers)
+          : {}
       : turnStatus === "pending" || turnStatus === "running"
         ? phase === undefined || runHasProviderOutput(projection, run.id)
           ? {}

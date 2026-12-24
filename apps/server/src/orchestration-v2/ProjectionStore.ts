@@ -1315,6 +1315,7 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
+    ...(current.topicRoutingMeta && { topicRoutingMeta: current.topicRoutingMeta }),
     ...(current.topicId && {
       topicId: current.topicId,
       topicRouting: current.topicRouting ?? next.topicRouting ?? "automatic",
@@ -3285,10 +3286,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     keepRecordedRunField(
                       keepRecordedRunField(
                         keepRecordedRunField(
-                          sql`CASE WHEN json_extract(orchestration_v2_projection_runs.payload_json,'$.topicId') IS NULL
+                          keepRecordedRunField(
+                            sql`CASE WHEN json_extract(orchestration_v2_projection_runs.payload_json,'$.topicId') IS NULL
 THEN excluded.payload_json
 ELSE json_set(excluded.payload_json,'$.topicId',json_extract(orchestration_v2_projection_runs.payload_json,'$.topicId'),'$.topicRouting',COALESCE(json_extract(orchestration_v2_projection_runs.payload_json,'$.topicRouting'),'automatic'))
 END`,
+                            "$.topicRoutingMeta",
+                          ),
                           "$.delegatedCompletion",
                         ),
                         "$.restartCancelledBackgroundWork",

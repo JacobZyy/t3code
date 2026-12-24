@@ -2871,8 +2871,9 @@ export const layer: Layer.Layer<
         createdAt: providerThread.createdAt,
         updatedAt: now,
       };
+      const { startupPhase: _startupPhase, ...readyRun } = run;
       const runningRun: OrchestrationV2Run = {
-        ...run,
+        ...readyRun,
         ...(rewoundHandoff === undefined ? {} : { contextHandoffId: rewoundHandoff.id }),
         status: "running",
         startedAt: run.startedAt ?? now,
@@ -3438,6 +3439,33 @@ export const layer: Layer.Layer<
                 );
                 const message = messages.find((m) => m.id === run.userMessageId);
                 if (!message) return;
+                let started = false;
+                const writePhase = Effect.fn("writePhase")(
+                  function* (payload: OrchestrationV2Run) {
+                    if (!run.activeAttemptId) return;
+                    const written = yield* eventSink.writeIfRunCurrent({
+                      threadId: thread.id,
+                      runId: run.id,
+                      activeAttemptId: run.activeAttemptId,
+                      expectedStatus: "starting",
+                      events: [
+                        {
+                          id: yield* idAllocator.allocate.event({ threadId: thread.id }),
+                          type: "run.updated",
+                          threadId: thread.id,
+                          runId: run.id,
+                          providerInstanceId: run.providerInstanceId,
+                          occurredAt: yield* DateTime.now,
+                          payload,
+                        },
+                      ],
+                    });
+                    started = written.committed;
+                  },
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Topic startup phase write failed", cause),
+                  ),
+                );
                 return yield* routeAssistantTopic(
                   thread,
                   run,
@@ -3445,6 +3473,25 @@ export const layer: Layer.Layer<
                   cwd ?? ".",
                   engine,
                   generator.classifyAssistantTopic,
+                  () => writePhase({ ...run, startupPhase: "classifying_topic" }),
+                ).pipe(
+                  Effect.ensuring(
+                    Effect.gen(function* () {
+                      if (!started) return;
+                      const current = yield* projectionStore.getRun(thread.id, run.id);
+                      if (
+                        current?.startupPhase !== "classifying_topic" ||
+                        current.activeAttemptId !== run.activeAttemptId
+                      )
+                        return;
+                      const { startupPhase: _phase, ...cleared } = current;
+                      yield* writePhase(cleared);
+                    }).pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("Topic startup phase cleanup failed", cause),
+                      ),
+                    ),
+                  ),
                 );
               }).pipe(
                 Effect.catchCauseIf(
@@ -3539,8 +3586,9 @@ export const layer: Layer.Layer<
           if (rootNode === undefined || attempt === undefined) {
             return yield* new ProviderTurnStartRunStateMissingError({ runId });
           }
+          const { startupPhase: _phase, ...failedRun } = run;
           yield* writeBeforeStart({
-            run,
+            run: failedRun,
             rootNode,
             attempt,
             turnItems: projection.turnItems,

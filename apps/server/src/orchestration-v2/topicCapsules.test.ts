@@ -75,8 +75,10 @@ it("routes explicit topics before indirect associations and skips excluded wake 
   const result = route("work", other.id);
   expect(result.topic?.id).toBe(other.id);
   expect(result.explicit).toBe(true);
+  expect(result.action).toBe("match");
   expect(route("missing", TopicId.make("topic:unknown"))).toMatchObject({
     topic: { id: topic.id },
+    action: "continue",
     explicit: false,
   });
   for (const owner of [
@@ -269,6 +271,7 @@ it("honors semantic changes within a minute and only refines placeholder titles"
   const next = { ...first, id: RunId.make("next"), ordinal: 2 };
   const old = { ...topic, title: "继续", summary: "帮我看看一下登录问题" };
   for (const [summary, text, title] of [
+    ["截图中的市场分析", "为什么截图里的聊天被分错话题？", "调查话题分类错误"],
     ["Token 消耗汇总", "另一个话题！dshmarket", "dshmarket 市场分析"],
     ["Beetle 逆向流程", "上下文管理有没有达到目的", "上下文管理效果"],
   ] as const) {
@@ -276,6 +279,7 @@ it("honors semantic changes within a minute and only refines placeholder titles"
       decision: "new",
       title,
     });
+    expect(result.action).toBe("new");
     expect(result.topic?.id).not.toBe(old.id);
     expect(result.topic).toMatchObject({ title, titleLocked: true });
   }

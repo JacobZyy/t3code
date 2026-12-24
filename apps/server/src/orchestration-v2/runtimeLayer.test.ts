@@ -4667,17 +4667,22 @@ function contextReplayHarness(cwd: string, finishTurns: boolean) {
     {
       runEffectWorker: false,
       textGeneration: {
-        classifyAssistantTopic: ({ message, candidates, references }) => {
+        classifyAssistantTopic: Effect.fn(function* ({ message, candidates, references, onStart }) {
+          if (onStart) yield* onStart();
           classified.push(message);
+          if (message === "继续" && !references) return yield* Effect.never;
           if (message === "review project tests")
-            return Effect.succeed({ decision: "new", title: "Review tests" });
+            return {
+              decision: "new" as const,
+              title: "Review tests",
+              reason: "New testing request.",
+            };
           if (message === "换个话题，聊聊发布")
-            return Effect.succeed({ decision: "new", title: "讨论发布计划" });
+            return { decision: "new" as const, title: "讨论发布计划" };
           const match = references && candidates.find((t) => references.includes(t.id));
-          return match
-            ? Effect.succeed({ decision: "existing", topicId: match.id })
-            : Effect.die("classifier unavailable");
-        },
+          if (!match) return yield* Effect.die("classifier unavailable");
+          return { decision: "existing" as const, topicId: match.id };
+        }),
       },
     },
   );
@@ -4844,7 +4849,53 @@ it.effect(
           assert.isUndefined(result.replayed);
         });
         yield* syncFirst(a);
-        const second = yield* send("继续");
+        assert.deepInclude(a.topicRoutingMeta!, {
+          source: "luna",
+          action: "new",
+          reason: "New testing request.",
+        });
+        const updates = yield* sink.stream({ threadId, afterSequence: 0 }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.id === a.id &&
+              event.payload.status === "starting",
+          ),
+          Stream.take(2),
+          Stream.runCollect,
+        );
+        const phases = Array.from(updates, ({ event }) =>
+          event.type === "run.updated"
+            ? [event.payload.startupPhase, event.payload.topicRoutingMeta?.source]
+            : [],
+        );
+        assert.deepEqual(phases, [
+          ["classifying_topic", undefined],
+          [undefined, "luna"],
+        ]);
+        const pendingRouting = yield* send("继续").pipe(Effect.forkChild());
+        yield* sink.stream({ threadId, afterSequence: 0 }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === "继续" &&
+              event.payload.startupPhase === "classifying_topic",
+          ),
+          Stream.runHead,
+        );
+        yield* TestClock.adjust("19 seconds");
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.startupPhase,
+          "classifying_topic",
+        );
+        yield* TestClock.adjust("1 second");
+        const second = yield* Fiber.join(pendingRouting);
+        assert.isUndefined(second.runs.at(-1)?.startupPhase);
+        assert.deepInclude(second.runs.at(-1)!.topicRoutingMeta!, {
+          source: "fallback",
+          fallbackReason: "timeout",
+          elapsedMs: 20000,
+        });
         const b = second.runs[1]!;
         assert.equal(b.topicId, id);
         const slice = buildRelatedContextSlice(second, { topicId: id, limitRuns: 1 });
@@ -4998,16 +5049,18 @@ it.effect(
         );
         assert.lengthOf(classified, 4);
         const routed = replied.runs.at(-1)!;
+        const { topicRoutingMeta: recordedDecision, ...stale } = routed;
         const replayed = ProjectionStore.applyToProjection(replied, {
           type: "run.updated",
           threadId,
           runId: routed.id,
           id: EventId.make("stale-topic"),
           occurredAt: routed.requestedAt,
-          payload: { ...routed, topicId: undefined, topicRouting: undefined },
+          payload: { ...stale, topicId: undefined, topicRouting: undefined },
         });
         assert.equal(replayed.runs.at(-1)?.topicId, id);
         assert.equal(replayed.runs.at(-1)?.topicRouting, "explicit");
+        assert.deepEqual(replayed.runs.at(-1)?.topicRoutingMeta, recordedDecision);
         const prompt = deliveredTurns.at(-1)!.message.text;
         assert.include(prompt, `run#${a.ordinal} item=${reply.id} [user]: review project tests`);
         assert.include(prompt, `<t3_active_topic id="${id}"`);
@@ -5019,6 +5072,11 @@ it.effect(
           "Review tests",
         );
         const follow = yield* send("follow up");
+        assert.isUndefined(follow.runs.at(-1)?.startupPhase);
+        assert.deepInclude(follow.runs.at(-1)!.topicRoutingMeta!, {
+          source: "fallback",
+          fallbackReason: "error",
+        });
         assert.include(
           deliveredTurns.at(-1)!.message.text,
           '<t3_active_topic id="' + id + '" title="Review tests"',

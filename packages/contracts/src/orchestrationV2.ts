@@ -971,6 +971,16 @@ export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
   topicId: Schema.optional(TopicId),
+  startupPhase: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  topicRoutingMeta: Schema.optionalKey(
+    Schema.Struct({
+      source: Schema.Literals(["luna", "deterministic", "fallback"]),
+      action: Schema.Literals(["new", "match", "continue"]),
+      elapsedMs: Schema.optionalKey(Schema.Finite),
+      reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),
+      fallbackReason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+    }),
+  ),
   topicRouting: Schema.optional(Schema.Literals(["explicit", "silent", "automatic"])),
   excludedFromContext: Schema.optional(Schema.Boolean),
   id: RunId,

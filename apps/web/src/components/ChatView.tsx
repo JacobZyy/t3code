@@ -1870,6 +1870,7 @@ export default function ChatView(props: ChatViewProps) {
     activeActivityRun?.providerStartingLabelMsg !== undefined
       ? activeActivityRun
       : isSendBusy &&
+          !isAssistantCoordinatorThreadId(threadId) &&
           dispatchedProviderEntry !== undefined &&
           dispatchedProviderStartup !== null &&
           (activeActivityRun === null || !ACTIVE_RUN_STATUSES.has(activeActivityRun.status))
@@ -3019,7 +3020,11 @@ export default function ChatView(props: ChatViewProps) {
   const topicByRun = supportsTopics && projectionRuns ? indexTopicRuns(projectionRuns) : undefined;
   const previewTopicId =
     preview?.key === routeThreadKey && preview ? topicByRun?.get(preview.runId)?.id : undefined;
-  const previewTopics = useThreadTopics(previewTopicId ? routeThreadRef : null);
+  const previewTopics = useThreadTopics(
+    previewTopicId || (supportsTopics && isAssistantCoordinatorThreadId(threadId))
+      ? routeThreadRef
+      : null,
+  );
   const previewTopic = previewTopics.find((topic) => topic.id === previewTopicId);
   const replyChainIndex =
     (contextExclusion || supportsTopics) && projectionRuns && projectionTurnItems
@@ -4411,6 +4416,8 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   onSetRunsExcluded={contextExclusion ? contextReview.setExcluded : undefined}
                   runs={serverProjection?.runs ?? []}
+                  {...(supportsTopics &&
+                    isAssistantCoordinatorThreadId(threadId) && { topics: previewTopics })}
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
                   detailBehindShell={isDetailBehindShell(

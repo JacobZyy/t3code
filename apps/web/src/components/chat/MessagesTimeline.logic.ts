@@ -71,6 +71,8 @@ import {
   type NodeId,
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2RemoteTaskChild,
+  type OrchestrationV2Run,
+  type OrchestrationV2TopicCapsule,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
@@ -645,6 +647,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "working";
+      decision?: TopicDecision | undefined;
       agents?: TurnAgents & { groupId: string; expanded: boolean };
       id: string;
       createdAt: string | null;
@@ -685,6 +688,7 @@ type MessagesTimelineRowContent =
     }
   | {
       kind: "turn-fold";
+      decision?: TopicDecision | undefined;
       agents?: TurnAgents | undefined;
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
@@ -1416,6 +1420,7 @@ function separateSubagentWakeRunIds(
 }
 
 function deriveTurnFolds(input: {
+  decisions?: ReadonlyMap<RunId, TopicDecision> | undefined;
   timelineEntries: ReadonlyArray<TimelineEntry>;
   turnGroups?: ReturnType<typeof groupTimelineEntriesByTurn>;
   terminalAssistantMessageIds: ReadonlySet<string>;
@@ -1518,12 +1523,9 @@ function deriveTurnFolds(input: {
       if (entry.kind === "work" && entry.entry.questionAnswer !== undefined) continue;
       hiddenEntryIds.add(entry.id);
     }
-    if (hiddenEntryIds.size === 0) {
-      continue;
-    }
     const hidesNonCompactionWork = (entries: ReadonlyArray<TimelineEntry>) =>
       entries.some((entry) => hiddenEntryIds.has(entry.id) && !timelineEntryIsCompaction(entry));
-    if (!hidesNonCompactionWork(group.entries)) {
+    if (!input.decisions?.has(runId) && !hidesNonCompactionWork(group.entries)) {
       continue;
     }
 
@@ -1937,12 +1939,33 @@ function deriveTimelineTurnFolds(
   });
 }
 
+export type TopicDecision = NonNullable<OrchestrationV2Run["topicRoutingMeta"]> & {
+  title: string | undefined;
+};
+
+export function timelineTopicDecisions(
+  runs: readonly Pick<OrchestrationV2Run, "id" | "topicId" | "topicRoutingMeta">[],
+  topics: readonly Pick<OrchestrationV2TopicCapsule, "id" | "title">[],
+) {
+  const titles = new Map(topics.map((topic) => [topic.id, topic.title]));
+  const decisions = new Map<RunId, TopicDecision>();
+  for (const run of runs) {
+    if (run.topicRoutingMeta)
+      decisions.set(run.id, {
+        ...run.topicRoutingMeta,
+        title: run.topicId ? titles.get(run.topicId) : undefined,
+      });
+  }
+  return decisions;
+}
+
 export type TimelineRunMeta = { providerInstanceId: ProviderInstanceId; model: string };
 
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
     timelineEntries: ReadonlyArray<TimelineEntry>;
+    decisions?: ReadonlyMap<RunId, TopicDecision> | undefined;
     runMetaByRun?: ReadonlyMap<RunId, TimelineRunMeta>;
     deriveReplyReferences?: boolean;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
@@ -2029,6 +2052,7 @@ export function deriveMessagesTimelineRows(
     turnGroups === null
       ? new Map<string, TurnFold>()
       : deriveTurnFolds({
+          decisions: input.decisions,
           timelineEntries: timelineEntries,
           turnGroups,
           terminalAssistantMessageIds,
@@ -2096,6 +2120,8 @@ export function deriveMessagesTimelineRows(
 
   const agentDisclosures = new Map<string, AgentDisclosure>();
   const agentsByRun = new Map<RunId, TurnAgents>();
+  const workingDecision =
+    unsettledRunId && turnGroups ? input.decisions?.get(unsettledRunId) : undefined;
   let workingAgents: Extract<MessagesTimelineRow, { kind: "working" }>["agents"];
   for (const [runId, group] of turnGroups?.groupsByRunId ?? []) {
     const active =
@@ -2124,7 +2150,7 @@ export function deriveMessagesTimelineRows(
         (isLive ? running : settled).push(entry.id);
       }
     }
-    if (agentIds.length === 0) continue;
+    if (agentIds.length === 0 && !(active && workingDecision)) continue;
     const groupId = `collapsed-work:${runId}`;
     const collapsed = active && input.expandedWorkGroupIds?.has(groupId);
     const agents = { running: live };
@@ -2156,6 +2182,10 @@ export function deriveMessagesTimelineRows(
     }
   }
 
+  if (workingDecision && !workingAgents) {
+    const groupId = `collapsed-work:${unsettledRunId}`;
+    workingAgents = { running: 0, groupId, expanded: !input.expandedWorkGroupIds?.has(groupId) };
+  }
   const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
     input.toolCallVisibility !== undefined &&
     input.toolCallVisibility !== "showAll" &&
@@ -2331,6 +2361,7 @@ export function deriveMessagesTimelineRows(
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
+      decision: workingAgents?.expanded ? workingDecision : undefined,
       ...(workingAgents ? { agents: workingAgents } : {}),
       createdAt:
         (compactsOnReturn ? undefined : resumeCompactionEntry?.entry.createdAt) ??
@@ -2394,12 +2425,14 @@ export function deriveMessagesTimelineRows(
         id: `turn-fold:${turnFold.runId}`,
         ...(deferredWorkItemIds.length > 0 ? { deferredWorkItemIds } : {}),
         createdAt: turnFold.createdAt,
-        historyEndOrdinal: expanded
-          ? timelineEntryHistoryOrdinal(timelineEntry)
-          : timelineEntryHistoryOrdinal(
-              timelineEntryById.get([...turnFold.hiddenEntryIds].at(-1)!),
-            ),
+        historyEndOrdinal:
+          expanded || turnFold.hiddenEntryIds.size === 0
+            ? timelineEntryHistoryOrdinal(timelineEntry)
+            : timelineEntryHistoryOrdinal(
+                timelineEntryById.get([...turnFold.hiddenEntryIds].at(-1)!),
+              ),
         runId: turnFold.runId,
+        decision: expanded ? input.decisions?.get(turnFold.runId) : undefined,
         label: turnFold.label,
         agents: agentsByRun.get(turnFold.runId),
         expanded,
@@ -3474,6 +3507,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.createdAt === (b as typeof a).createdAt &&
         a.compacting === (b as typeof a).compacting &&
+        shallow(a.decision, (b as typeof a).decision) &&
         shallow(a.agents, (b as typeof a).agents)
       );
     case "thinking": {
@@ -3510,7 +3544,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bf.createdAt &&
         a.label === bf.label &&
         a.expanded === bf.expanded &&
-        (a.kind !== "turn-fold" || (bf.kind === "turn-fold" && shallow(a.agents, bf.agents))) &&
+        (a.kind !== "turn-fold" ||
+          (bf.kind === "turn-fold" &&
+            shallow(a.decision, bf.decision) &&
+            shallow(a.agents, bf.agents))) &&
         anchors.length === nextAnchors.length &&
         anchors.every((id, index) => id === nextAnchors[index])
       );

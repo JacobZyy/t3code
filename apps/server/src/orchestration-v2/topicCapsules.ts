@@ -289,6 +289,11 @@ export function assignTopic(
     owners,
   );
   return {
+    action: !target
+      ? ("new" as const)
+      : target.id === activeId
+        ? ("continue" as const)
+        : ("match" as const),
     topic: target?.summary
       ? { ...enriched, summary: contextPreview(topicText(target.summary), 320) }
       : enriched,

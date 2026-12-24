@@ -378,11 +378,28 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
 
     it("preserves explicit topic routing on stale lifecycle events", () => {
       const topicId = TopicId.make("topic:chosen");
+      const topicRoutingMeta = {
+        source: "luna",
+        action: "match",
+        reason: "Same work item",
+      } as const;
       const next = applyOrchestrationV2ProjectionEvent(
-        windowOf([{ ...run, topicId, topicRouting: "explicit" }], []),
+        windowOf(
+          [
+            {
+              ...run,
+              topicId,
+              topicRouting: "explicit",
+              topicRoutingMeta,
+              startupPhase: "classifying_topic",
+            },
+          ],
+          [],
+        ),
         runEvent(run),
       );
-      expect(next?.runs[0]).toMatchObject({ topicId, topicRouting: "explicit" });
+      expect(next?.runs[0]).toMatchObject({ topicId, topicRouting: "explicit", topicRoutingMeta });
+      expect(next?.runs[0]?.startupPhase).toBeUndefined();
     });
     it("preserves a restored context flag on stale lifecycle events", () => {
       const restored = applyOrchestrationV2ProjectionEvent(windowOf([run], []), {

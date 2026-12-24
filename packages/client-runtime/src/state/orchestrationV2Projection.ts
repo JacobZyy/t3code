@@ -418,6 +418,7 @@ export function applyOrchestrationV2ProjectionEvent(
             ? {
                 ...run,
                 topicId: known.topicId,
+                ...(known.topicRoutingMeta && { topicRoutingMeta: known.topicRoutingMeta }),
                 topicRouting: known.topicRouting ?? run.topicRouting ?? "automatic",
               }
             : run,
