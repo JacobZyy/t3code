@@ -19178,11 +19178,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (command.type === "thread.topic.set-status") {
           const boundary = contextBoundaryOrdinal({ thread, runs, turnItems });
           const members = runs.filter((r) => r.topicId === id && isContextEligibleRun(r, boundary));
-          if (command.status === "active" && !members.length)
+          if (
+            !members.length &&
+            (command.status === "active" ||
+              (current?.status === "excluded" && command.status !== "excluded"))
+          )
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
-              cause: "Cannot activate a topic outside the current context.",
+              cause: "Cannot restore a topic outside the current context.",
             });
           const excluded = command.status === "excluded";
           if (current && (excluded || current.status === "excluded")) {

@@ -1,3 +1,4 @@
+import { contextBoundaryOrdinal, isActiveContextRun } from "@t3tools/shared/contextBoundary";
 import { isImageReferencesOnly } from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
@@ -66,13 +67,28 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
   )
     return;
   const now = yield* Clock.currentTimeMillis;
-  const topics = run.freshContext ? [] : yield* engine.listThreadTopics(thread.id);
+  const capsules = run.freshContext ? [] : yield* engine.listThreadTopics(thread.id);
   const clean = topicText(message.text);
   const text = isImageReferencesOnly(clean) ? "" : clean;
   const records = message.context?.records ?? [];
-  const { runs } = topics.length
+  const { runs: history } = capsules.length
     ? yield* engine.getThreadRecords(thread.id, ["runs"])
     : { runs: [] };
+  const freshIds = history
+    .filter((r) => r.freshContext && r.ordinal > (thread.contextClearedAfterRunOrdinal ?? -1) + 1)
+    .map((r) => r.id);
+  const prompts = freshIds.length
+    ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
+        turnItemRunIds: freshIds,
+        turnItemTypes: ["user_message"],
+      })
+    : { turnItems: [] };
+  const boundary = contextBoundaryOrdinal({ thread, runs: history, turnItems: prompts.turnItems });
+  const runs = history.filter((r) => isActiveContextRun(r, boundary));
+  const included = new Set(runs.map((r) => r.topicId));
+  const topics = capsules.filter(
+    (t) => included.has(t.id) || (t.status === "active" && t.latestRunOrdinal >= boundary),
+  );
   const replies = new Map<string, OrchestrationV2TurnItem>();
   for (const record of records) {
     if (record.kind !== "response" || !("itemId" in record)) continue;
@@ -80,21 +96,18 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
     if (source?.runId) replies.set(record.itemId, source);
   }
   const runTopics = records.some((r) => r.kind === "response")
-    ? new Map(
-        runs
-          .filter((r) => !r.excludedFromContext && r.status !== "rolled_back")
-          .map((r) => [r.id, r.topicId]),
-      )
+    ? new Map(runs.map((r) => [r.id, r.topicId]))
     : undefined;
   const referenced = new Set<string>();
   const references = records
     .filter((r) => ["response", "topic", "work-item", "bug", "thread"].includes(r.kind))
-    .map((r) => {
+    .flatMap((r) => {
       const source =
         r.kind === "response" && "itemId" in r
           ? (replies.get(r.itemId)?.runId ?? r.targetRunId)
           : undefined;
       const replyTopic = source && runTopics?.get(source);
+      if (source && !runTopics?.has(source)) return [];
       const matches = topics.filter(
         (t) =>
           t.id === replyTopic ||
@@ -103,30 +116,48 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
           (r.kind === "thread" && "threadId" in r && t.childThreadIds.includes(r.threadId)) ||
           (r.kind === "bug" && "bugId" in r && t.bugIds.includes(r.bugId)),
       );
+      if ((run.freshContext || boundary > 0) && r.kind === "topic" && !matches.length) return [];
       for (const match of matches) referenced.add(match.id);
       return { record: r, matches };
     });
   const candidates = topicCandidates(topics, thread.activeTopicId, now, referenced);
-  const previous = runs.findLast(
-    (r) =>
-      r.ordinal < run.ordinal &&
-      !r.excludedFromContext &&
-      r.status !== "rolled_back" &&
-      candidates.some((t) => t.id === r.topicId),
-  );
-  const { turnItems } = previous
+  const recent = runs
+    .filter(
+      (r) =>
+        r.ordinal < run.ordinal &&
+        r.status === "completed" &&
+        candidates.some((t) => t.id === r.topicId),
+    )
+    .slice(-8);
+  const { turnItems } = recent.length
     ? yield* engine.getThreadRecords(thread.id, ["turnItems"], {
-        turnItemRunIds: [previous.id],
+        turnItemRunIds: recent.map((r) => r.id),
         turnItemTypes: ["user_message", "assistant_message"],
       })
     : { turnItems: [] };
-  const question = turnItems.find((i) => i.type === "user_message");
-  const answer = turnItems.findLast((i) => i.type === "assistant_message" && i.text.trim());
-  const userText =
-    question?.type === "user_message" && contextPreview(topicText(question.text), 200);
-  const assistantReply =
-    answer?.type === "assistant_message" && contextPreview(topicText(answer.text), 500);
-  const timestamp = previous?.completedAt ?? previous?.startedAt ?? previous?.requestedAt;
+  let lastVisibleTurn;
+  for (const previous of recent.reverse()) {
+    if (!previous.topicId) continue;
+    const question = turnItems.find(
+      (i) => i.runId === previous.id && i.type === "user_message" && i.text.trim(),
+    );
+    const answer = turnItems.findLast(
+      (i) => i.runId === previous.id && i.type === "assistant_message" && i.text.trim(),
+    );
+    const userText =
+      question?.type === "user_message" && contextPreview(topicText(question.text), 200);
+    const assistantReply =
+      answer?.type === "assistant_message" && contextPreview(topicText(answer.text), 500);
+    if (!assistantReply && (!userText || lastVisibleTurn)) continue;
+    const timestamp = previous.completedAt ?? previous.startedAt ?? previous.requestedAt;
+    lastVisibleTurn = {
+      topicId: previous.topicId,
+      ageSeconds: Math.max(0, Math.floor((now - DateTime.toEpochMillis(timestamp)) / 1000)),
+      ...(userText && { userText }),
+      ...(assistantReply && { assistantReply }),
+    };
+    if (assistantReply) break;
+  }
   const started = yield* Clock.currentTimeMillis;
   let fallbackReason: "timeout" | "unavailable" | "error" | undefined;
   const verdict = yield* classify({
@@ -154,15 +185,7 @@ export const routeAssistantTopic = Effect.fn("routeAssistantTopic")(function* (
           }),
         )
       : undefined,
-    lastVisibleTurn:
-      previous?.topicId && timestamp
-        ? {
-            topicId: previous.topicId,
-            ageSeconds: Math.max(0, Math.floor((now - DateTime.toEpochMillis(timestamp)) / 1000)),
-            ...(userText && { userText }),
-            ...(assistantReply && { assistantReply }),
-          }
-        : undefined,
+    lastVisibleTurn,
   }).pipe(
     Effect.timeout("25 seconds"),
     Effect.catchCauseIf(

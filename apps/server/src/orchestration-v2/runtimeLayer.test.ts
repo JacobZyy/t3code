@@ -5126,17 +5126,19 @@ it.effect(
           (yield* orchestrator.listThreadTopics(threadId)).find((t) => t.id === id)?.status,
           "excluded",
         );
-        assert.isTrue(
-          yield* Effect.isFailure(
-            orchestrator.dispatch({
-              type: "thread.topic.set-status",
-              threadId,
-              commandId: CommandId.make("revive-old"),
-              topicId: id,
-              status: "active",
-            }),
-          ),
-        );
+        for (const status of ["active", "deferred", "completed"] as const) {
+          assert.isTrue(
+            yield* Effect.isFailure(
+              orchestrator.dispatch({
+                type: "thread.topic.set-status",
+                threadId,
+                commandId: CommandId.make("revive-old-" + status),
+                topicId: id,
+                status,
+              }),
+            ),
+          );
+        }
         yield* orchestrator.dispatch({
           type: "thread.context.clear",
           threadId,

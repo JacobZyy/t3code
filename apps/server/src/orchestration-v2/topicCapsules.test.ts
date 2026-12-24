@@ -1,7 +1,7 @@
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
-import { redactContextCredentials } from "./contextPreview.ts";
+import { contextPreview, redactContextCredentials } from "./contextPreview.ts";
 import {
   CommandId,
   ComposerContextId,
@@ -174,6 +174,7 @@ it("summarizes only retained messages within the preview budget", () => {
   const table = [
     "| Repository | Migration status |",
     "| :------------------------------ | -----------------------------------: |",
+    "| **password** | hidden |",
     "| acme-api | " + "verified ".repeat(14) + "|",
     "| acme-web | ready for release |",
   ].join("\n");
@@ -186,10 +187,32 @@ it("summarizes only retained messages within the preview budget", () => {
     ] as OrchestrationV2TurnItem[],
     0,
   ).summary!;
+  expect(summary).toContain("password [withheld]");
   expect(summary).toContain("acme-api verified");
   expect(summary).toContain("acme-web ready for release");
   expect(summary).not.toContain("|");
   expect(summary.length).toBeLessThanOrEqual(320);
+});
+
+it("redacts formatted keys and table credentials while retaining headers and metrics", () => {
+  expect(
+    contextPreview(
+      `**password**: hidden __api_key__=hidden {"token":"hidden"} 'api_key': 'hidden'`,
+    ),
+  ).toBe(`password: [withheld] api_key=[withheld] {"token":[withheld]} 'api_key': [withheld]`);
+  expect(
+    contextPreview(
+      [
+        "| Token | Count |",
+        " ".repeat(32000) + "| :--- | ---: |",
+        "| __ACCESS_TOKEN__ | hidden |",
+        "| token | hidden |",
+        ...["1200", "1,200", "42ms", "0%"].map((value) => "| token | " + value + " |"),
+      ].join("\n"),
+    ),
+  ).toBe(
+    "Token Count ACCESS_TOKEN [withheld] token [withheld] token 1200 token 1,200 token 42ms token 0%",
+  );
 });
 
 it("replaces only titles derived exclusively from excluded messages", () => {

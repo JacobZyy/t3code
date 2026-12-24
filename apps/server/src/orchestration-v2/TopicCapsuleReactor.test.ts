@@ -196,7 +196,7 @@ it.effect(
       const calls: AssistantTopicInput[] = [];
       yield* routeAssistantTopic(
         { ...projection.thread, activeTopicId: active.id },
-        run,
+        { ...run, ordinal: 7 },
         { ...message, text: "Release both projects", attachments: [] },
         "/tmp",
         {
@@ -205,20 +205,38 @@ it.effect(
           getThreadRecords: (_, _fields, filter) =>
             Effect.succeed({
               ...projection,
-              runs: [previous, run],
+              runs: [
+                previous,
+                ...(["cancelled", "failed", "interrupted", "completed"] as const).map(
+                  (status, i) => ({
+                    ...previous,
+                    id: RunId.make(status),
+                    ordinal: i + 2,
+                    status,
+                  }),
+                ),
+              ],
               turnItems: filter?.turnItemRunIds?.includes(previous.id)
-                ? ([
-                    {
-                      ...projection.turnItems[0]!,
-                      type: "user_message",
-                      text: "Migrate token=hidden " + "x".repeat(220),
-                    },
-                    {
-                      ...projection.turnItems[0]!,
-                      type: "assistant_message",
-                      text: "Both migrated password=hidden " + "y".repeat(510),
-                    },
-                  ] as OrchestrationV2ThreadProjection["turnItems"])
+                ? (
+                    [
+                      ...["cancelled", "failed", "interrupted"].map((status) => ({
+                        ...projection.turnItems[0]!,
+                        runId: RunId.make(status),
+                        type: "assistant_message",
+                        text: "partial",
+                      })),
+                      {
+                        ...projection.turnItems[0]!,
+                        type: "user_message",
+                        text: "Migrate token=hidden " + "x".repeat(220),
+                      },
+                      {
+                        ...projection.turnItems[0]!,
+                        type: "assistant_message",
+                        text: "Both migrated password=hidden " + "y".repeat(510),
+                      },
+                    ] as OrchestrationV2ThreadProjection["turnItems"]
+                  ).filter((i) => filter.turnItemRunIds?.includes(i.runId))
                 : [],
             }),
           dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
@@ -239,6 +257,75 @@ it.effect(
       expect(last.assistantReply).toContain("Both migrated password=[withheld]");
       expect(last.assistantReply!.length).toBeLessThanOrEqual(500);
     }),
+);
+
+it.effect("keeps cleared turns and stale topic references out of routing", () =>
+  Effect.gen(function* () {
+    const stale = { ...topic, status: "active" as const };
+    const current = { ...topic, id: TopicId.make("topic:current"), latestRunOrdinal: 2 };
+    const previous = projection.runs[0]!;
+    const next = { ...previous, id: RunId.make("next"), ordinal: 2, topicId: current.id };
+    const question = {
+      ...projection.turnItems[0]!,
+      runId: next.id,
+      type: "user_message",
+      text: "Next steps",
+    } as OrchestrationV2ThreadProjection["turnItems"][number];
+    const calls: AssistantTopicInput[] = [];
+    for (const freshContext of [true, false]) {
+      yield* routeAssistantTopic(
+        {
+          ...projection.thread,
+          activeTopicId: stale.id,
+          contextClearedAfterRunOrdinal: freshContext ? 0 : 1,
+        },
+        run,
+        {
+          ...message,
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "topic",
+                contextId: ComposerContextId.make("old"),
+                topicId: stale.id,
+                label: "cleared",
+              },
+            ],
+          },
+        },
+        "/tmp",
+        {
+          getTurnItem: () => Effect.succeed(null),
+          listThreadTopics: () => Effect.succeed([stale, current]),
+          getThreadRecords: (_, _fields, filter) =>
+            Effect.succeed({
+              ...projection,
+              runs: [previous, { ...next, freshContext }, run],
+              turnItems: [...projection.turnItems, ...(freshContext ? [question] : [])].filter(
+                (i) => filter?.turnItemRunIds?.includes(i.runId),
+              ),
+            }),
+          dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
+        },
+        (input) => {
+          calls.push(input);
+          return Effect.succeed({ decision: "existing", topicId: current.id });
+        },
+      );
+    }
+    for (const input of calls) {
+      expect(input.candidates.map((t) => t.id)).toEqual([current.id]);
+      expect(input.activeTopicId).toBeUndefined();
+      expect(input.references).not.toContain("cleared");
+    }
+    expect(calls[0]!.lastVisibleTurn).toMatchObject({
+      topicId: current.id,
+      userText: "Next steps",
+    });
+    expect(calls[1]!.lastVisibleTurn).toBeUndefined();
+  }),
 );
 
 it.effect(
