@@ -298,7 +298,9 @@ const projectLayer = Layer.mergeAll(
 const decodeArchive = Schema.decodeUnknownSync(
   Schema.Struct({ projectId: Schema.String, archived: Schema.Boolean }),
 );
-const makeBinding = Effect.fn("makeBinding")(function* (archiveResponse?: Promise<void>) {
+const makeBinding = Effect.fn("makeBinding")(function* (
+  archiveResponse?: Promise<void> | "failOnce",
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* fs.makeTempDirectoryScoped();
@@ -334,10 +336,17 @@ const makeBinding = Effect.fn("makeBinding")(function* (archiveResponse?: Promis
     expect(String(url)).toMatch(/\/projects\/archive$/);
     const body = decodeArchive(await new Response(init?.body).json());
     expect(body.projectId).toBe(story.id);
+    Queue.offerUnsafe(posts, body.archived);
+    if (archiveResponse === "failOnce") {
+      archiveResponse = undefined;
+      return new Response(null, { status: 503 });
+    }
     story.archived = body.archived;
     story.enabled = !body.archived;
-    Queue.offerUnsafe(posts, body.archived);
-    if (body.archived) await archiveResponse;
+    if (body.archived && archiveResponse) {
+      await archiveResponse;
+      throw new Error("Archive response dropped");
+    }
     return Response.json({});
   };
   const layer = Layer.effect(
@@ -386,7 +395,17 @@ it.effect(
       snapshot.projects.push(empty);
       yield* fs.makeDirectory(repo("api").workspaceRoot);
       yield* fs.makeDirectory(repo("web").workspaceRoot);
-      story.boundRepos = [repo("api"), repo("web"), repo("missing"), repo("api")];
+      yield* fs.makeDirectory(story.storyWorkspaceRoot);
+      yield* fs.symlink(story.storyWorkspaceRoot, repo("self").workspaceRoot);
+      yield* fs.symlink(repo("api").workspaceRoot, repo("alias").workspaceRoot);
+      story.boundRepos = [
+        repo("api"),
+        repo("web"),
+        repo("missing"),
+        repo("api"),
+        repo("self"),
+        repo("alias"),
+      ];
       yield* service.syncProjects();
       const project = yield* read;
       expect(project.trackedFolders?.map((f) => f.name)).toEqual(["api", "web"]);
@@ -418,6 +437,9 @@ it.effect(
       story.enabled = true;
       yield* service.syncProjects();
       expect(yield* read).toMatchObject({ id: project.id, archivedAt: null });
+      Reflect.deleteProperty(story, "storyWorkspaceRoot");
+      yield* service.syncProjects();
+      expect((yield* read).archivedAt).toBeNull();
       snapshot.projects.shift();
       yield* service.syncProjects();
       expect((yield* read).archivedAt).toBeTruthy();
@@ -445,9 +467,48 @@ it.effect("compares offline edits and requires a newer binding after deletion", 
     yield* projects.delete({ projectId, commandId: CommandId.make("delete") });
     yield* restart;
     expect(Option.isNone(yield* projects.getByWorkspaceRoot(root))).toBe(true);
+    expect(story.archived).toBe(true);
+    story.archived = false;
+    story.enabled = true;
     story.updatedAt = "2026-03-27T00:00:00Z";
     yield* service.syncProjects();
     expect((yield* read).id).not.toBe(projectId);
+  }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("retries a failed lifecycle POST on an unchanged snapshot", () =>
+  Effect.gen(function* () {
+    const { service, projects, posts, read, story } = yield* makeBinding("failOnce");
+    const store = yield* OrchestrationEventStore;
+    const afterSequence = yield* store.latestApplicationSequence;
+    yield* TestClock.setTime(Date.parse("2026-03-26T00:00:00Z"));
+    yield* service.start();
+    yield* store.streamApplicationEvents({ afterSequence }).pipe(Stream.runHead);
+    const projectId = (yield* read).id;
+    yield* projects.update({ projectId, commandId: CommandId.make("archive"), archived: true });
+    expect(yield* Queue.take(posts)).toBe(true);
+    expect(story.archived).toBe(false);
+    yield* service.syncProjects();
+    expect(story.archived).toBe(true);
+    expect((yield* read).archivedAt).toBeTruthy();
+  }).pipe(Effect.provide(projectLayer)),
+);
+
+it.effect("keeps newer local archive and Undo across stale live snapshots", () =>
+  Effect.gen(function* () {
+    const { service, projects, read, story } = yield* makeBinding();
+    yield* TestClock.setTime(Date.parse("2026-03-26T00:00:00Z"));
+    yield* service.syncProjects();
+    const projectId = (yield* read).id;
+    yield* projects.update({ projectId, commandId: CommandId.make("archive"), archived: true });
+    story.updatedAt = "2026-03-21T00:00:00Z";
+    yield* service.syncProjects();
+    expect(story.archived).toBe(true);
+    expect((yield* read).archivedAt).toBeTruthy();
+    yield* projects.update({ projectId, commandId: CommandId.make("undo"), archived: false });
+    yield* service.syncProjects();
+    expect((yield* read).archivedAt).toBeNull();
+    expect(story.archived).toBe(false);
   }).pipe(Effect.provide(projectLayer)),
 );
 
@@ -467,6 +528,7 @@ it.effect("propagates T3 archive, undo and deletion without deleting the story",
     const created = yield* events(afterSequence);
     expect(created).toMatchObject({ type: "project.created" });
     const projectId = (yield* read).id;
+    story.updatedAt = "2026-03-26T00:00:00Z";
     story.archived = true;
     yield* emit(snapshot);
     const archived = yield* events(created.sequence);
